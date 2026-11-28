@@ -100,7 +100,7 @@ cd antigravity-codex
 # Clean uninstall anytime: ./install.sh --uninstall
 ```
 
-**Windows (PowerShell):**
+**Windows (PowerShell 7+ / `pwsh`):**
 ```powershell
 git clone https://github.com/19zbhy/antigravity-codex.git
 cd antigravity-codex
@@ -186,7 +186,7 @@ Yes. In-place `resume` appends new turns directly to the original Codex thread, 
 <details>
 <summary><strong>Q5: Why not build a persistent MCP Server instead?</strong></summary>
 
-Keeping `antigravity-codex` as a native plugin + shell/PowerShell runner means zero background processes, zero Node/Python runtime requirements for Windows users, instant auditability, and 100% official `codex exec` CLI compatibility.
+Keeping `antigravity-codex` as a native plugin + shell/PowerShell runner means zero background processes, no Node/daemon server required for core execution (`execute`/`review`/`resume`/`fork`, while optional Codex Desktop project/thread lookup uses Python 3), instant auditability, and 100% official `codex exec` CLI compatibility.
 </details>
 
 ---

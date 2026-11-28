@@ -524,20 +524,20 @@
       <div class="container">
         <div class="section-head">
           <h2 data-zh="一键安装与环境体检" data-en="One-Command Install">一键安装与环境体检</h2>
-          <p data-zh="支持 --dry-run 预演与 --uninstall 干净卸载；核心执行零额外运行依赖（读取桌面端项目/历史按需复用系统 Python 或 sqlite3）。"
-             data-en="Supports --dry-run preview and clean --uninstall; zero external runtime dependencies for core execution (project/thread lookup optionally reuses system Python or sqlite3).">
-            支持 --dry-run 预演与 --uninstall 干净卸载；核心执行零额外运行依赖（读取桌面端项目/历史按需复用系统 Python 或 sqlite3）。
+          <p data-zh="支持 --dry-run 预演与 --uninstall 干净卸载；核心执行无需额外运行环境（读取桌面端项目/历史在 Windows 需 Python 3，macOS/Linux 自动复用系统 Python 3）。"
+             data-en="Supports --dry-run preview and clean --uninstall; core execution needs no extra runtime (Codex Desktop project/thread lookup uses Python 3 on Windows and built-in Python 3 on macOS/Linux).">
+            支持 --dry-run 预演与 --uninstall 干净卸载；核心执行无需额外运行环境（读取桌面端项目/历史在 Windows 需 Python 3，macOS/Linux 自动复用系统 Python 3）。
           </p>
         </div>
         <div class="install-box">
           <div class="prereq-bar"
-               data-zh="安装前准备：① 已安装 Google Antigravity 与 Git；② 已安装并登录 OpenAI Codex CLI（终端运行 codex login status 显示已登录，未登录先跑一次 codex login）。"
-               data-en="Prerequisites: (1) Google Antigravity and Git installed; (2) OpenAI Codex CLI installed and signed in (run codex login status; if not signed in, run codex login once).">
-            安装前准备：① 已安装 Google Antigravity 与 Git；② 已安装并登录 OpenAI Codex CLI（终端运行 codex login status 显示已登录，未登录先跑一次 codex login）。
+               data-zh="安装前准备：① 已安装 Google Antigravity 与 Git（Windows 需 PowerShell 7+ / pwsh）；② 已安装并登录 OpenAI Codex CLI（终端运行 codex login status 显示已登录，未登录先跑一次 codex login）。"
+               data-en="Prerequisites: (1) Google Antigravity and Git installed (PowerShell 7+ / pwsh on Windows); (2) OpenAI Codex CLI installed and signed in (run codex login status; if not signed in, run codex login once).">
+            安装前准备：① 已安装 Google Antigravity 与 Git（Windows 需 PowerShell 7+ / pwsh）；② 已安装并登录 OpenAI Codex CLI（终端运行 codex login status 显示已登录，未登录先跑一次 codex login）。
           </div>
           <div class="tabs">
             <button class="tab-btn active" data-tab="unix" type="button">macOS / Linux</button>
-            <button class="tab-btn" data-tab="win" type="button">Windows (PowerShell)</button>
+            <button class="tab-btn" data-tab="win" type="button">Windows (PowerShell 7+)</button>
           </div>
 
           <div class="tab-panel active" id="tab-unix">

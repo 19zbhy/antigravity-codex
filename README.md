@@ -100,7 +100,7 @@ cd antigravity-codex
 # 随时一键干净卸载：./install.sh --uninstall
 ```
 
-**Windows (PowerShell)：**
+**Windows (PowerShell 7+ / `pwsh`)：**
 ```powershell
 git clone https://github.com/19zbhy/antigravity-codex.git
 cd antigravity-codex
@@ -186,7 +186,7 @@ Codex 桌面端运行期间会对最近打开过的线程持有独占写锁（`a
 <details>
 <summary><strong>Q5：为什么不做成一个常驻 MCP Server？</strong></summary>
 
-保持纯原生插件 + Shell/PowerShell 执行器，意味着**零后台常驻进程**、Windows 用户无需额外配置 Python/Node 运行环境、脚本行为透明可审计，并且 100% 走官方 `codex exec` 正门通道。
+保持纯原生插件 + Shell/PowerShell 执行器，意味着**零后台常驻进程**、核心执行（开发/审查/续聊）不依赖 Node 或常驻服务端（仅在读取 Codex 桌面端项目与历史对话时按需使用 Python 3）、脚本行为透明可审计，并且 100% 走官方 `codex exec` 正门通道。
 </details>
 
 ---
