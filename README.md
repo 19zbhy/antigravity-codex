@@ -162,7 +162,7 @@ sequenceDiagram
 <details>
 <summary><strong>Q1：平时不用 <code>/codex</code> 的普通对话会变慢或被塞入很多上下文吗？</strong></summary>
 
-不会。普通对话依然 100% 由 Antigravity 原生处理。插件只在 `rules/AGENTS.md` 里预载了约 150 tokens 的极简选单快照，用于让 `/codex` 第 1 轮直出卡片；完整的 `SKILL.md` 与各项目最近对话列表只在你输入 `/codex` 时才按需加载。
+几乎无感。普通对话依然 100% 由 Antigravity 原生处理。插件只在 `rules/AGENTS.md` 里预载了少量本机选单快照（具体开销随本机模型与项目数量变化），用于让 `/codex` 第 1 轮直出卡片；完整的 `SKILL.md` 与各项目最近对话列表只在你输入 `/codex` 时才按需加载。
 </details>
 
 <details>

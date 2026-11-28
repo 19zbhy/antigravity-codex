@@ -23,8 +23,8 @@
       --ink: #1e2722;
       --ink-soft: #56635b;
       --border: #e3dbc7;
-      --accent: #d4744a;
-      --accent-dark: #b95c34;
+      --accent: #b85328;
+      --accent-dark: #9a421d;
       --green-bg: #e5f3ea;
       --green-ink: #157342;
       --code-bg: #1d2320;
@@ -252,6 +252,30 @@
       padding: 24px;
       box-shadow: var(--shadow);
     }
+    .prereq-bar {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 16px;
+      margin-bottom: 18px;
+      font-size: 13.5px;
+      color: var(--ink-soft);
+      line-height: 1.6;
+    }
+    .prereq-bar strong { color: var(--ink); }
+    .step-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-soft);
+      margin: 14px 0 8px;
+    }
+    .step-label:first-child { margin-top: 0; }
+    .demo-chapters {
+      margin-top: 12px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--ink-soft);
+    }
     .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
     .tab-btn {
       border: 1px solid var(--border);
@@ -413,6 +437,11 @@
             <source src="./assets/demo.mp4" type="video/mp4" />
           </video>
         </div>
+        <p class="demo-chapters"
+           data-zh="时间点：0:00 敲 /codex 选配置 · 0:46 Codex 自动编码与自测 · 0:51 刷新验收深色切换 · 1:00 免敲 /codex 追问改文案"
+           data-en="Chapters: 0:00 Type /codex & pick options · 0:46 Codex builds & self-tests · 0:51 Verify dark mode · 1:00 Follow-up tweak without /codex">
+          时间点：0:00 敲 /codex 选配置 · 0:46 Codex 自动编码与自测 · 0:51 刷新验收深色切换 · 1:00 免敲 /codex 追问改文案
+        </p>
       </div>
     </section>
 
@@ -495,33 +524,45 @@
       <div class="container">
         <div class="section-head">
           <h2 data-zh="一键安装与环境体检" data-en="One-Command Install">一键安装与环境体检</h2>
-          <p data-zh="支持 --dry-run 预演与 --uninstall 干净卸载，零第三方运行依赖。" data-en="Supports --dry-run preview and clean --uninstall with zero external runtime dependencies.">支持 --dry-run 预演与 --uninstall 干净卸载，零第三方运行依赖。</p>
+          <p data-zh="支持 --dry-run 预演与 --uninstall 干净卸载；核心执行零额外运行依赖（读取桌面端项目/历史按需复用系统 Python 或 sqlite3）。"
+             data-en="Supports --dry-run preview and clean --uninstall; zero external runtime dependencies for core execution (project/thread lookup optionally reuses system Python or sqlite3).">
+            支持 --dry-run 预演与 --uninstall 干净卸载；核心执行零额外运行依赖（读取桌面端项目/历史按需复用系统 Python 或 sqlite3）。
+          </p>
         </div>
         <div class="install-box">
+          <div class="prereq-bar"
+               data-zh="安装前准备：① 已安装 Google Antigravity 与 Git；② 已安装并登录 OpenAI Codex CLI（终端运行 codex login status 显示已登录，未登录先跑一次 codex login）。"
+               data-en="Prerequisites: (1) Google Antigravity and Git installed; (2) OpenAI Codex CLI installed and signed in (run codex login status; if not signed in, run codex login once).">
+            安装前准备：① 已安装 Google Antigravity 与 Git；② 已安装并登录 OpenAI Codex CLI（终端运行 codex login status 显示已登录，未登录先跑一次 codex login）。
+          </div>
           <div class="tabs">
             <button class="tab-btn active" data-tab="unix" type="button">macOS / Linux</button>
             <button class="tab-btn" data-tab="win" type="button">Windows (PowerShell)</button>
           </div>
 
           <div class="tab-panel active" id="tab-unix">
+            <div class="step-label" data-zh="① 克隆并一键安装（可先加 --dry-run 预演，随时用 --uninstall 卸载）" data-en="1. Clone & install (add --dry-run to preview, or --uninstall anytime)">① 克隆并一键安装（可先加 --dry-run 预演，随时用 --uninstall 卸载）</div>
             <div class="code-wrap">
               <button class="copy-btn" type="button" data-copy="git clone https://github.com/19zbhy/antigravity-codex.git && cd antigravity-codex && ./install.sh">Copy</button>
-              <pre><code>git clone https://github.com/19zbhy/antigravity-codex.git
-cd antigravity-codex
-./install.sh --dry-run   # optional: preview changes first
-./install.sh
-~/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh doctor</code></pre>
+              <pre><code>git clone https://github.com/19zbhy/antigravity-codex.git && cd antigravity-codex && ./install.sh</code></pre>
+            </div>
+            <div class="step-label" data-zh="② 一键体检（确认 CLI、登录态与同步全绿后，在 Antigravity 输入 /codex 即可）" data-en="2. Run health check (once all green, type /codex inside Antigravity)">② 一键体检（确认 CLI、登录态与同步全绿后，在 Antigravity 输入 /codex 即可）</div>
+            <div class="code-wrap">
+              <button class="copy-btn" type="button" data-copy="~/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh doctor">Copy</button>
+              <pre><code>~/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh doctor</code></pre>
             </div>
           </div>
 
           <div class="tab-panel" id="tab-win">
+            <div class="step-label" data-zh="① 克隆并一键安装（可先加 -DryRun 预演，随时用 -Uninstall 卸载）" data-en="1. Clone & install (add -DryRun to preview, or -Uninstall anytime)">① 克隆并一键安装（可先加 -DryRun 预演，随时用 -Uninstall 卸载）</div>
             <div class="code-wrap">
-              <button class="copy-btn" type="button" data-copy="git clone https://github.com/19zbhy/antigravity-codex.git; cd antigravity-codex; .\install.ps1">Copy</button>
-              <pre><code>git clone https://github.com/19zbhy/antigravity-codex.git
-cd antigravity-codex
-.\install.ps1 -DryRun    # optional: preview changes first
-.\install.ps1
-pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\codex\scripts\run-codex.ps1" doctor</code></pre>
+              <button class="copy-btn" type="button" data-copy="git clone https://github.com/19zbhy/antigravity-codex.git && cd antigravity-codex && .\install.ps1">Copy</button>
+              <pre><code>git clone https://github.com/19zbhy/antigravity-codex.git && cd antigravity-codex && .\install.ps1</code></pre>
+            </div>
+            <div class="step-label" data-zh="② 一键体检（确认 CLI、登录态与同步全绿后，在 Antigravity 输入 /codex 即可）" data-en="2. Run health check (once all green, type /codex inside Antigravity)">② 一键体检（确认 CLI、登录态与同步全绿后，在 Antigravity 输入 /codex 即可）</div>
+            <div class="code-wrap">
+              <button class="copy-btn" type="button" data-copy='pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\codex\scripts\run-codex.ps1" doctor'>Copy</button>
+              <pre><code>pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\codex\scripts\run-codex.ps1" doctor</code></pre>
             </div>
           </div>
         </div>
@@ -571,9 +612,9 @@ pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\co
         <div class="faq-list">
           <details>
             <summary data-zh="1. 平时不用 /codex 的普通对话会变慢或消耗额外上下文吗？" data-en="1. Does this slow down normal non-/codex chats?">1. 平时不用 /codex 的普通对话会变慢或消耗额外上下文吗？</summary>
-            <p data-zh="不会。日常对话 100% 由 Antigravity 原生处理；仅预载约 150 tokens 的极简选单快照用于 1 轮出卡片，完整技能文档与历史对话列表只在调用 /codex 时才加载。"
-               data-en="No. Regular chats stay 100% native Antigravity. Only a tiny ~150-token preload snapshot is registered for 1-turn picker popup; full skill rules and session lists lazy-load on /codex.">
-              不会。日常对话 100% 由 Antigravity 原生处理；仅预载约 150 tokens 的极简选单快照用于 1 轮出卡片，完整技能文档与历史对话列表只在调用 /codex 时才加载。
+            <p data-zh="几乎无感。日常对话 100% 由 Antigravity 原生处理；仅在 rules/AGENTS.md 中预载少量本机选单快照（具体开销随本机模型与项目数量变化），完整技能文档与历史对话列表仅在触发 /codex 时才按需加载。"
+               data-en="Negligible overhead. Regular chats stay 100% native Antigravity; only a compact local picker snapshot is preloaded in rules/AGENTS.md (size depends on your local model/project count), while full skill rules and thread lists lazy-load only when you type /codex.">
+              几乎无感。日常对话 100% 由 Antigravity 原生处理；仅在 rules/AGENTS.md 中预载少量本机选单快照（具体开销随本机模型与项目数量变化），完整技能文档与历史对话列表仅在触发 /codex 时才按需加载。
             </p>
           </details>
           <details>
@@ -674,12 +715,14 @@ pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\co
     // Copy buttons
     document.querySelectorAll(".copy-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
+        const orig = btn.textContent;
         try {
           await navigator.clipboard.writeText(btn.dataset.copy);
-          const orig = btn.textContent;
           btn.textContent = lang === "zh" ? "已复制 ✓" : "Copied ✓";
-          setTimeout(() => (btn.textContent = orig), 1600);
-        } catch (_) {}
+        } catch (_) {
+          btn.textContent = lang === "zh" ? "复制失败，请手动选中" : "Copy failed — select manually";
+        }
+        setTimeout(() => (btn.textContent = orig), 1800);
       });
     });
   </script>

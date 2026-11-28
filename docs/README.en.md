@@ -162,7 +162,7 @@ sequenceDiagram
 <details>
 <summary><strong>Q1: Does this slow down or bloat my normal (non-<code>/codex</code>) Antigravity chats?</strong></summary>
 
-No. Everyday chats stay 100% native Antigravity. Only a tiny `/codex`-scoped preload rule (~150 tokens) is registered so `/codex` can open the picker in 1 turn; the full `SKILL.md` and per-project session snapshots are lazy-loaded only when you invoke `/codex`.
+Negligible overhead. Everyday chats stay 100% native Antigravity. Only a compact local picker snapshot is preloaded in `rules/AGENTS.md` (size depends on your local model and project count) so `/codex` can open the picker in 1 turn; the full `SKILL.md` and per-project session snapshots are lazy-loaded only when you invoke `/codex`.
 </details>
 
 <details>
