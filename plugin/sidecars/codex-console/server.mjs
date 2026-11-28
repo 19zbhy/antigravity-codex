@@ -4,13 +4,6 @@ import os from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
 
-const PORT = Number(
-  process.env.ANTIGRAVITY_SIDECAR_WEB_PORT ||
-  process.env.SIDECAR_PORT ||
-  process.env.PORT ||
-  18765
-);
-const HOST = "127.0.0.1";
 const CODEX_DIR = process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
 const STATUS_FILE = path.join(CODEX_DIR, "antigravity-codex-status.json");
 const CONFIG_FILE = path.join(CODEX_DIR, "config.toml");
@@ -134,13 +127,14 @@ const HTML = `<!DOCTYPE html>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Codex 控制台</title>
+<script src="/preload.js"></script>
 <style>
   :root {
-    --bg: #f7f3e8;
+    --bg: var(--background, #f7f3e8);
     --surface: #fffdf7;
     --muted: #f0ead9;
     --border: #e3dbc7;
-    --ink: #1e2722;
+    --ink: var(--foreground, #1e2722);
     --ink-soft: #5b6860;
     --accent: #b85328;
     --green-bg: #e5f3ea;
@@ -154,11 +148,11 @@ const HTML = `<!DOCTYPE html>
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #15191d;
+      --bg: var(--background, #15191d);
       --surface: #1d2329;
       --muted: #262e36;
       --border: #313b45;
-      --ink: #eef2f6;
+      --ink: var(--foreground, #eef2f6);
       --ink-soft: #9aa7b4;
       --accent: #e07a52;
       --green-bg: #123322;
@@ -176,7 +170,7 @@ const HTML = `<!DOCTYPE html>
     background: var(--bg);
     color: var(--ink);
     font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "SF Pro Display", sans-serif;
-    padding: 14px;
+    padding: 14px !important;
     font-size: 13px;
     line-height: 1.5;
   }
@@ -249,7 +243,7 @@ const HTML = `<!DOCTYPE html>
   }
   .kv {
     display: grid;
-    grid-template-columns: 64px 1fr;
+    grid-template-columns: 56px 1fr;
     gap: 4px 8px;
     font-size: 12.5px;
   }
@@ -268,8 +262,10 @@ const HTML = `<!DOCTYPE html>
     font-weight: 600;
     cursor: pointer;
     text-align: center;
+    transition: all 0.14s ease;
   }
   .action-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .action-btn:disabled { opacity: 0.6; cursor: wait; }
   details { margin-top: 8px; }
   summary {
     cursor: pointer;
@@ -325,12 +321,12 @@ const HTML = `<!DOCTYPE html>
   <div class="card">
     <div class="card-head">
       <span class="card-title">1 · 当前模式与档位</span>
-      <span class="pill gray" id="modePill"><span class="dot"></span>待命</span>
+      <span class="pill gray" id="modePill"><span class="dot"></span>检测中</span>
     </div>
     <div class="chips" id="configChips"></div>
     <div class="actions">
-      <button class="action-btn" id="copyExitBtn" type="button">复制「退出 /codex」</button>
-      <button class="action-btn" id="copySwitchBtn" type="button">复制「/codex」切配置</button>
+      <button class="action-btn" id="exitBtn" type="button">退出 /codex</button>
+      <button class="action-btn" id="switchBtn" type="button">切换配置 (/codex)</button>
     </div>
   </div>
 
@@ -341,7 +337,7 @@ const HTML = `<!DOCTYPE html>
       <span class="pill gray" id="opPill">-</span>
     </div>
     <div class="kv" id="projectKv">
-      <span class="k">项目</span><span class="v">尚未触发 /codex</span>
+      <span class="k">状态</span><span class="v">加载中...</span>
     </div>
   </div>
 
@@ -487,24 +483,42 @@ const HTML = `<!DOCTYPE html>
 
   async function poll() {
     try {
-      const r = await fetch("./api/status", { cache: "no-store" });
+      const fetcher = (window.sidecar && window.sidecar.fetch) ? window.sidecar.fetch : fetch;
+      const r = await fetcher("/api/status", { method: "GET", cache: "no-store" });
       if (r.ok) render(await r.json());
     } catch {}
   }
 
-  document.getElementById("refreshBtn").addEventListener("click", poll);
-  async function copyText(btn, txt) {
+  async function sendToChat(btn, message) {
     const orig = btn.textContent;
+    btn.disabled = true;
     try {
-      await navigator.clipboard.writeText(txt);
-      btn.textContent = "已复制 ✓";
+      if (window.sidecar && window.sidecar.agent && window.sidecar.conversationId) {
+        btn.textContent = "发送中…";
+        await window.sidecar.agent.sendMessage(message);
+        btn.textContent = "已发送 ✓";
+      } else {
+        await navigator.clipboard.writeText(message);
+        btn.textContent = "已复制（请粘贴发送）";
+      }
     } catch {
-      btn.textContent = "请手动输入: " + txt;
+      try {
+        await navigator.clipboard.writeText(message);
+        btn.textContent = "已复制（请粘贴发送）";
+      } catch {
+        btn.textContent = "发送失败";
+      }
+    } finally {
+      setTimeout(() => {
+        btn.textContent = orig;
+        btn.disabled = false;
+      }, 1600);
     }
-    setTimeout(() => (btn.textContent = orig), 1600);
   }
-  document.getElementById("copyExitBtn").addEventListener("click", (e) => copyText(e.currentTarget, "退出 /codex"));
-  document.getElementById("copySwitchBtn").addEventListener("click", (e) => copyText(e.currentTarget, "/codex"));
+
+  document.getElementById("refreshBtn").addEventListener("click", poll);
+  document.getElementById("exitBtn").addEventListener("click", (e) => sendToChat(e.currentTarget, "退出 /codex"));
+  document.getElementById("switchBtn").addEventListener("click", (e) => sendToChat(e.currentTarget, "/codex"));
 
   poll();
   setInterval(() => {
@@ -517,29 +531,42 @@ const HTML = `<!DOCTYPE html>
 </body>
 </html>`;
 
-const server = http.createServer(async (req, res) => {
-  const urlPath = (req.url || "/").split("?")[0];
-  if (urlPath === "/api/status" || urlPath.endsWith("/api/status")) {
-    const payload = await buildPayload();
-    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
-    res.end(JSON.stringify(payload));
-    return;
+async function start() {
+  if (process.env.ANTIGRAVITY_LS_ADDRESS && process.env.ANTIGRAVITY_CSRF_TOKEN && process.env.ANTIGRAVITY_SIDECAR_WEB_PORT) {
+    try {
+      const { SidecarApp } = await import("sidecar_sdk");
+      const app = new SidecarApp();
+      app.page("/", () => HTML);
+      app.api("/api/status", async () => buildPayload(), "GET");
+      app.api("/healthz", () => ({ ok: true }), "GET");
+      await app.run();
+      return;
+    } catch (err) {
+      console.error("[codex-console] sidecar_sdk init failed, falling back to standalone HTTP:", err?.message || err);
+    }
   }
-  if (urlPath === "/healthz" || urlPath.endsWith("/healthz")) {
-    res.writeHead(200, { "Content-Type": "text/plain" });
-    res.end("ok");
-    return;
-  }
-  res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-  res.end(HTML);
-});
 
-server.listen(PORT, HOST, () => {
-  console.log("Codex Console sidecar listening on http://" + HOST + ":" + PORT);
-});
+  const PORT = Number(process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || process.env.PORT || 18765);
+  const server = http.createServer(async (req, res) => {
+    const urlPath = (req.url || "/").split("?")[0];
+    if (urlPath === "/api/status" || urlPath.endsWith("/api/status")) {
+      const payload = await buildPayload();
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(JSON.stringify(payload));
+      return;
+    }
+    if (urlPath === "/healthz" || urlPath.endsWith("/healthz")) {
+      res.writeHead(200, { "Content-Type": "text/plain" });
+      res.end("ok");
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+    res.end(HTML);
+  });
 
-for (const sig of ["SIGTERM", "SIGINT"]) {
-  process.on(sig, () => {
-    server.close(() => process.exit(0));
+  server.listen(PORT, "127.0.0.1", () => {
+    console.log("Codex Console standalone listening on http://127.0.0.1:" + PORT);
   });
 }
+
+start();
