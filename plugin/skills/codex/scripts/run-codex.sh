@@ -1347,11 +1347,76 @@ release_codex_app_lock() {
   esac
 }
 
+write_console_status() {
+  local st="$1" sid="$2" start_t="$3" dur_s="$4" rc="$5" usage_s="$6" g_stat="$7" g_diff="$8"
+  local status_path="${CODEX_DIR}/antigravity-codex-status.json"
+  local py_bin=""
+  py_bin="$(find_python 2>/dev/null || true)"
+  [[ -n "$py_bin" ]] || return 0
+  mkdir -p "$CODEX_DIR" 2>/dev/null || return 0
+  STATUS_PATH="$status_path" \
+  ST_STATUS="$st" \
+  ST_MODE="$MODE" \
+  ST_WS="$WORKSPACE_DIR" \
+  ST_PROJ="$(basename "$WORKSPACE_DIR")" \
+  ST_SID="$sid" \
+  ST_MODEL="${MODEL:-}" \
+  ST_EFFORT="${EFFORT:-}" \
+  ST_TIER="${TIER:-}" \
+  ST_START="$start_t" \
+  ST_DUR="$dur_s" \
+  ST_RC="$rc" \
+  ST_USAGE="$usage_s" \
+  ST_GSTAT="$g_stat" \
+  ST_GDIFF="$g_diff" \
+  ST_OUTFILE="${OUTPUT_FILE:-}" \
+  "$py_bin" - <<'PY' >/dev/null 2>&1 || true
+import json, os, time
+p = os.environ["STATUS_PATH"]
+summary = ""
+of = os.environ.get("ST_OUTFILE", "")
+if os.environ["ST_STATUS"] != "running" and of and os.path.isfile(of):
+    try:
+        with open(of, "r", encoding="utf-8", errors="replace") as f:
+            summary = f.read(600).strip()
+    except Exception:
+        pass
+def to_int(val):
+    try:
+        return int(val)
+    except Exception:
+        return None
+doc = {
+    "status": os.environ["ST_STATUS"],
+    "mode": os.environ["ST_MODE"],
+    "workspace": os.environ["ST_WS"],
+    "project_name": os.environ["ST_PROJ"],
+    "session_id": os.environ.get("ST_SID", ""),
+    "model": os.environ.get("ST_MODEL", ""),
+    "effort": os.environ.get("ST_EFFORT", ""),
+    "tier": os.environ.get("ST_TIER", ""),
+    "started_at": to_int(os.environ.get("ST_START", "")),
+    "finished_at": None if os.environ["ST_STATUS"] == "running" else int(time.time()),
+    "duration_s": to_int(os.environ.get("ST_DUR", "")),
+    "exit_code": to_int(os.environ.get("ST_RC", "")),
+    "usage": os.environ.get("ST_USAGE", ""),
+    "git_status": os.environ.get("ST_GSTAT", ""),
+    "git_diff_stat": os.environ.get("ST_GDIFF", ""),
+    "summary_preview": summary,
+}
+tmp = p + ".tmp." + str(os.getpid())
+with open(tmp, "w", encoding="utf-8") as f:
+    json.dump(doc, f, ensure_ascii=False, indent=2)
+os.replace(tmp, p)
+PY
+}
+
 run_codex_cmd() {
   local exit_code=0
   local start_ts end_ts elapsed_s
   local attempt=1
   start_ts="$(date +%s)"
+  write_console_status "running" "${SESSION_ID:-}" "$start_ts" "" "" "" "" ""
 
   # When the user explicitly confirmed --quit-app-on-lock for resume, release the lock upfront
   # so we skip a redundant doomed first attempt.
@@ -1432,12 +1497,14 @@ run_codex_cmd() {
       echo "-------------------------------" >&2
     fi
     echo "Hint: If this is an authentication error, run 'codex login' in your terminal once to sign in." >&2
+    write_console_status "error" "${captured_sid:-${SESSION_ID:-}}" "$start_ts" "$elapsed_s" "$exit_code" "" "" ""
     exit "$exit_code"
   fi
 
   if [[ "$MODE" == "fork" ]]; then
     if [[ -z "$captured_sid" ]] || [[ "$captured_sid" == "${FORK_SOURCE_SESSION_ID:-}" ]]; then
       echo "ERROR: fork completed without a distinct new session ID (source: '${FORK_SOURCE_SESSION_ID:-unknown}'). Cleared stale session file to prevent accidentally resuming the source thread." >&2
+      write_console_status "error" "" "$start_ts" "$elapsed_s" "1" "" "" ""
       exit 1
     fi
   fi
@@ -1456,6 +1523,15 @@ run_codex_cmd() {
     echo "==> [Codex Engineer] Telemetry: duration=${elapsed_s}s"
   fi
 
+  local git_status_out="" git_diff_stat=""
+  if [[ "$IS_GIT_REPO" -eq 1 ]] && [[ "$MODE" != "review" ]]; then
+    git_status_out="$(git status --short 2>/dev/null | head -n 40 || true)"
+    if [[ -n "$git_status_out" ]]; then
+      git_diff_stat="$(git diff --stat 2>/dev/null | head -n 40 || true)"
+    fi
+  fi
+  write_console_status "done" "${captured_sid:-${SESSION_ID:-}}" "$start_ts" "$elapsed_s" "0" "$usage_summary" "$git_status_out" "$git_diff_stat"
+
   if [[ "$VERBOSE" != "1" ]]; then
     if [[ "$USE_JSON_EVENTS" -eq 1 ]]; then
       echo "==> [Codex Engineer] Completed cleanly. Events: $EVENTS_FILE | Full process log: $LOG_FILE"
@@ -1471,13 +1547,10 @@ run_codex_cmd() {
       if [[ "$USE_WORKTREE" == "1" ]]; then
         echo "==> [Codex Engineer] Note: --worktree was enabled; verify changes inside the created worktree (Git summary below reflects the original workspace checkout)."
       fi
-      local git_status_out git_diff_stat
-      git_status_out="$(git status --short 2>/dev/null | head -n 40 || true)"
       if [[ -n "$git_status_out" ]]; then
         echo ""
         echo "=== Git Workspace Changes ==="
         printf '%s\n' "$git_status_out"
-        git_diff_stat="$(git diff --stat 2>/dev/null | head -n 40 || true)"
         if [[ -n "$git_diff_stat" ]]; then
           echo "--- git diff --stat ---"
           printf '%s\n' "$git_diff_stat"

@@ -1059,7 +1059,50 @@ try {
     Start-Sleep -Seconds 2
   }
 
+  function Write-ConsoleStatus {
+    param(
+      [string]$Status,
+      [string]$Sid,
+      [long]$StartedAt,
+      $DurationS,
+      $ExitCodeVal,
+      [string]$UsageStr,
+      [string]$GitStatusStr,
+      [string]$GitDiffStr
+    )
+    try {
+      if (-not (Test-Path -LiteralPath $codexDir)) { New-Item -ItemType Directory -Path $codexDir -Force | Out-Null }
+      $summaryPreview = ""
+      if (($Status -ne "running") -and (Test-Path -LiteralPath $OutputFile)) {
+        $rawOut = Get-Content -LiteralPath $OutputFile -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+        if ($rawOut) { $summaryPreview = $rawOut.Substring(0, [Math]::Min(600, $rawOut.Length)).Trim() }
+      }
+      $doc = [ordered]@{
+        status          = $Status
+        mode            = $Mode
+        workspace       = $WorkspaceDir
+        project_name    = Split-Path -Leaf $WorkspaceDir
+        session_id      = $Sid
+        model           = $Model
+        effort          = $Effort
+        tier            = $Tier
+        started_at      = $StartedAt
+        finished_at     = if ($Status -eq "running") { $null } else { [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
+        duration_s      = $DurationS
+        exit_code       = $ExitCodeVal
+        usage           = $UsageStr
+        git_status      = $GitStatusStr
+        git_diff_stat   = $GitDiffStr
+        summary_preview = $summaryPreview
+      }
+      $statusPath = Join-Path $codexDir "antigravity-codex-status.json"
+      [System.IO.File]::WriteAllText($statusPath, ($doc | ConvertTo-Json -Depth 4), [System.Text.UTF8Encoding]::new($false))
+    } catch {}
+  }
+
   $sw = [System.Diagnostics.Stopwatch]::StartNew()
+  $startEpoch = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+  Write-ConsoleStatus -Status "running" -Sid $Session -StartedAt $startEpoch -DurationS $null -ExitCodeVal $null -UsageStr "" -GitStatusStr "" -GitDiffStr ""
   $allowQuit = $QuitAppOnLock -or ($env:CODEX_QUIT_APP_ON_LOCK -eq "1")
   if (($Mode -eq "resume") -and $allowQuit) {
     [Console]::Error.WriteLine("==> [Codex Engineer] Closing Codex Desktop App gracefully before resuming...")
@@ -1159,6 +1202,17 @@ try {
     Write-Output "==> [Codex Engineer] Telemetry: duration=${elapsedS}s"
   }
 
+  $gitStatusLines = @()
+  $gitDiffLines = @()
+  if ($isGitRepo -and ($Mode -ne "review")) {
+    $gitStatusLines = @(& git status --short 2>$null | Select-Object -First 40)
+    if ($gitStatusLines.Count -gt 0) {
+      $gitDiffLines = @(& git diff --stat 2>$null | Select-Object -First 40)
+    }
+  }
+  $finalSid = if (-not [string]::IsNullOrWhiteSpace($capturedSid)) { $capturedSid } else { $Session }
+  Write-ConsoleStatus -Status "done" -Sid $finalSid -StartedAt $startEpoch -DurationS $elapsedS -ExitCodeVal 0 -UsageStr $usageSummary -GitStatusStr ($gitStatusLines -join "`n") -GitDiffStr ($gitDiffLines -join "`n")
+
   if (-not $verbose) {
     Write-Output "==> [Codex Engineer] Completed cleanly. Full process log: $logFile"
     if ((Test-Path -LiteralPath $OutputFile) -and ((Get-Item -LiteralPath $OutputFile).Length -gt 0)) {
@@ -1170,12 +1224,10 @@ try {
       if ($Worktree) {
         Write-Output "==> [Codex Engineer] Note: -Worktree was enabled; verify changes inside the created worktree (Git summary below reflects the original workspace checkout)."
       }
-      $gitStatusLines = @(& git status --short 2>$null | Select-Object -First 40)
       if ($gitStatusLines.Count -gt 0) {
         Write-Output ""
         Write-Output "=== Git Workspace Changes ==="
         $gitStatusLines | ForEach-Object { Write-Output $_ }
-        $gitDiffLines = @(& git diff --stat 2>$null | Select-Object -First 40)
         if ($gitDiffLines.Count -gt 0) {
           Write-Output "--- git diff --stat ---"
           $gitDiffLines | ForEach-Object { Write-Output $_ }
