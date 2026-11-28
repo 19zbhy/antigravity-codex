@@ -1117,12 +1117,20 @@ try {
         $rawOut = Get-Content -LiteralPath $OutputFile -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
         if ($rawOut) { $summaryPreview = $rawOut.Substring(0, [Math]::Min(600, $rawOut.Length)).Trim() }
       }
+      $statusPath = Join-Path $codexDir "antigravity-codex-status.json"
+      $prev = $null
+      if (Test-Path -LiteralPath $statusPath) {
+        try { $prev = Get-Content -LiteralPath $statusPath -Raw -Encoding UTF8 | ConvertFrom-Json } catch {}
+      }
+      $projName = if ($prev -and ($prev.workspace -eq $WorkspaceDir) -and (-not [string]::IsNullOrWhiteSpace($prev.project_name))) { $prev.project_name } else { Split-Path -Leaf $WorkspaceDir }
+      $sessTitle = if ($prev -and (-not [string]::IsNullOrWhiteSpace($Sid)) -and ($prev.session_id -eq $Sid) -and $prev.session_title) { $prev.session_title } else { "" }
       $doc = [ordered]@{
         status          = $Status
         mode            = $Mode
         workspace       = $WorkspaceDir
-        project_name    = Split-Path -Leaf $WorkspaceDir
+        project_name    = $projName
         session_id      = $Sid
+        session_title   = $sessTitle
         model           = $Model
         effort          = $Effort
         tier            = $Tier

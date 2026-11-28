@@ -1463,12 +1463,24 @@ def to_int(val):
         return int(val)
     except Exception:
         return None
+prev = {}
+if os.path.isfile(p):
+    try:
+        with open(p, "r", encoding="utf-8") as f:
+            prev = json.load(f) or {}
+    except Exception:
+        prev = {}
+cur_ws = os.environ["ST_WS"]
+cur_sid = os.environ.get("ST_SID", "")
+proj_name = prev.get("project_name") if prev.get("workspace") == cur_ws and prev.get("project_name") else os.environ["ST_PROJ"]
+sess_title = prev.get("session_title", "") if (cur_sid and prev.get("session_id") == cur_sid) else ""
 doc = {
     "status": os.environ["ST_STATUS"],
     "mode": os.environ["ST_MODE"],
-    "workspace": os.environ["ST_WS"],
-    "project_name": os.environ["ST_PROJ"],
-    "session_id": os.environ.get("ST_SID", ""),
+    "workspace": cur_ws,
+    "project_name": proj_name,
+    "session_id": cur_sid,
+    "session_title": sess_title,
     "model": os.environ.get("ST_MODEL", ""),
     "effort": os.environ.get("ST_EFFORT", ""),
     "tier": os.environ.get("ST_TIER", ""),
