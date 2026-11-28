@@ -260,7 +260,7 @@
     const def = data.defaults || {};
 
     const modePill = document.getElementById("modePill");
-    if (!st) {
+    if (!st || st.status === "exited") {
       modePill.className = "pill gray";
       modePill.innerHTML = '<span class="dot"></span>纯 Antigravity';
     } else if (st.status === "running") {
@@ -269,6 +269,9 @@
     } else if (st.status === "error") {
       modePill.className = "pill red";
       modePill.innerHTML = '<span class="dot"></span>上轮异常';
+    } else if (st.status === "ready") {
+      modePill.className = "pill green";
+      modePill.innerHTML = '<span class="dot"></span>/codex 已锁定';
     } else {
       modePill.className = "pill green";
       modePill.innerHTML = '<span class="dot"></span>/codex 已就绪';
@@ -285,18 +288,21 @@
 
     const opPill = document.getElementById("opPill");
     const projectKv = document.getElementById("projectKv");
-    if (st && st.workspace) {
+    if (st && st.status !== "exited" && (st.workspace || st.project_name)) {
       opPill.className = "pill green";
-      opPill.textContent = st.mode || "execute";
-      const sid = st.session_id ? st.session_id.slice(0, 18) + (st.session_id.length > 18 ? "…" : "") : "新建对话";
+      opPill.textContent = st.mode === "locked" ? "已绑定" : (st.mode || "execute");
+      const sidShort = st.session_id ? st.session_id.slice(0, 18) + (st.session_id.length > 18 ? "…" : "") : "";
+      const sessionDisplay = st.session_title
+        ? (esc(st.session_title) + (sidShort ? ' <span class="mono" style="opacity:0.65;">(' + esc(sidShort) + ')</span>' : ""))
+        : (sidShort ? '<span class="mono">' + esc(sidShort) + '</span>' : "新建对话");
       projectKv.innerHTML =
         '<span class="k">项目</span><span class="v">' + esc(st.project_name || st.workspace) + '</span>' +
-        '<span class="k">路径</span><span class="v mono">' + esc(st.workspace) + '</span>' +
-        '<span class="k">会话</span><span class="v mono">' + esc(sid) + '</span>';
+        (st.workspace ? '<span class="k">路径</span><span class="v mono">' + esc(st.workspace) + '</span>' : '') +
+        '<span class="k">会话</span><span class="v">' + sessionDisplay + '</span>';
     } else {
       opPill.className = "pill gray";
       opPill.textContent = "未绑定";
-      projectKv.innerHTML = '<span class="k">状态</span><span class="v">在对话中触发 Codex 执行后将自动记录</span>';
+      projectKv.innerHTML = '<span class="k">状态</span><span class="v">在对话中输入 /codex 选定项目后将立即同步</span>';
     }
 
     const runPill = document.getElementById("runPill");
@@ -304,10 +310,12 @@
     const diffDetails = document.getElementById("diffDetails");
     const diffPre = document.getElementById("diffPre");
 
-    if (!st) {
+    if (!st || st.status === "exited" || st.status === "ready") {
       runPill.className = "pill gray";
-      runPill.textContent = "空闲";
-      tel.textContent = "触发 /codex 后将实时展示耗时、Token 用量与改动文件。";
+      runPill.textContent = st && st.status === "ready" ? "待命" : "空闲";
+      tel.textContent = st && st.status === "ready"
+        ? "已锁定项目与档位，发送需求后将实时展示耗时、Token 用量与改动。"
+        : "触发 /codex 后将实时展示耗时、Token 用量与改动文件。";
       diffDetails.style.display = "none";
     } else if (st.status === "running") {
       const elapsed = Math.max(0, Math.floor(Date.now() / 1000) - (st.started_at || Math.floor(Date.now() / 1000)));

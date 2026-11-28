@@ -644,6 +644,83 @@ if [[ "$MODE" == "cleanup-worktree" ]]; then
   exit 0
 fi
 
+find_python() {
+  local cand
+  for cand in "$(command -v python3 2>/dev/null || true)" "/usr/bin/python3"; do
+    if [[ -n "$cand" ]] && [[ -x "$cand" ]] && "$cand" -c "import json" >/dev/null 2>&1; then
+      printf '%s\n' "$cand"
+      return 0
+    fi
+  done
+  return 1
+}
+
+if [[ "$MODE" == "set-status" ]]; then
+  ST_VAL="ready"
+  ST_WS=""
+  ST_PROJ=""
+  ST_SID=""
+  ST_TITLE=""
+  ST_M=""
+  ST_E=""
+  ST_T=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --status) ST_VAL="${2:-ready}"; shift 2 ;;
+      --workspace) ST_WS="${2:-}"; shift 2 ;;
+      --project) ST_PROJ="${2:-}"; shift 2 ;;
+      --session) ST_SID="${2:-}"; shift 2 ;;
+      --session-title) ST_TITLE="${2:-}"; shift 2 ;;
+      --model) ST_M="${2:-}"; shift 2 ;;
+      --effort) ST_E="${2:-}"; shift 2 ;;
+      --tier) ST_T="${2:-}"; shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  STATUS_PATH="${CODEX_DIR}/antigravity-codex-status.json"
+  if [[ "$ST_VAL" == "exited" ]]; then
+    rm -f "$STATUS_PATH"
+    exit 0
+  fi
+  if [[ -z "$ST_PROJ" ]] && [[ -n "$ST_WS" ]]; then
+    ST_PROJ="$(basename "$ST_WS")"
+  fi
+  PY_BIN="$(find_python 2>/dev/null || true)"
+  if [[ -n "$PY_BIN" ]]; then
+    mkdir -p "$CODEX_DIR" 2>/dev/null || true
+    STATUS_PATH="$STATUS_PATH" ST_VAL="$ST_VAL" ST_WS="$ST_WS" ST_PROJ="$ST_PROJ" \
+    ST_SID="$ST_SID" ST_TITLE="$ST_TITLE" ST_M="$ST_M" ST_E="$ST_E" ST_T="$ST_T" \
+    "$PY_BIN" - <<'PY' >/dev/null 2>&1 || true
+import json, os, time
+p = os.environ["STATUS_PATH"]
+doc = {
+    "status": os.environ["ST_VAL"],
+    "mode": "locked",
+    "workspace": os.environ.get("ST_WS", ""),
+    "project_name": os.environ.get("ST_PROJ", ""),
+    "session_id": os.environ.get("ST_SID", ""),
+    "session_title": os.environ.get("ST_TITLE", ""),
+    "model": os.environ.get("ST_M", ""),
+    "effort": os.environ.get("ST_E", ""),
+    "tier": os.environ.get("ST_T", ""),
+    "started_at": None,
+    "finished_at": int(time.time()),
+    "duration_s": None,
+    "exit_code": None,
+    "usage": "",
+    "git_status": "",
+    "git_diff_stat": "",
+    "summary_preview": "",
+}
+tmp = p + ".tmp." + str(os.getpid())
+with open(tmp, "w", encoding="utf-8") as f:
+    json.dump(doc, f, ensure_ascii=False, indent=2)
+os.replace(tmp, p)
+PY
+  fi
+  exit 0
+fi
+
 if [[ "$MODE" == "list-options" ]]; then
   emit_options
   exit 0

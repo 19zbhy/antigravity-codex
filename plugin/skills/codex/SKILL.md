@@ -45,7 +45,7 @@ description: >-
           - **若 `resume` 报 `already has an active writer`（`HINT_THREAD_LOCKED`）**：严禁未经告知直接关闭 Codex 桌面端！立刻调用 `ask_question` 告知用户并给出 2 个选项：
             1. `(Recommended) 关闭 Codex 桌面端并原位续聊` → 用户同意后，带上 `--quit-app-on-lock`（Windows 为 `-QuitAppOnLock`）重新运行 `resume`，自动优雅关闭 Codex 桌面端释放写锁后原位继续；
             2. `不关闭，分叉出新对话继续` → 用户不同意关闭时，改用 `fork --session <id>` 无损继承上下文继续执行（不关闭 Codex 桌面端）。
-3. 记住用户的选择（选“沿用本机默认配置”的项在 Phase 3 中不传覆盖参数，直接沿用 `~/.codex/config.toml`）。**每次通过 `/codex` 完成选单确认（含首次进入，以及退出后重新切入或切换配置）后的回复里，都顺手附上一枚原生侧边栏快捷胶囊 `[Codex 控制台](sidecar://codex-collaborator/codex-console/)`（仅在日常连续普通消息中勿重复刷屏）**，方便用户一键点开右侧实时状态面板。每次 `run-codex.sh` 执行后会自动静默刷新下方快照。
+3. 记住用户的选择（选“沿用本机默认配置”的项在 Phase 3 中不传覆盖参数，直接沿用 `~/.codex/config.toml`）。**完成 Phase 0 选单确认后，立刻顺手调用一次 `run-codex.sh set-status --status ready --workspace "<ws>" --project "<项目名>" --session "<session_id或空>" --session-title "<对话名或空>" --model "<model或空>" --effort "<effort或空>" --tier "<tier或空>"` 将选定状态同步到右侧面板（当用户说「退出 `/codex`」时则调用 `run-codex.sh set-status --status exited` 清空面板锁定）**；并在每次通过 `/codex` 完成选单确认（含首次进入、退出后重新切入、或切换配置）后的回复里，顺手附上一枚原生侧边栏快捷胶囊 `[Codex 控制台](sidecar://codex-collaborator/codex-console/)`（仅在日常连续普通消息中勿重复刷屏）。每次 `run-codex.sh` 执行后会自动静默刷新下方快照。
 
 <!-- CODEX_LIVE_OPTIONS_START -->
 - (not synced yet)

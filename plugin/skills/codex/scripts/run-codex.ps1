@@ -16,7 +16,7 @@
 [CmdletBinding()]
 param(
   [Parameter(Mandatory = $true, Position = 0)]
-  [ValidateSet("doctor", "list-options", "sync-options", "list-projects", "init-shared", "list-sessions", "show-session", "cleanup-worktree", "execute", "review", "resume", "fork")]
+  [ValidateSet("doctor", "list-options", "sync-options", "list-projects", "init-shared", "list-sessions", "show-session", "cleanup-worktree", "set-status", "execute", "review", "resume", "fork")]
   [string]$Mode,
 
   [Parameter(Mandatory = $false, Position = 1)]
@@ -33,6 +33,15 @@ param(
 
   [Parameter(Mandatory = $false)]
   [string]$Model = "",
+
+  [Parameter(Mandatory = $false)]
+  [string]$Status = "ready",
+
+  [Parameter(Mandatory = $false)]
+  [string]$Project = "",
+
+  [Parameter(Mandatory = $false)]
+  [string]$SessionTitle = "",
 
   [Parameter(Mandatory = $false)]
   [string]$Effort = "",
@@ -462,6 +471,37 @@ if ($Mode -eq "cleanup-worktree") {
   } finally {
     $ErrorActionPreference = $prevEap
   }
+  exit 0
+}
+
+if ($Mode -eq "set-status") {
+  $statusPath = Join-Path $codexDir "antigravity-codex-status.json"
+  if ($Status -eq "exited") {
+    if (Test-Path -LiteralPath $statusPath) { Remove-Item -LiteralPath $statusPath -Force -ErrorAction SilentlyContinue }
+    exit 0
+  }
+  if (-not (Test-Path -LiteralPath $codexDir)) { New-Item -ItemType Directory -Path $codexDir -Force | Out-Null }
+  $projName = if (-not [string]::IsNullOrWhiteSpace($Project)) { $Project } elseif (-not [string]::IsNullOrWhiteSpace($WorkspaceDir)) { Split-Path -Leaf $WorkspaceDir } else { "" }
+  $doc = [ordered]@{
+    status          = $Status
+    mode            = "locked"
+    workspace       = $WorkspaceDir
+    project_name    = $projName
+    session_id      = $Session
+    session_title   = $SessionTitle
+    model           = $Model
+    effort          = $Effort
+    tier            = $Tier
+    started_at      = $null
+    finished_at     = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    duration_s      = $null
+    exit_code       = $null
+    usage           = ""
+    git_status      = ""
+    git_diff_stat   = ""
+    summary_preview = ""
+  }
+  [System.IO.File]::WriteAllText($statusPath, ($doc | ConvertTo-Json -Depth 4), [System.Text.UTF8Encoding]::new($false))
   exit 0
 }
 
