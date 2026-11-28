@@ -487,7 +487,7 @@ const HTML = `<!DOCTYPE html>
 
   async function poll() {
     try {
-      const r = await fetch("/api/status", { cache: "no-store" });
+      const r = await fetch("./api/status", { cache: "no-store" });
       if (r.ok) render(await r.json());
     } catch {}
   }
@@ -519,13 +519,13 @@ const HTML = `<!DOCTYPE html>
 
 const server = http.createServer(async (req, res) => {
   const urlPath = (req.url || "/").split("?")[0];
-  if (urlPath === "/api/status") {
+  if (urlPath === "/api/status" || urlPath.endsWith("/api/status")) {
     const payload = await buildPayload();
     res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
     res.end(JSON.stringify(payload));
     return;
   }
-  if (urlPath === "/healthz") {
+  if (urlPath === "/healthz" || urlPath.endsWith("/healthz")) {
     res.writeHead(200, { "Content-Type": "text/plain" });
     res.end("ok");
     return;
