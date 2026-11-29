@@ -1333,6 +1333,24 @@ if title:
 if model:
     print(f"Model: {model}")
 if not rollout_path or not os.path.isfile(rollout_path):
+    # Fallback: scan CODEX_DIR/sessions/**/rollout-*<sid>*.jsonl (mirrors Sidecar server.mjs)
+    sessions_root = os.path.join(os.path.dirname(db_path), "sessions")
+    best_path, best_mtime = "", -1.0
+    if os.path.isdir(sessions_root):
+        for root, _, files in os.walk(sessions_root):
+            for fn in files:
+                if fn.endswith(".jsonl") and sid in fn:
+                    full = os.path.join(root, fn)
+                    try:
+                        st_info = os.stat(full)
+                        if st_info.st_size > 0 and st_info.st_mtime > best_mtime:
+                            best_mtime = st_info.st_mtime
+                            best_path = full
+                    except Exception:
+                        pass
+    if best_path:
+        rollout_path = best_path
+if not rollout_path or not os.path.isfile(rollout_path):
     print("(Rollout transcript file not found on disk)")
     sys.exit(0)
 SKIP_PREFIXES = (

@@ -560,7 +560,7 @@
         <span class="pill gray" id="countPill">0 条</span>
       </div>
       <div class="feed" id="feed">
-        <div class="feed-empty">输入 /codex 选定项目与会话后，这里将实时同步该对话的历史上下文与执行进度。</div>
+        <div class="feed-empty">正在加载对话记录…</div>
       </div>
       <button class="jump-btn" id="jumpBtn" type="button">↓ 回到最新进度</button>
     </div>
@@ -604,9 +604,14 @@
     try {
       const d = new Date(ts);
       if (isNaN(d.getTime())) return "";
+      const nowYear = new Date().getFullYear();
+      const yyyy = d.getFullYear();
+      const mo = String(d.getMonth() + 1).padStart(2, "0");
+      const dd = String(d.getDate()).padStart(2, "0");
       const hh = String(d.getHours()).padStart(2, "0");
       const mm = String(d.getMinutes()).padStart(2, "0");
-      return hh + ":" + mm;
+      const datePrefix = (yyyy !== nowYear) ? (yyyy + "-" + mo + "-" + dd + " ") : (mo + "-" + dd + " ");
+      return datePrefix + hh + ":" + mm;
     } catch (_) {
       return "";
     }

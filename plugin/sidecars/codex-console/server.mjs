@@ -115,7 +115,40 @@ function selectStateFromStore(store, requestedWs, pinnedKey, requestedConv) {
       const e = runs[normConv];
       const eWs = e.ws_key ? normalizeWsKey(e.ws_key) : normalizeWsKey(e.workspace);
       if (!normReq || !eWs || eWs === normReq) {
-        return { state: e, selectedKey: normConv, matchScope: "workspace", workspaces };
+        // Merge live or latest child execution record (conv_id === normConv) so the monitor streams
+        // real-time progress and transcript immediately while keeping selectedKey bound to normConv.
+        const childRuns = Object.values(runs)
+          .filter((v) => v && typeof v === "object" && v.run_id !== normConv && v.conv_id === normConv)
+          .sort((a, b) => {
+            const ra = a.status === "running" ? 1 : 0;
+            const rb = b.status === "running" ? 1 : 0;
+            if (ra !== rb) return rb - ra;
+            return (b.updated_at || b.finished_at || b.started_at || 0) - (a.updated_at || a.finished_at || a.started_at || 0);
+          });
+        let merged = e;
+        if (childRuns.length > 0 && e.status !== "exited") {
+          const child = childRuns[0];
+          const childIsNewer = (child.updated_at || child.started_at || 0) >= (e.updated_at || 0);
+          if (child.status === "running" || childIsNewer) {
+            merged = {
+              ...e,
+              status: child.status || e.status,
+              mode: child.mode || e.mode,
+              session_id: child.session_id || e.session_id,
+              started_at: child.started_at ?? e.started_at,
+              finished_at: child.status === "running" ? null : (child.finished_at ?? e.finished_at),
+              duration_s: child.duration_s ?? e.duration_s,
+              exit_code: child.exit_code ?? e.exit_code,
+              usage: child.usage || e.usage,
+              git_status: child.git_status || e.git_status,
+              git_diff_stat: child.git_diff_stat || e.git_diff_stat,
+              summary_preview: child.summary_preview || e.summary_preview,
+              events_file: child.events_file || e.events_file,
+              updated_at: Math.max(e.updated_at || 0, child.updated_at || 0),
+            };
+          }
+        }
+        return { state: merged, selectedKey: normConv, matchScope: "workspace", workspaces };
       }
     }
     // If host conversation ID was provided but has no binding of its own, never auto-bind to another conv-* entry
@@ -152,32 +185,46 @@ function selectStateFromStore(store, requestedWs, pinnedKey, requestedConv) {
   return { state: null, selectedKey: "", matchScope: "unscoped", workspaces };
 }
 
+let authCheckInFlight = false;
+function refreshCodexAuthInBackground() {
+  if (authCheckInFlight) return;
+  authCheckInFlight = true;
+  (async () => {
+    try {
+      const extraPaths = [
+        "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+        "/opt/homebrew/bin/codex",
+        "/usr/local/bin/codex",
+      ];
+      let res = await execAsync("codex", ["login", "status"]);
+      if (!res.ok && !res.stdout && !res.stderr) {
+        for (const p of extraPaths) {
+          if (fs.existsSync(p)) {
+            res = await execAsync(p, ["login", "status"]);
+            break;
+          }
+        }
+      }
+      const combined = [res.stdout, res.stderr].filter(Boolean).join(" ").trim();
+      const loggedIn = res.ok && /logged in/i.test(combined);
+      cachedAuth = {
+        checkedAt: Date.now(),
+        loggedIn,
+        text: loggedIn ? combined : (combined || "未检测到 Codex CLI 或尚未登录"),
+      };
+    } catch {
+      cachedAuth = { checkedAt: Date.now(), loggedIn: null, text: "" };
+    } finally {
+      authCheckInFlight = false;
+    }
+  })();
+}
+
 async function checkCodexAuth() {
   const now = Date.now();
-  if (now - cachedAuth.checkedAt < 60_000 && cachedAuth.loggedIn !== null) {
-    return cachedAuth;
+  if (now - cachedAuth.checkedAt >= 60_000 || cachedAuth.loggedIn === null) {
+    refreshCodexAuthInBackground();
   }
-  const extraPaths = [
-    "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
-    "/opt/homebrew/bin/codex",
-    "/usr/local/bin/codex",
-  ];
-  let res = await execAsync("codex", ["login", "status"]);
-  if (!res.ok && !res.stdout && !res.stderr) {
-    for (const p of extraPaths) {
-      if (fs.existsSync(p)) {
-        res = await execAsync(p, ["login", "status"]);
-        break;
-      }
-    }
-  }
-  const combined = [res.stdout, res.stderr].filter(Boolean).join(" ").trim();
-  const loggedIn = res.ok && /logged in/i.test(combined);
-  cachedAuth = {
-    checkedAt: now,
-    loggedIn,
-    text: loggedIn ? combined : (combined || "未检测到 Codex CLI 或尚未登录"),
-  };
   return cachedAuth;
 }
 
