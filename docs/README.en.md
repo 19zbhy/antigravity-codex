@@ -6,9 +6,9 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./assets/slogan-dark-v2.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="./assets/slogan-light-v2.svg" />
-    <img src="./assets/slogan-light-v2.svg" width="560" alt="/codex is all you need." />
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/slogan-dark-v3.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./assets/slogan-light-v3.svg" />
+    <img src="./assets/slogan-light-v3.svg" width="590" alt="/codex is all you need." />
   </picture>
 </p>
 
