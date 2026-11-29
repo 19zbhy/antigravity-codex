@@ -829,6 +829,7 @@
       scopeNote.style.display = "none";
     }
 
+    const isAgyOnly = (st.model === "antigravity-only");
     const modePill = document.getElementById("modePill");
     if (st.status === "running") {
       const elapsed = Math.max(0, Math.floor(Date.now() / 1000) - (st.started_at || Math.floor(Date.now() / 1000)));
@@ -839,7 +840,9 @@
       modePill.innerHTML = '<span class="dot"></span>上轮异常 (code ' + (st.exit_code ?? "?") + ')';
     } else if (st.status === "ready") {
       modePill.className = "pill green";
-      modePill.innerHTML = '<span class="dot"></span>/codex 已锁定';
+      modePill.innerHTML = isAgyOnly
+        ? '<span class="dot"></span>已继承上下文 · 纯 Antigravity'
+        : '<span class="dot"></span>/codex 已锁定';
     } else {
       modePill.className = "pill green";
       modePill.innerHTML = '<span class="dot"></span>完成 · ' + (st.duration_s ?? 0) + 's';
@@ -849,7 +852,7 @@
     const projectKv = document.getElementById("projectKv");
     if (st.workspace || st.project_name) {
       opPill.className = "pill green";
-      const label = MODE_LABEL_MAP[st.mode] || (st.session_id ? "原位续聊" : "新对话");
+      const label = isAgyOnly ? "纯 Antigravity" : (MODE_LABEL_MAP[st.mode] || (st.session_id ? "原位续聊" : "新对话"));
       opPill.textContent = label;
       const sidShort = st.session_id ? st.session_id.slice(0, 12) + "…" : "";
       const sessionDisplay = st.session_title
@@ -864,14 +867,21 @@
       projectKv.innerHTML = '<span class="k">状态</span><span class="v">在对话中输入 /codex 选定项目后将立即同步</span>';
     }
 
-    const model = st.model || def.model || "默认模型";
-    const effort = EFFORT_MAP[st.effort || def.effort] || st.effort || def.effort || "默认深度";
-    const tier = TIER_MAP[st.tier || def.tier] || st.tier || def.tier || "默认速度";
-    document.getElementById("configChips").innerHTML = [
-      '<span class="chip">' + esc(model) + '</span>',
-      '<span class="chip">' + esc(effort) + '</span>',
-      '<span class="chip">' + esc(tier) + '</span>'
-    ].join("");
+    if (isAgyOnly) {
+      document.getElementById("configChips").innerHTML = [
+        '<span class="chip">Antigravity 独立执行</span>',
+        '<span class="chip">零 Codex 额度</span>'
+      ].join("");
+    } else {
+      const model = st.model || def.model || "默认模型";
+      const effort = EFFORT_MAP[st.effort || def.effort] || st.effort || def.effort || "默认深度";
+      const tier = TIER_MAP[st.tier || def.tier] || st.tier || def.tier || "默认速度";
+      document.getElementById("configChips").innerHTML = [
+        '<span class="chip">' + esc(model) + '</span>',
+        '<span class="chip">' + esc(effort) + '</span>',
+        '<span class="chip">' + esc(tier) + '</span>'
+      ].join("");
+    }
 
     const diffBox = document.getElementById("diffBox");
     const telLine = document.getElementById("telemetryLine");

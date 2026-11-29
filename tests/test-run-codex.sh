@@ -1544,6 +1544,19 @@ CODEX_HOME="$LIVE_HOME" "$RUNNER" set-status --status exited --run-id "conv-live
 LIVE_AFTER_RC=$?
 assert_eq "CLI set-status exited succeeds after live resume finishes" "0" "$LIVE_AFTER_RC"
 
+echo "=== Test 19: Context-Only Antigravity handoff mode ==="
+RULES_TPL_CONTENT="$(cat "${REPO_ROOT}/plugin/rules/AGENTS.md")"
+assert_contains "rules/AGENTS.md includes Context-Only Antigravity option" "仅继承上下文 · 纯 Antigravity" "$RULES_TPL_CONTENT"
+assert_contains "SKILL.md includes Context-Only Antigravity option" "仅继承上下文 · 纯 Antigravity" "$SKILL_TPL_CONTENT"
+assert_contains "SKILL.md records antigravity-only model marker" '--model "antigravity-only"' "$SKILL_TPL_CONTENT"
+assert_contains "Sidecar UI recognizes antigravity-only mode" 'antigravity-only' "$SIDECAR_HTML"
+
+CODEX_HOME="$LIVE_HOME" "$RUNNER" set-status --status ready --run-id "conv-agy-only" --workspace "$LIVE_WS" --project "LiveRepo" --session "live-sid-A" --model "antigravity-only" >/dev/null 2>&1
+AGY_MODEL="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("runs",{}).get("conv-agy-only",{}).get("model",""))' "${LIVE_HOME}/antigravity-codex-status.json")"
+assert_eq "set-status stores antigravity-only model marker cleanly" "antigravity-only" "$AGY_MODEL"
+CODEX_HOME="$LIVE_HOME" "$RUNNER" set-status --status exited --run-id "conv-agy-only" --workspace "$LIVE_WS" >/dev/null 2>&1
+assert_eq "exiting antigravity-only binding succeeds cleanly" "0" "$?"
+
 echo ""
 echo "Summary: ${PASS_COUNT} passed, ${FAIL_COUNT} failed."
 if [[ "$FAIL_COUNT" -ne 0 ]]; then

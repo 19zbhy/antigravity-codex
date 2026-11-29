@@ -102,7 +102,7 @@ pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\co
 </p>
 
 ### 2. 让 Codex 老用户在 Antigravity 无缝继续原来的项目与对话
-- **直接带走老项目与老对话**：原生读取本机 Codex 桌面端已有的项目列表和历史对话，选好即可原位续聊（切回 Codex 桌面端也能看到新增回合），不用把项目背景和历史上下文重新喂一遍。
+- **直接带走老项目与老对话**：原生读取本机 Codex 桌面端已有的项目列表和历史对话，选好即可原位续聊（切回 Codex 桌面端也能看到新增回合）；也可以在选单里选 **「仅继承上下文 · 纯 Antigravity」**，只拉取历史上下文，后续完全由 Antigravity 独立开发（**零 Codex 额度消耗**）。
 - **右侧「Codex 控制台」实时监控**：不用来回切窗口打开 Codex，点开右侧面板即可像看聊天记录一样上下滑动查看该对话的历史上下文、实时进度与改动摘要（命令细节默认收起，点开可查）。
 
 <p align="center">
@@ -117,6 +117,7 @@ pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\co
 | --- | --- |
 | **开发新功能 / 跨文件重构** | `/codex 帮我重构鉴权模块并补齐单测` → 选项目与档位 → 审阅方案点 **Proceed** |
 | **接力 Codex 桌面端老对话** | `/codex` → 选 Codex 项目 → 点选已有对话名 → 自动承接历史上下文并原位续聊 |
+| **只继承上下文，纯 Antigravity 干活** | `/codex` → 选项目 → 模型选 **「仅继承上下文 · 纯 Antigravity」** → 选老对话（或直接说「继承 Codex 的 XX 项目对话，你直接干活」），零 Codex 额度消耗 |
 | **轻量操作快车道** | 已锁定 `/codex` 的对话里直接发「跑一下测试 / 重启本地服务」（免敲 `/codex`、免审批直达） |
 | **红队对抗式代码审查** | `/codex 对抗式审查当前分支相对 main 的改动`（强制 `read-only` + `--adversarial --base main`） |
 | **中途切换项目 / 模型** | 在同一对话里**再次输入 `/codex`** 重新弹出选择卡片 |

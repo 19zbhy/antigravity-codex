@@ -2,6 +2,12 @@
 
 All notable changes to `antigravity-codex` are documented in this file.
 
+## [1.3.0] - 2026-11-29
+
+### Added
+- **Context-Only Handoff (`仅继承上下文 · 纯 Antigravity`)**: Added a dedicated option in the `/codex` instant picker (and verbal trigger support) allowing users to import an existing Codex project and conversation history (`show-session --turns 15`) and let Antigravity handle all subsequent coding, file edits, and testing independently with zero Codex CLI execution or quota usage.
+- **Sidecar UI Badge for Antigravity-Only Mode**: `Codex 控制台` now recognizes `model: "antigravity-only"` and displays dedicated `已继承上下文 · 纯 Antigravity` / `零 Codex 额度` badges while still rendering the imported Codex thread history.
+
 ## [1.2.5] - 2026-11-29
 
 ### Fixed

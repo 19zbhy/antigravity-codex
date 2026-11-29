@@ -16,8 +16,9 @@
    - `(Recommended) 使用当前工作区`
    - 若 `- projects:` 数量 ≤ 8：列出全部项目名（只写项目名，不附路径括号；选中后再取对应路径）
    - 若 `- projects:` 数量 > 8：列出前 7 个最近活跃项目名，并在第 9 项放 `更多项目（还有 N 个）`（选中该项后再弹一轮展示剩余项目，同样每页最多 9 项）
-2. **选择 Codex 模型**：
+2. **选择执行方式 / Codex 模型**：
    - `(Recommended) 默认 · <default_model 的展示名>`
+   - `仅继承上下文 · 纯 Antigravity`（只读取 Codex 项目与历史对话上下文，后续完全由 Antigravity 独立开发，不调用 Codex CLI）
    - 快照中 `- models:` 的前 6 个最新模型友好名称（如 `GPT-6.2-Sol`）
 3. **选择思考深度**：
    - `(Recommended) 默认 · <default_effort 对应的中英对照名>`

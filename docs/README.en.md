@@ -102,7 +102,7 @@ Both **Google Antigravity** and **OpenAI Codex** are strong on their own — and
 </p>
 
 ### 2. Continue Existing Codex Projects & Threads Seamlessly
-- **Bring your Codex history with you**: Reads your local Codex Desktop projects and existing threads so you can resume in-place (new turns appear right back in Codex Desktop) without re-explaining context.
+- **Bring your Codex history with you**: Reads your local Codex Desktop projects and existing threads so you can resume in-place (new turns appear right back in Codex Desktop) — or pick **"Context Only · Antigravity Only"** to import the project and thread history and let Antigravity develop independently with **zero Codex quota usage**.
 - **Built-in Live Codex Console**: Scroll through full thread history, real-time execution progress, and diff summaries right in the side panel (command details stay collapsed until clicked) — no window switching needed.
 
 <p align="center">
@@ -117,6 +117,7 @@ Both **Google Antigravity** and **OpenAI Codex** are strong on their own — and
 | --- | --- |
 | **Build a feature / refactor** | `/codex Refactor the auth module and add unit tests` → pick project & settings → click **Proceed** |
 | **Continue a Codex Desktop thread** | `/codex` → pick your Codex project → pick the existing thread title → Antigravity loads history and resumes in-place |
+| **Import Codex context, Antigravity-only** | `/codex` → pick project → choose **"Context Only · Antigravity Only"** → pick a thread (zero Codex quota usage; all edits run natively in Antigravity) |
 | **Quick operational task (Fast Path)** | Inside an active `/codex` chat, just say `Run the test suite and fix any lint warning` (no `/codex` prefix or plan gate needed) |
 | **Red-team branch review** | `/codex Run an adversarial review against main` (strict `read-only` via `--adversarial --base main`) |
 | **Switch project / model mid-chat** | Type `/codex` again in the same conversation to re-open the picker |
