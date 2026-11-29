@@ -531,7 +531,10 @@
 
   <div class="active-wrap" id="activeView">
     <div class="card top-card">
-      <div class="task-tabs" id="taskTabs"></div>
+      <details id="taskSwitcher" style="display:none;margin-bottom:8px;border-bottom:1px dashed var(--border);padding-bottom:6px;">
+        <summary id="taskSwitcherSummary" style="cursor:pointer;font-size:11px;font-weight:600;color:var(--ink-soft);user-select:none;">切换其他任务</summary>
+        <div class="task-tabs" id="taskTabs" style="border-bottom:none;padding-bottom:0;margin:6px 0 0 0;"></div>
+      </details>
       <div class="scope-note" id="scopeNote"></div>
       <div class="card-head">
         <span class="pill gray" id="modePill"><span class="dot"></span>检测中</span>
@@ -824,9 +827,19 @@
       }
       return w.project_name;
     };
+    const taskSwitcher = document.getElementById("taskSwitcher");
+    const taskSwitcherSummary = document.getElementById("taskSwitcherSummary");
     const taskTabs = document.getElementById("taskTabs");
     const wsList = Array.isArray(data.workspaces) ? data.workspaces.filter(function(w) { return w.status !== "exited" || w.key === data.selectedKey; }) : [];
     if (wsList.length > 1) {
+      const otherCount = wsList.filter(function(w) { return w.key !== data.selectedKey; }).length;
+      const otherRunning = wsList.some(function(w) { return w.key !== data.selectedKey && w.status === "running"; });
+      if (taskSwitcher) taskSwitcher.style.display = "block";
+      if (taskSwitcherSummary) {
+        taskSwitcherSummary.textContent = otherRunning
+          ? ("其他任务（" + otherCount + " · 有任务运行中）")
+          : ("切换其他任务（" + otherCount + "）");
+      }
       taskTabs.style.display = "flex";
       taskTabs.innerHTML = wsList.map(function(w) {
         const isAct = w.key === data.selectedKey;
@@ -838,6 +851,10 @@
         '</button>';
       }).join("");
     } else {
+      if (taskSwitcher) {
+        taskSwitcher.style.display = "none";
+        taskSwitcher.open = false;
+      }
       taskTabs.style.display = "none";
       taskTabs.innerHTML = "";
     }
@@ -1036,6 +1053,8 @@
   function onTaskTabClick(e) {
     const btn = e.target.closest(".task-tab");
     if (!btn) return;
+    const sw = document.getElementById("taskSwitcher");
+    if (sw) sw.open = false;
     workspaceEpoch++;
     pinnedTaskKey = btn.getAttribute("data-key") || "";
     clearViewForSwitch();
