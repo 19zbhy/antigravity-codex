@@ -93,7 +93,7 @@ Both **Google Antigravity** and **OpenAI Codex** are strong on their own — and
 
 ---
 
-## 3. Core Highlights
+## 3. Features
 
 ### 1. Clear Division of Labor: Gemini (Antigravity) × GPT (Codex)
 - **Zero intrusion, on-demand `/codex`**: Regular chats stay 100% native Antigravity. Type `/codex` when you want Codex to step in, pick project/model/depth/speed in 1 turn, and settings stay locked for follow-up messages (say `exit /codex` anytime).
