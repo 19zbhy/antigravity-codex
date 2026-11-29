@@ -2,6 +2,12 @@
 
 All notable changes to `antigravity-codex` are documented in this file.
 
+## [1.3.5] - 2026-11-29
+
+### Added
+- **Pick Any Codex Conversation Directly (`直接选历史对话 · 含项目外`)**: Added a top-level entry in `/codex` Question 1 and `list-sessions --all` (`-All` on Windows) so users can browse and resume any active Codex conversation across the entire machine—including standalone threads outside registered projects—without selecting a project first.
+- **Paginated Session Picker (`更多对话（还有 N 条）`)**: Added `--offset` (`-Offset` on Windows), remaining-count footer, and `__more__` snapshot metadata in `run-codex.sh` / `run-codex.ps1` and `SKILL.md`, keeping every picker card within 9 options (`1`–`9` shortcuts) while supporting paging through arbitrarily long Codex conversation histories.
+
 ## [1.3.4] - 2026-11-29
 
 ### Fixed
