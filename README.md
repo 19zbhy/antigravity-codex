@@ -218,7 +218,6 @@ antigravity-codex/
 │   ├── workflow-preview-en.png                # 英文工作流全景图
 │   └── codex-picker-preview.png               # /codex 1 轮选单效果预览图
 ├── docs/
-│   ├── index.html                             # GitHub Pages 官网首页
 │   ├── README.en.md                           # English documentation
 │   ├── SECURITY.md                            # 沙箱与安全策略说明
 │   ├── CHANGELOG.md                           # 版本更新日志

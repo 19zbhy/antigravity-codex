@@ -218,7 +218,6 @@ antigravity-codex/
 │   ├── workflow-preview-zh.png                # Chinese workflow banner
 │   └── codex-picker-preview.png               # 1-turn picker UI preview
 ├── docs/
-│   ├── index.html                             # GitHub Pages landing page
 │   ├── README.en.md                           # English documentation
 │   ├── SECURITY.md                            # Sandbox & security policy
 │   ├── CHANGELOG.md                           # Release history
