@@ -57,7 +57,7 @@ description: >-
 ## Phase 1：任务分级、快速探路与“人话”任务书（Antigravity）
 
 0. **任务分级：轻量直达快车道（Fast Path）vs 正式方案门禁（Full Plan Path）**：
-   - **快车道（1 轮直达，免写任务书、免等 `Proceed`）**：若用户需求是**目标明确、影响面清晰、无不可逆破坏风险**的轻量操作或单功能小改动——例如：加一个独立开关/按钮/小交互、调样式或改文案、修一个明确的小 Bug、启停/重启服务、运行构建/测试、查日志、或只读代码审查（`review`）——**禁止做多轮冗长摸排，也不要先 `write_file` 写临时文件**！直接用 `--prompt "<简洁、不加戏的任务指令>"`（Windows 为 `-Prompt`）在**本轮直接调用 `run-codex.sh`** 交给 Codex 执行（例如：`run-codex.sh execute "/path/to/ws" --prompt "为番茄钟添加深色模式切换按钮与样式，并补充对应单元测试"`）。
+   - **快车道（1 轮直达，免写任务书、免等 `Proceed`）**：若用户需求是**目标明确、影响面清晰、无不可逆破坏风险**的轻量操作或单功能小改动——例如：加一个独立开关/按钮/小交互、调样式或改文案、修一个明确的小 Bug、启停/重启服务、运行构建/测试、查日志、或只读代码审查（`review`）——**禁止做多轮冗长摸排，也不要先 `write_file` 写临时文件**！直接用 `--prompt "<简洁、不加戏的任务指令>"`（Windows 为 `-Prompt`）并携带 `--conv-id "conv-<当前对话ID>"`（Windows 为 `-ConvId`）在**本轮直接调用 `run-codex.sh`** 交给 Codex 执行（例如：`run-codex.sh execute "/path/to/ws" --conv-id "conv-<当前对话ID>" --prompt "为番茄钟添加深色模式切换按钮与样式，并补充对应单元测试"`）。
    - **正式门禁（走下方 Phase 1 → Phase 2）**：仅当涉及**跨模块功能开发、架构重构、多方案权衡、或删除/覆盖/高风险配置改动**（或用户明确要求先看方案）时，先在 **1 轮内并行完成必要只读摸排**，再出极简 `implementation_plan.md` 等待用户点击 **Proceed**。
 
 1. **严禁越权改代码 + 优先感知跨端共享上下文**：
@@ -96,17 +96,17 @@ description: >-
 
 `<USER_HOME>/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh`
 
-调用 `run_command` 执行命令（设置 `WaitMsBeforeAsync: 10000`、`NotificationTimeoutSeconds: 240`；按 Phase 0 选择按需附加 `--model` / `--effort` / `--tier`，沿用默认的项直接省略；若用户要求隔离分支可加 `--worktree`）。启动后向用户简短告知已交由 Codex 执行时，顺手附上一枚原生侧边栏快捷胶囊 `[Codex 控制台](sidecar://codex-collaborator/codex-console/)`（仅附一次，不要重复刷屏），方便用户一键点开右侧实时进度面板：
+调用 `run_command` 执行命令（设置 `WaitMsBeforeAsync: 10000`、`NotificationTimeoutSeconds: 240`；**每次 `execute` / `review` / `resume` / `fork` 均须携带 `--conv-id "conv-<当前对话ID>"`（Windows 为 `-ConvId`）以精确归属当前宿主对话**；按 Phase 0 选择按需附加 `--model` / `--effort` / `--tier`，沿用默认的项直接省略；若用户要求隔离分支可加 `--worktree`）。启动后向用户简短告知已交由 Codex 执行时，顺手附上一枚原生侧边栏快捷胶囊 `[Codex 控制台](sidecar://codex-collaborator/codex-console/)`（仅附一次，不要重复刷屏），方便用户一键点开右侧实时进度面板：
 
 ```bash
 # 写代码 / 重构 / 修 Bug（workspace-write 沙箱）
-<USER_HOME>/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh execute /absolute/path/to/workspace /absolute/path/to/implementation_plan.md /absolute/path/to/artifact_dir/scratch/codex_last_message.md --model <model> --effort <effort> --tier <tier>
+<USER_HOME>/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh execute /absolute/path/to/workspace /absolute/path/to/implementation_plan.md /absolute/path/to/artifact_dir/scratch/codex_last_message.md --conv-id "conv-<当前对话ID>" --model <model> --effort <effort> --tier <tier>
 
 # 只读代码审查 / 架构审计（strict read-only 沙箱，严禁改文件；支持 --base <branch> 与 --adversarial 红队对抗式审查）
-<USER_HOME>/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh review /absolute/path/to/workspace /absolute/path/to/artifact_dir/scratch/review_spec.md /absolute/path/to/artifact_dir/scratch/codex_last_message.md --model <model> --effort <effort> --tier <tier>
+<USER_HOME>/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh review /absolute/path/to/workspace /absolute/path/to/artifact_dir/scratch/review_spec.md /absolute/path/to/artifact_dir/scratch/codex_last_message.md --conv-id "conv-<当前对话ID>" --model <model> --effort <effort> --tier <tier>
 
 # 红队对抗式分支 Diff 审查（无需手写 spec 文件，自动比对 --base main...HEAD）
-<USER_HOME>/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh review /absolute/path/to/workspace --base main --adversarial
+<USER_HOME>/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh review /absolute/path/to/workspace --conv-id "conv-<当前对话ID>" --base main --adversarial
 ```
 
 - **白名单轻量隔离（默认开启）**：脚本自动使用 `--ignore-user-config` 跳过桌面端 `~/.codex/config.toml` 里的重型插件与 MCP（仅白名单透传顶层 `model`、`model_reasoning_effort`、`service_tier` 与 `[features].respect_system_proxy`），以降低 Codex 启动与上下文开销（如需加载完整桌面配置可加 `--no-isolate`）。
@@ -128,10 +128,10 @@ description: >-
    - `run-codex.sh` 输出已包含最终摘要与 `git diff --stat`；只需跑一次 `git status --short && git diff HEAD`（覆盖已暂存、未暂存改动与新增未追踪文件；若启用了 `--worktree` 则在对应 worktree 路径内检查；非 Git 目录再读变动文件）快速核对是否满足意图、有无越界误改，**不要逐个重复读取无关文件**。
 2. **信任现场自测，不重复空跑**：
    - 若 Codex 在现场已跑通全部构建/测试且 Diff 干净，**直接进入汇报，不要重复重跑已全绿的测试**；仅当 Diff 有疑点或 Codex 遗漏关键验证时，由 Antigravity 补跑确认。
-   - 若发现需求遗漏、逻辑偏差或测试报错，**不要由 Antigravity 自己上手改业务源码**（除非用户主动要求你接手）：将简明问题清单与报错信息写入 `<Artifact Directory Path>/scratch/codex_fix_instructions.md`，通过 `resume` 唤醒同一个 Codex 会话极速返修（透传与 Phase 3 一致的 `--model` / `--effort` / `--tier` 参数，设置 `WaitMsBeforeAsync: 10000`、`NotificationTimeoutSeconds: 240`，最多 3 轮）：
+   - 若发现需求遗漏、逻辑偏差或测试报错，**不要由 Antigravity 自己上手改业务源码**（除非用户主动要求你接手）：将简明问题清单与报错信息写入 `<Artifact Directory Path>/scratch/codex_fix_instructions.md`，通过 `resume` 唤醒同一个 Codex 会话极速返修（必须透传 `--conv-id "conv-<当前对话ID>"` 及与 Phase 3 一致的 `--model` / `--effort` / `--tier` 参数，设置 `WaitMsBeforeAsync: 10000`、`NotificationTimeoutSeconds: 240`，最多 3 轮）：
 
 ```bash
-<USER_HOME>/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh resume /absolute/path/to/workspace /absolute/path/to/artifact_dir/scratch/codex_fix_instructions.md /absolute/path/to/artifact_dir/scratch/codex_last_message.md
+<USER_HOME>/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh resume /absolute/path/to/workspace /absolute/path/to/artifact_dir/scratch/codex_fix_instructions.md /absolute/path/to/artifact_dir/scratch/codex_last_message.md --conv-id "conv-<当前对话ID>"
 ```
 
 3. **按需回写共享状态 + 用“人话”直接交付**：

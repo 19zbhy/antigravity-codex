@@ -2,6 +2,12 @@
 
 All notable changes to `antigravity-codex` are documented in this file.
 
+## [1.2.5] - 2026-11-29
+
+### Fixed
+- **Full `--conv-id` / `-ConvId` Wiring in `SKILL.md`**: Wired `--conv-id "conv-<conversationId>"` across Fast Path `execute`, Phase 3 `execute`/`review`, and Phase 4 `resume` commands so running executions always attribute cleanly to their owning host conversation (blocking exit on the active chat while allowing an idle sibling chat sharing the same Codex history to exit cleanly).
+- **Auto-Backfill `session_id` on Conversation Binding**: When a new conversation's first `execute` captures a Codex `session_id` with `--conv-id`, the owning binding record automatically backfills `session_id`.
+
 ## [1.2.4] - 2026-11-29
 
 ### Fixed

@@ -1473,15 +1473,30 @@ NODE
   assert_eq "frontend handles all 9 race/privacy/tab-switch/exit invariants" "true true true true true true true true true" "$UI_BEHAVIOR_OUT"
 fi
 
-echo "=== Test 18: Live resume running task blocks exiting its owning conversation (CLI & Sidecar) ==="
+echo "=== Test 18: Full Skill flow (new chat execute -> resume with --conv-id; active A blocked, idle shared-history B exits cleanly) ==="
+SKILL_TPL_CONTENT="$(cat "${REPO_ROOT}/plugin/skills/codex/SKILL.md")"
+assert_contains "SKILL.md execute example includes --conv-id" 'run-codex.sh execute /absolute/path/to/workspace /absolute/path/to/implementation_plan.md /absolute/path/to/artifact_dir/scratch/codex_last_message.md --conv-id' "$SKILL_TPL_CONTENT"
+assert_contains "SKILL.md resume example includes --conv-id" 'run-codex.sh resume /absolute/path/to/workspace /absolute/path/to/artifact_dir/scratch/codex_fix_instructions.md /absolute/path/to/artifact_dir/scratch/codex_last_message.md --conv-id' "$SKILL_TPL_CONTENT"
+
 LIVE_HOME="${TMP_ROOT}/live_resume_home"
 LIVE_WS="${TMP_ROOT}/live_resume_ws"
+LIVE_OUT="${TMP_ROOT}/live_resume_last.md"
 mkdir -p "$LIVE_HOME" "$LIVE_WS"
 cp "${CODEX_HOME_1}/config.toml" "${LIVE_HOME}/config.toml"
-CODEX_HOME="$LIVE_HOME" "$RUNNER" set-status --status ready --run-id "conv-live-A" --workspace "$LIVE_WS" --project "LiveRepo" --session "live-sid-A" >/dev/null 2>&1
 
+# 1) New chat A binds without session_id, runs first execute with --conv-id -> backfills live-sid-A
+CODEX_HOME="$LIVE_HOME" "$RUNNER" set-status --status ready --run-id "conv-live-A" --workspace "$LIVE_WS" --project "LiveRepo" >/dev/null 2>&1
+MOCK_SESSION_ID="live-sid-A" CODEX_HOME="$LIVE_HOME" \
+  "$RUNNER" execute "$LIVE_WS" "$PLAN_FILE" "$LIVE_OUT" --conv-id "conv-live-A" >/dev/null 2>&1
+BACKFILLED_SID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("runs",{}).get("conv-live-A",{}).get("session_id",""))' "${LIVE_HOME}/antigravity-codex-status.json")"
+assert_eq "first execute with --conv-id backfills session_id onto conv-live-A binding" "live-sid-A" "$BACKFILLED_SID"
+
+# 2) Sibling idle chat B shares the exact same Codex history live-sid-A in the same repo
+CODEX_HOME="$LIVE_HOME" "$RUNNER" set-status --status ready --run-id "conv-live-B" --workspace "$LIVE_WS" --project "LiveRepo" --session "live-sid-A" >/dev/null 2>&1
+
+# 3) Chat A resumes via the same output file + --conv-id while sleeping
 MOCK_SLEEP=2 MOCK_SESSION_ID="live-sid-A" CODEX_HOME="$LIVE_HOME" \
-  "$RUNNER" resume "$LIVE_WS" "$PLAN_FILE" --session "live-sid-A" --conv-id "conv-live-A" >/dev/null 2>&1 &
+  "$RUNNER" resume "$LIVE_WS" "$PLAN_FILE" "$LIVE_OUT" --conv-id "conv-live-A" >/dev/null 2>&1 &
 LIVE_PID=$!
 
 # Wait until the live run entry appears as running
@@ -1503,6 +1518,11 @@ CODEX_HOME="$LIVE_HOME" "$RUNNER" set-status --status exited --run-id "conv-live
 LIVE_EXIT_RC=$?
 set -e
 assert_eq "CLI set-status exited returns 4 while live resume for conv-live-A is running" "4" "$LIVE_EXIT_RC"
+
+# Idle sibling chat B sharing the same session_id MUST still be able to exit cleanly
+CODEX_HOME="$LIVE_HOME" "$RUNNER" set-status --status exited --run-id "conv-live-B" --workspace "$LIVE_WS" >/dev/null 2>&1
+LIVE_B_EXIT_RC=$?
+assert_eq "idle shared-history conv-live-B can exit cleanly while conv-live-A is running" "0" "$LIVE_B_EXIT_RC"
 
 if command -v node >/dev/null 2>&1; then
   LIVE_PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"

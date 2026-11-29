@@ -1807,6 +1807,9 @@ try:
         "updated_at": now,
     }
     runs[run_key] = entry
+    conv_id_val = os.environ.get("ST_CONV_ID", "").strip()
+    if conv_id_val and cur_sid and isinstance(runs.get(conv_id_val), dict) and not runs[conv_id_val].get("session_id"):
+        runs[conv_id_val]["session_id"] = cur_sid
 
     other_running = [k for k, v in runs.items() if k != run_key and isinstance(v, dict) and v.get("status") == "running"]
     if entry["status"] == "running":

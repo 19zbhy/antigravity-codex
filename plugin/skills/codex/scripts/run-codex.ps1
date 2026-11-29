@@ -1424,6 +1424,9 @@ try {
           updated_at      = $now
         }
         $runs[$runKey] = $entry
+        if ($effConvId -and (-not [string]::IsNullOrWhiteSpace($Sid)) -and $runs.Contains($effConvId) -and [string]::IsNullOrWhiteSpace($runs[$effConvId].session_id)) {
+          $runs[$effConvId].session_id = $Sid
+        }
         $otherRunning = @($runs.Keys | Where-Object { ($_ -ne $runKey) -and ($runs[$_].status -eq "running") })
         $activeKey = if ($Status -eq "running") { $runKey } elseif ($otherRunning.Count -gt 0) { $otherRunning[0] } else { $runKey }
         if ($runs.Count -gt 16) {
