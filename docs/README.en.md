@@ -28,9 +28,9 @@
   <img src="../assets/workflow-preview-en.png" alt="Antigravity x Codex Workflow" width="100%" />
 </p>
 
-### Live Demo: End-to-End `/codex` Workflow in One Window
+### Live Demo: End-to-End `/codex` Thread Handoff & Real-Time Console
 
-https://github.com/user-attachments/assets/03de406e-fdf6-4916-9fd9-ddea71463bde
+https://github.com/user-attachments/assets/94c15762-28af-4f1e-bdff-c7f8d3db9740
 
 > [!NOTE]
 > Independent community project. Not affiliated with or endorsed by Google, Antigravity, or OpenAI. See [SECURITY.md](./SECURITY.md) and [CHANGELOG.md](./CHANGELOG.md).
