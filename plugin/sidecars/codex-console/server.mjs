@@ -5,11 +5,15 @@ import path from "node:path";
 import { execFile } from "node:child_process";
 
 const CODEX_DIR = process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
+const SESSIONS_DIR = path.join(CODEX_DIR, "sessions");
 const STATUS_FILE = path.join(CODEX_DIR, "antigravity-codex-status.json");
 const CONFIG_FILE = path.join(CODEX_DIR, "config.toml");
 const HTML_PATH = new URL("./index.html", import.meta.url);
 
+const MAX_RETURN_ITEMS = 100;
 let cachedAuth = { checkedAt: 0, loggedIn: null, text: "检测中..." };
+const rolloutPathCache = new Map();
+const parsedFileCache = new Map();
 
 function readHtml() {
   return fs.readFileSync(HTML_PATH, "utf8");
@@ -56,7 +60,7 @@ function readStatusFile() {
 
 async function checkCodexAuth() {
   const now = Date.now();
-  if (now - cachedAuth.checkedAt < 30_000 && cachedAuth.loggedIn !== null) {
+  if (now - cachedAuth.checkedAt < 60_000 && cachedAuth.loggedIn !== null) {
     return cachedAuth;
   }
   const extraPaths = [
@@ -83,46 +87,372 @@ async function checkCodexAuth() {
   return cachedAuth;
 }
 
-async function checkDesktopLock() {
-  if (process.platform === "win32") {
-    const res = await execAsync("powershell", [
-      "-NoProfile",
-      "-Command",
-      "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'codex.*app-server' } | Select-Object -ExpandProperty CommandLine",
-    ]);
-    const lines = res.stdout ? res.stdout.split(/\r?\n/).filter(Boolean) : [];
-    const holders = new Set();
-    for (const line of lines) {
-      if (/[\\/]ChatGPT[\\/]/i.test(line)) holders.add("ChatGPT");
-      else if (/[\\/]Codex[\\/]/i.test(line)) holders.add("Codex");
-      else holders.add("独立 app-server");
+function clampText(text, maxLen) {
+  const s = String(text || "").trim();
+  if (s.length <= maxLen) return s;
+  return s.slice(0, maxLen) + "…";
+}
+
+function extractTextFromContent(content) {
+  if (!Array.isArray(content)) return typeof content === "string" ? content.trim() : "";
+  const parts = [];
+  for (const part of content) {
+    if (!part) continue;
+    if (typeof part === "string") {
+      parts.push(part);
+    } else if (typeof part.text === "string") {
+      parts.push(part.text);
     }
-    return { active: lines.length > 0, holders: [...holders], count: lines.length };
+  }
+  return parts.join("\n").trim();
+}
+
+function formatCommand(item) {
+  if (Array.isArray(item.parsed_cmd) && item.parsed_cmd.length > 0) {
+    const first = item.parsed_cmd[0];
+    if (first && first.cmd) return clampText(first.cmd, 240);
+  }
+  if (Array.isArray(item.command)) {
+    const arr = item.command;
+    if (arr.length >= 3 && (arr[1] === "-lc" || arr[1] === "-c")) {
+      return clampText(arr[2], 240);
+    }
+    return clampText(arr.join(" "), 240);
+  }
+  if (typeof item.command === "string") {
+    return clampText(item.command, 240);
+  }
+  return "";
+}
+
+function findRolloutPath(sessionId) {
+  if (!sessionId) return null;
+  const cached = rolloutPathCache.get(sessionId);
+  if (cached && cached.checkedAt > Date.now() - 10_000 && fs.existsSync(cached.path)) {
+    return cached.path;
   }
 
-  const res = await execAsync("ps", ["-eo", "args="]);
-  const lines = res.stdout
-    .split(/\r?\n/)
-    .filter((l) => /(^|\/|")codex("|\s|$).*app-server/.test(l) && !/grep/.test(l));
-  const holders = new Set();
-  for (const line of lines) {
-    if (/Codex\.app/.test(line)) holders.add("Codex.app");
-    else if (/ChatGPT\.app/.test(line)) holders.add("ChatGPT.app");
-    else holders.add("独立 app-server");
+  let bestPath = null;
+  let bestMtime = -1;
+  try {
+    if (!fs.existsSync(SESSIONS_DIR)) return null;
+    const years = fs.readdirSync(SESSIONS_DIR).sort().reverse();
+    for (const y of years) {
+      const yDir = path.join(SESSIONS_DIR, y);
+      let months;
+      try {
+        months = fs.readdirSync(yDir).sort().reverse();
+      } catch {
+        continue;
+      }
+      for (const m of months) {
+        const mDir = path.join(yDir, m);
+        let days;
+        try {
+          days = fs.readdirSync(mDir).sort().reverse();
+        } catch {
+          continue;
+        }
+        for (const d of days) {
+          const dDir = path.join(mDir, d);
+          let files;
+          try {
+            files = fs.readdirSync(dDir).sort().reverse();
+          } catch {
+            continue;
+          }
+          for (const f of files) {
+            if (f.endsWith(".jsonl") && f.includes(sessionId)) {
+              const full = path.join(dDir, f);
+              try {
+                const st = fs.statSync(full);
+                if (st.size > 0 && st.mtimeMs > bestMtime) {
+                  bestMtime = st.mtimeMs;
+                  bestPath = full;
+                }
+              } catch {}
+            }
+          }
+          if (bestPath) {
+            rolloutPathCache.set(sessionId, { path: bestPath, checkedAt: Date.now() });
+            return bestPath;
+          }
+        }
+      }
+    }
+  } catch {}
+  return bestPath;
+}
+
+function parseRolloutFile(filePath) {
+  let stat;
+  try {
+    stat = fs.statSync(filePath);
+  } catch {
+    return null;
   }
-  return { active: lines.length > 0, holders: [...holders], count: lines.length };
+  const cached = parsedFileCache.get(filePath);
+  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+    return cached;
+  }
+
+  let raw = "";
+  try {
+    raw = fs.readFileSync(filePath, "utf8");
+  } catch {
+    return null;
+  }
+
+  const lines = raw.split(/\r?\n/);
+  const items = [];
+  let hasStructuredItems = false;
+  let turnActive = false;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line || line[0] !== "{") continue;
+    let d;
+    try {
+      d = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const ts = d.timestamp || "";
+    const pl = d.payload;
+    if (!pl || typeof pl !== "object") continue;
+
+    if (d.type === "event_msg") {
+      if (pl.type === "task_started") {
+        turnActive = true;
+      } else if (pl.type === "task_complete" || pl.type === "turn_aborted") {
+        turnActive = false;
+      } else if (pl.type === "item_completed" && pl.item && typeof pl.item === "object") {
+        const item = pl.item;
+        const it = item.type;
+        if (it === "UserMessage") {
+          const text = extractTextFromContent(item.content);
+          if (text) {
+            hasStructuredItems = true;
+            items.push({ id: item.id || ("u-" + i), kind: "user", text: clampText(text, 3500), ts });
+          }
+        } else if (it === "AgentMessage") {
+          const text = extractTextFromContent(item.content);
+          if (text) {
+            hasStructuredItems = true;
+            const kind = item.phase === "commentary" ? "commentary" : "assistant";
+            items.push({ id: item.id || ("a-" + i), kind, text: clampText(text, 4000), ts });
+          }
+        } else if (it === "CommandExecution") {
+          const cmd = formatCommand(item);
+          if (cmd) {
+            const exitCode = typeof item.exit_code === "number" ? item.exit_code : null;
+            const failed = item.status === "failed" || (exitCode !== null && exitCode !== 0);
+            items.push({
+              id: item.id || ("c-" + i),
+              kind: "command",
+              cmd,
+              status: failed ? "failed" : (item.status || "completed"),
+              exitCode,
+              output: clampText(item.aggregated_output || item.output || "", 600),
+              ts,
+            });
+          }
+        } else if (it === "FileChange") {
+          const changes = Array.isArray(item.changes) ? item.changes : [];
+          const summary = changes.map((c) => c.path || c.file || "").filter(Boolean).slice(0, 6).join(", ");
+          if (summary) {
+            items.push({ id: item.id || ("f-" + i), kind: "file", summary: clampText(summary, 240), ts });
+          }
+        } else if (it === "McpToolCall") {
+          if (item.tool === "update_running_summary") continue;
+          const toolName = item.tool || item.server || "MCP 工具";
+          items.push({
+            id: item.id || ("m-" + i),
+            kind: "tool",
+            name: clampText(toolName, 100),
+            status: item.status || "completed",
+            ts,
+          });
+        }
+      }
+    }
+  }
+
+  // Fallback for older rollout format without event_msg:item_completed
+  if (!hasStructuredItems) {
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!line || line[0] !== "{") continue;
+      let d;
+      try {
+        d = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      const pl = d.payload;
+      if (d.type === "response_item" && pl && pl.type === "message" && (pl.role === "user" || pl.role === "assistant")) {
+        const text = extractTextFromContent(pl.content);
+        if (!text) continue;
+        if (pl.role === "user" && (/^#\s*AGENTS\.md/i.test(text) || /^<environment_context>/i.test(text) || /^<INSTRUCTIONS>/i.test(text))) {
+          continue;
+        }
+        const kind = pl.role === "user" ? "user" : (pl.phase === "commentary" ? "commentary" : "assistant");
+        items.push({ id: pl.id || ("r-" + i), kind, text: clampText(text, 3500), ts: d.timestamp || "" });
+      }
+    }
+  }
+
+  const totalCount = items.length;
+  const sliced = totalCount > MAX_RETURN_ITEMS ? items.slice(-MAX_RETURN_ITEMS) : items;
+  const result = {
+    mtimeMs: stat.mtimeMs,
+    size: stat.size,
+    totalCount,
+    truncated: totalCount > MAX_RETURN_ITEMS,
+    turnActive,
+    items: sliced,
+  };
+  parsedFileCache.set(filePath, result);
+  if (parsedFileCache.size > 16) {
+    const firstKey = parsedFileCache.keys().next().value;
+    parsedFileCache.delete(firstKey);
+  }
+  return result;
+}
+
+function parseLiveEventsFile(eventsPath) {
+  if (!eventsPath || !fs.existsSync(eventsPath)) return null;
+  let raw = "";
+  try {
+    raw = fs.readFileSync(eventsPath, "utf8");
+  } catch {
+    return null;
+  }
+  const lines = raw.split(/\r?\n/);
+  let threadId = "";
+  let liveStep = "";
+  const items = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line || line[0] !== "{") continue;
+    let d;
+    try {
+      d = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (d.type === "thread.started" && d.thread_id) {
+      threadId = d.thread_id;
+    } else if (d.type === "turn.started") {
+      liveStep = "正在分析任务与上下文…";
+    } else if (d.type === "item.started" && d.item) {
+      const it = d.item;
+      if (it.type === "command_execution" && it.command) {
+        liveStep = "正在运行命令：" + clampText(it.command, 90);
+      } else if (it.type === "reasoning") {
+        liveStep = "正在思考推理…";
+      } else if (it.type === "mcp_tool_call") {
+        liveStep = "正在调用工具：" + clampText(it.tool || it.server || "", 60);
+      } else if (it.type === "file_change") {
+        liveStep = "正在修改文件…";
+      }
+    } else if (d.type === "item.completed" && d.item) {
+      const it = d.item;
+      if (it.type === "agent_message" && it.text) {
+        items.push({ id: it.id || ("ev-a-" + i), kind: "assistant", text: clampText(it.text, 4000), ts: "" });
+        liveStep = "已输出阶段结果，继续处理中…";
+      } else if (it.type === "command_execution" && it.command) {
+        const failed = it.status === "failed" || (typeof it.exit_code === "number" && it.exit_code !== 0);
+        items.push({
+          id: it.id || ("ev-c-" + i),
+          kind: "command",
+          cmd: clampText(it.command, 240),
+          status: failed ? "failed" : "completed",
+          exitCode: typeof it.exit_code === "number" ? it.exit_code : null,
+          output: clampText(it.aggregated_output || "", 600),
+          ts: "",
+        });
+      } else if (it.type === "file_change" && Array.isArray(it.changes)) {
+        const summary = it.changes.map((c) => c.path || "").filter(Boolean).slice(0, 6).join(", ");
+        if (summary) {
+          items.push({ id: it.id || ("ev-f-" + i), kind: "file", summary: clampText(summary, 240), ts: "" });
+        }
+      }
+    } else if (d.type === "turn.completed") {
+      liveStep = "";
+    }
+  }
+
+  return { threadId, liveStep, items: items.slice(-MAX_RETURN_ITEMS) };
+}
+
+function buildTranscript(state) {
+  if (!state || state.status === "exited") {
+    return { sessionId: "", source: "none", totalCount: 0, truncated: false, liveStep: "", items: [] };
+  }
+
+  let sessionId = state.session_id || "";
+  let liveStep = "";
+  let liveEvents = null;
+
+  if (state.events_file) {
+    liveEvents = parseLiveEventsFile(state.events_file);
+    if (liveEvents) {
+      if (!sessionId && liveEvents.threadId) sessionId = liveEvents.threadId;
+      if (state.status === "running" && liveEvents.liveStep) liveStep = liveEvents.liveStep;
+    }
+  }
+
+  if (sessionId) {
+    const rolloutPath = findRolloutPath(sessionId);
+    if (rolloutPath) {
+      const parsed = parseRolloutFile(rolloutPath);
+      if (parsed && parsed.items.length > 0) {
+        return {
+          sessionId,
+          source: "rollout",
+          totalCount: parsed.totalCount,
+          truncated: parsed.truncated,
+          liveStep: liveStep || (state.status === "running" ? "Codex 正在执行中…" : ""),
+          items: parsed.items,
+        };
+      }
+    }
+  }
+
+  if (liveEvents && liveEvents.items.length > 0) {
+    return {
+      sessionId,
+      source: "events",
+      totalCount: liveEvents.items.length,
+      truncated: false,
+      liveStep: liveStep || (state.status === "running" ? "Codex 正在执行中…" : ""),
+      items: liveEvents.items,
+    };
+  }
+
+  return {
+    sessionId,
+    source: "none",
+    totalCount: 0,
+    truncated: false,
+    liveStep: state.status === "running" ? (liveStep || "Codex 正在启动并读取工作区…") : "",
+    items: [],
+  };
 }
 
 async function buildPayload() {
-  const [auth, lock] = await Promise.all([checkCodexAuth(), checkDesktopLock()]);
+  const auth = await checkCodexAuth();
   const defaults = readTomlDefaults();
   const state = readStatusFile();
+  const transcript = buildTranscript(state);
   return {
     now: Math.floor(Date.now() / 1000),
     defaults,
     state,
     auth,
-    lock,
+    transcript,
   };
 }
 

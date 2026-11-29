@@ -1159,6 +1159,7 @@ try {
         git_status      = $GitStatusStr
         git_diff_stat   = $GitDiffStr
         summary_preview = $summaryPreview
+        events_file     = $EventsFile
       }
       $statusPath = Join-Path $codexDir "antigravity-codex-status.json"
       [System.IO.File]::WriteAllText($statusPath, ($doc | ConvertTo-Json -Depth 4), [System.Text.UTF8Encoding]::new($false))

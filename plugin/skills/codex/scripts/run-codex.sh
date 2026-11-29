@@ -1505,6 +1505,7 @@ write_console_status() {
   ST_GSTAT="$g_stat" \
   ST_GDIFF="$g_diff" \
   ST_OUTFILE="${OUTPUT_FILE:-}" \
+  ST_EVENTS="${EVENTS_FILE:-}" \
   "$py_bin" - <<'PY' >/dev/null 2>&1 || true
 import json, os, time
 p = os.environ["STATUS_PATH"]
@@ -1550,6 +1551,7 @@ doc = {
     "git_status": os.environ.get("ST_GSTAT", ""),
     "git_diff_stat": os.environ.get("ST_GDIFF", ""),
     "summary_preview": summary,
+    "events_file": os.environ.get("ST_EVENTS", ""),
 }
 tmp = p + ".tmp." + str(os.getpid())
 with open(tmp, "w", encoding="utf-8") as f:

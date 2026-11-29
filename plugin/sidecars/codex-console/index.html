@@ -14,6 +14,9 @@
     --ink: var(--foreground, #1e2722);
     --ink-soft: #5b6860;
     --accent: #b85328;
+    --user-bg: #eef2ff;
+    --user-border: #d7e0ff;
+    --user-ink: #1e2a5a;
     --green-bg: #e5f3ea;
     --green-ink: #157342;
     --amber-bg: #fef3c7;
@@ -32,6 +35,9 @@
       --ink: var(--foreground, #eef2f6);
       --ink-soft: #9aa7b4;
       --accent: #e07a52;
+      --user-bg: #1e293b;
+      --user-border: #334155;
+      --user-ink: #e2e8f0;
       --green-bg: #123322;
       --green-ink: #4ade80;
       --amber-bg: #3b2a10;
@@ -43,99 +49,181 @@
     }
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    overflow: hidden;
+  }
   body {
     background: var(--bg);
     color: var(--ink);
     font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "SF Pro Display", sans-serif;
-    padding: 14px !important;
+    padding: 12px !important;
     font-size: 13px;
     line-height: 1.5;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
   .header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 12px;
+    flex-shrink: 0;
   }
   .brand {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 7px;
     font-weight: 700;
-    font-size: 14.5px;
+    font-size: 14px;
   }
   .icon-btn {
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--ink-soft);
     border-radius: 8px;
-    padding: 4px 10px;
-    font-size: 12px;
+    padding: 3px 9px;
+    font-size: 11.5px;
     font-weight: 600;
     cursor: pointer;
   }
   .icon-btn:hover { color: var(--ink); border-color: var(--accent); }
+
+  .alert-bar {
+    display: none;
+    background: var(--red-bg);
+    color: var(--red-ink);
+    border: 1px solid rgba(153, 27, 27, 0.2);
+    border-radius: 10px;
+    padding: 7px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+
   .card {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 13px 14px;
-    margin-bottom: 10px;
+    border-radius: 13px;
+    padding: 11px 12px;
   }
   .card-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 8px;
     margin-bottom: 8px;
   }
   .card-title {
     font-size: 11.5px;
     font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.02em;
     color: var(--ink-soft);
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
   .pill {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 2px 9px;
+    padding: 2px 8px;
     border-radius: 999px;
-    font-size: 11.5px;
+    font-size: 11px;
     font-weight: 700;
+    white-space: nowrap;
   }
   .pill.green { background: var(--green-bg); color: var(--green-ink); }
   .pill.amber { background: var(--amber-bg); color: var(--amber-ink); }
   .pill.red { background: var(--red-bg); color: var(--red-ink); }
   .pill.gray { background: var(--muted); color: var(--ink-soft); }
-  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .dot { width: 6.5px; height: 6.5px; border-radius: 50%; background: currentColor; }
+  .dot.pulse { animation: pulse 1.3s ease-in-out infinite; }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.35; transform: scale(0.8); }
+  }
+
+  .exited-wrap {
+    display: none;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+  }
+  .exited-card {
+    width: 100%;
+    text-align: center;
+    padding: 24px 18px;
+  }
+  .exited-title {
+    font-size: 14.5px;
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+  .exited-desc {
+    font-size: 12.5px;
+    color: var(--ink-soft);
+    margin-bottom: 14px;
+    line-height: 1.6;
+  }
+  .primary-btn {
+    border: none;
+    background: var(--accent);
+    color: #fff;
+    border-radius: 9px;
+    padding: 7px 16px;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .primary-btn:hover { opacity: 0.92; }
+  .primary-btn:disabled { opacity: 0.6; cursor: wait; }
+
+  .active-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex: 1;
+    min-height: 0;
+  }
+  .top-card {
+    flex-shrink: 0;
+  }
+  .meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    margin-bottom: 7px;
+  }
   .chip {
     background: var(--muted);
     color: var(--ink);
-    padding: 3px 8px;
-    border-radius: 7px;
-    font-size: 12px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-size: 11px;
     font-weight: 600;
   }
   .kv {
     display: grid;
-    grid-template-columns: 56px 1fr;
-    gap: 4px 8px;
-    font-size: 12.5px;
+    grid-template-columns: 36px 1fr;
+    gap: 3px 6px;
+    font-size: 12px;
+    margin-bottom: 8px;
   }
   .kv .k { color: var(--ink-soft); }
-  .kv .v { font-weight: 600; word-break: break-all; }
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; }
-  .actions { display: flex; gap: 8px; margin-top: 10px; }
+  .kv .v { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; }
+
+  .actions { display: flex; gap: 7px; }
   .action-btn {
     flex: 1;
     border: 1px solid var(--border);
     background: var(--muted);
     color: var(--ink);
-    border-radius: 9px;
-    padding: 6px 10px;
-    font-size: 12px;
+    border-radius: 8px;
+    padding: 5px 8px;
+    font-size: 11.5px;
     font-weight: 600;
     cursor: pointer;
     text-align: center;
@@ -143,35 +231,177 @@
   }
   .action-btn:hover { border-color: var(--accent); color: var(--accent); }
   .action-btn:disabled { opacity: 0.6; cursor: wait; }
-  details { margin-top: 8px; }
-  summary {
+
+  .diff-box {
+    margin-top: 7px;
+    padding-top: 7px;
+    border-top: 1px dashed var(--border);
+    font-size: 11.5px;
+    color: var(--ink-soft);
+  }
+  .diff-box summary {
     cursor: pointer;
-    font-size: 12px;
-    font-weight: 600;
     color: var(--accent);
+    font-weight: 600;
     user-select: none;
   }
-  pre {
-    margin-top: 6px;
+  .diff-box pre {
+    margin-top: 5px;
     background: var(--code-bg);
     color: var(--code-ink);
-    border-radius: 10px;
-    padding: 10px;
+    border-radius: 8px;
+    padding: 8px;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 11px;
-    line-height: 1.5;
+    font-size: 10.5px;
+    line-height: 1.45;
     overflow-x: auto;
     white-space: pre-wrap;
     word-break: break-word;
-    max-height: 180px;
+    max-height: 130px;
   }
-  .empty { color: var(--ink-soft); font-size: 12.5px; }
+
+  /* Live read-only monitor */
+  .monitor-card {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 8px;
+    position: relative;
+  }
+  .feed {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-right: 3px;
+  }
+  .feed-empty {
+    margin: auto 0;
+    text-align: center;
+    color: var(--ink-soft);
+    font-size: 12px;
+    padding: 20px 10px;
+    line-height: 1.65;
+  }
+  .trunc-note {
+    text-align: center;
+    font-size: 11px;
+    color: var(--ink-soft);
+    background: var(--muted);
+    border-radius: 8px;
+    padding: 4px 8px;
+  }
+  .msg {
+    border-radius: 10px;
+    padding: 8px 10px;
+    font-size: 12.2px;
+    line-height: 1.55;
+    word-break: break-word;
+    white-space: pre-wrap;
+  }
+  .msg-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--ink-soft);
+    margin-bottom: 3px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .msg.user {
+    background: var(--user-bg);
+    border: 1px solid var(--user-border);
+    color: var(--user-ink);
+  }
+  .msg.assistant {
+    background: var(--bg);
+    border: 1px solid var(--border);
+  }
+  .msg.commentary {
+    background: transparent;
+    border-left: 2.5px solid var(--border);
+    border-radius: 0 8px 8px 0;
+    padding: 4px 9px;
+    color: var(--ink-soft);
+    font-size: 11.8px;
+  }
+  .step-item {
+    border: 1px solid var(--border);
+    background: var(--bg);
+    border-radius: 8px;
+    padding: 5px 8px;
+    font-size: 11.5px;
+  }
+  .step-item summary {
+    cursor: pointer;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--ink-soft);
+    user-select: none;
+  }
+  .step-item summary::-webkit-details-marker { display: none; }
+  .step-cmd {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    color: var(--ink);
+  }
+  .step-out {
+    margin-top: 5px;
+    background: var(--code-bg);
+    color: var(--code-ink);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10.5px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 140px;
+    overflow-y: auto;
+  }
+  .live-bar {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 9px;
+    border-radius: 9px;
+    background: var(--amber-bg);
+    color: var(--amber-ink);
+    font-size: 11.5px;
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+  .jump-btn {
+    display: none;
+    position: absolute;
+    right: 16px;
+    bottom: 14px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--accent);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+  }
 </style>
 </head>
 <body>
   <div class="header">
     <div class="brand">
-      <svg viewBox="0 0 128 128" width="22" height="22" fill="none">
+      <svg viewBox="0 0 128 128" width="20" height="20" fill="none">
         <defs>
           <linearGradient id="ag" x1="50%" y1="10%" x2="50%" y2="100%">
             <stop offset="0%" stop-color="#3B82F6"/><stop offset="100%" stop-color="#2563EB"/>
@@ -194,50 +424,56 @@
     <button class="icon-btn" id="refreshBtn" type="button">刷新</button>
   </div>
 
-  <div class="card">
-    <div class="card-head">
-      <span class="card-title">1 · 当前模式与档位</span>
-      <span class="pill gray" id="modePill"><span class="dot"></span>检测中</span>
-    </div>
-    <div class="chips" id="configChips"></div>
-    <div class="actions">
-      <button class="action-btn" id="exitBtn" type="button">退出 /codex</button>
-      <button class="action-btn" id="switchBtn" type="button">切换配置 (/codex)</button>
+  <div class="alert-bar" id="authAlert"></div>
+
+  <div class="exited-wrap" id="exitedView">
+    <div class="card exited-card">
+      <div class="exited-title">已退出 /codex 协同模式</div>
+      <div class="exited-desc">当前对话由 Antigravity 直接处理。<br/>你可随时关闭右侧侧栏，或点击下方重新切入 Codex。</div>
+      <button class="primary-btn" id="reenterBtn" type="button">进入 /codex</button>
     </div>
   </div>
 
-  <div class="card">
-    <div class="card-head">
-      <span class="card-title">2 · 绑定项目与会话</span>
-      <span class="pill gray" id="opPill">-</span>
+  <div class="active-wrap" id="activeView">
+    <div class="card top-card">
+      <div class="card-head">
+        <span class="pill gray" id="modePill"><span class="dot"></span>检测中</span>
+        <span class="pill gray" id="opPill">未绑定</span>
+      </div>
+      <div class="kv" id="projectKv">
+        <span class="k">状态</span><span class="v">加载中…</span>
+      </div>
+      <div class="meta-row" id="configChips"></div>
+      <div class="actions">
+        <button class="action-btn" id="exitBtn" type="button">退出 /codex</button>
+        <button class="action-btn" id="switchBtn" type="button">切换配置 (/codex)</button>
+      </div>
+      <div class="diff-box" id="diffBox" style="display:none;">
+        <div id="telemetryLine" style="margin-bottom:4px;"></div>
+        <details id="diffDetails" style="display:none;">
+          <summary>查看本轮改动 (git diff --stat)</summary>
+          <pre id="diffPre"></pre>
+        </details>
+      </div>
     </div>
-    <div class="kv" id="projectKv">
-      <span class="k">状态</span><span class="v">加载中...</span>
-    </div>
-  </div>
 
-  <div class="card">
-    <div class="card-head">
-      <span class="card-title">3 · 本轮进度与改动</span>
-      <span class="pill gray" id="runPill">空闲</span>
+    <div class="card monitor-card">
+      <div class="card-head">
+        <span class="card-title">Codex 实时对话监控 <span class="pill gray">只读</span></span>
+        <span class="pill gray" id="countPill">0 条</span>
+      </div>
+      <div class="feed" id="feed">
+        <div class="feed-empty">输入 /codex 选定项目与会话后，这里将实时同步该对话的历史上下文与执行进度。</div>
+      </div>
+      <button class="jump-btn" id="jumpBtn" type="button">↓ 回到最新进度</button>
     </div>
-    <div id="telemetryText" class="empty">触发 /codex 后将实时展示耗时、Token 用量与改动文件。</div>
-    <details id="diffDetails" style="display:none;">
-      <summary>查看 git diff --stat 与摘要</summary>
-      <pre id="diffPre"></pre>
-    </details>
-  </div>
-
-  <div class="card">
-    <div class="card-head">
-      <span class="card-title">4 · 环境与桌面端写锁</span>
-      <span class="pill gray" id="lockPill">检测中</span>
-    </div>
-    <div class="kv" id="envKv"></div>
   </div>
 
 <script>
   let lastData = null;
+  let lastFeedKey = "";
+  let stickToBottom = true;
+
   const EFFORT_MAP = {
     low: "低 · Low",
     medium: "中 · Medium",
@@ -247,6 +483,13 @@
     ultra: "极限 · Ultra"
   };
   const TIER_MAP = { priority: "极速模式", default: "标准速度" };
+  const MODE_LABEL_MAP = {
+    resume: "原位续聊",
+    fork: "分支续聊",
+    execute: "新对话",
+    review: "只读审查",
+    locked: "已绑定"
+  };
 
   function esc(s) {
     return String(s || "").replace(/[&<>"]/g, function(c) {
@@ -254,117 +497,224 @@
     });
   }
 
+  function formatTime(ts) {
+    if (!ts) return "";
+    try {
+      const d = new Date(ts);
+      if (isNaN(d.getTime())) return "";
+      const hh = String(d.getHours()).padStart(2, "0");
+      const mm = String(d.getMinutes()).padStart(2, "0");
+      return hh + ":" + mm;
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function isNearBottom(el) {
+    return el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+  }
+
+  function renderFeed(st, transcript) {
+    const feed = document.getElementById("feed");
+    const countPill = document.getElementById("countPill");
+    const jumpBtn = document.getElementById("jumpBtn");
+    const items = (transcript && Array.isArray(transcript.items)) ? transcript.items : [];
+    const total = (transcript && transcript.totalCount) || items.length;
+    const isRunning = st && st.status === "running";
+    const liveStep = (transcript && transcript.liveStep) || "";
+
+    countPill.textContent = total + " 条";
+
+    const lastId = items.length > 0 ? items[items.length - 1].id : "";
+    const feedKey = [
+      (transcript && transcript.sessionId) || "",
+      total,
+      lastId,
+      isRunning ? "1" : "0",
+      liveStep
+    ].join("|");
+
+    if (feedKey === lastFeedKey) {
+      if (isRunning) {
+        const elapEl = document.getElementById("liveElapsed");
+        if (elapEl) {
+          const elapsed = Math.max(0, Math.floor(Date.now() / 1000) - (st.started_at || Math.floor(Date.now() / 1000)));
+          elapEl.textContent = elapsed + "s";
+        }
+      }
+      return;
+    }
+    lastFeedKey = feedKey;
+
+    const wasNearBottom = stickToBottom || isNearBottom(feed);
+    const parts = [];
+
+    if (transcript && transcript.truncated) {
+      parts.push('<div class="trunc-note">已显示最近 ' + items.length + ' 条记录（共 ' + total + ' 条）</div>');
+    }
+
+    if (items.length === 0 && !isRunning) {
+      parts.push('<div class="feed-empty">当前会话尚无对话记录。<br/>在左侧发送需求后，这里将实时同步 Codex 的思路说明、执行命令与回复进度。</div>');
+    } else {
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const t = formatTime(it.ts);
+        if (it.kind === "user") {
+          parts.push(
+            '<div class="msg user">' +
+              '<div class="msg-label"><span>指令 / 用户</span><span>' + esc(t) + '</span></div>' +
+              '<div>' + esc(it.text) + '</div>' +
+            '</div>'
+          );
+        } else if (it.kind === "commentary") {
+          parts.push(
+            '<div class="msg commentary">' + esc(it.text) + '</div>'
+          );
+        } else if (it.kind === "assistant") {
+          parts.push(
+            '<div class="msg assistant">' +
+              '<div class="msg-label"><span>Codex</span><span>' + esc(t) + '</span></div>' +
+              '<div>' + esc(it.text) + '</div>' +
+            '</div>'
+          );
+        } else if (it.kind === "command") {
+          const failed = it.status === "failed";
+          const icon = failed ? '<span style="color:var(--red-ink);font-weight:700;">✗</span>' : '<span style="color:var(--green-ink);font-weight:700;">⌘</span>';
+          const outHtml = it.output ? ('<div class="step-out">' + esc(it.output) + '</div>') : '';
+          parts.push(
+            '<details class="step-item">' +
+              '<summary>' + icon + '<span class="step-cmd">' + esc(it.cmd) + '</span><span>' + esc(t) + '</span></summary>' +
+              outHtml +
+            '</details>'
+          );
+        } else if (it.kind === "file") {
+          parts.push(
+            '<div class="step-item"><span style="color:var(--accent);font-weight:700;">✎ 修改文件</span> <span class="mono">' + esc(it.summary) + '</span></div>'
+          );
+        } else if (it.kind === "tool") {
+          parts.push(
+            '<div class="step-item"><span style="color:var(--ink-soft);">⚙ 工具调用</span> <span class="mono">' + esc(it.name) + '</span></div>'
+          );
+        }
+      }
+    }
+
+    if (isRunning) {
+      const elapsed = Math.max(0, Math.floor(Date.now() / 1000) - (st.started_at || Math.floor(Date.now() / 1000)));
+      parts.push(
+        '<div class="live-bar">' +
+          '<span class="dot pulse"></span>' +
+          '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(liveStep || "Codex 正在执行中…") + '</span>' +
+          '<span id="liveElapsed">' + elapsed + 's</span>' +
+        '</div>'
+      );
+    }
+
+    feed.innerHTML = parts.join("");
+    if (wasNearBottom) {
+      feed.scrollTop = feed.scrollHeight;
+      jumpBtn.style.display = "none";
+    } else if (items.length > 0) {
+      jumpBtn.style.display = "block";
+    }
+  }
+
   function render(data) {
     lastData = data;
     const st = data.state;
     const def = data.defaults || {};
 
-    const modePill = document.getElementById("modePill");
+    const authAlert = document.getElementById("authAlert");
+    if (data.auth && data.auth.loggedIn === false) {
+      authAlert.style.display = "block";
+      authAlert.textContent = "Codex CLI 未登录：" + (data.auth.text || "请在终端运行 codex login");
+    } else {
+      authAlert.style.display = "none";
+    }
+
+    const exitedView = document.getElementById("exitedView");
+    const activeView = document.getElementById("activeView");
     if (!st || st.status === "exited") {
-      modePill.className = "pill gray";
-      modePill.innerHTML = '<span class="dot"></span>纯 Antigravity';
-    } else if (st.status === "running") {
+      exitedView.style.display = "flex";
+      activeView.style.display = "none";
+      lastFeedKey = "";
+      return;
+    }
+
+    exitedView.style.display = "none";
+    activeView.style.display = "flex";
+
+    const modePill = document.getElementById("modePill");
+    if (st.status === "running") {
+      const elapsed = Math.max(0, Math.floor(Date.now() / 1000) - (st.started_at || Math.floor(Date.now() / 1000)));
       modePill.className = "pill amber";
-      modePill.innerHTML = '<span class="dot"></span>Codex 运行中';
+      modePill.innerHTML = '<span class="dot pulse"></span>Codex 运行中 · ' + elapsed + 's';
     } else if (st.status === "error") {
       modePill.className = "pill red";
-      modePill.innerHTML = '<span class="dot"></span>上轮异常';
+      modePill.innerHTML = '<span class="dot"></span>上轮异常 (code ' + (st.exit_code ?? "?") + ')';
     } else if (st.status === "ready") {
       modePill.className = "pill green";
       modePill.innerHTML = '<span class="dot"></span>/codex 已锁定';
     } else {
       modePill.className = "pill green";
-      modePill.innerHTML = '<span class="dot"></span>/codex 已就绪';
+      modePill.innerHTML = '<span class="dot"></span>完成 · ' + (st.duration_s ?? 0) + 's';
     }
-
-    const model = (st && st.model) || def.model || "默认模型";
-    const effort = EFFORT_MAP[(st && st.effort) || def.effort] || (st && st.effort) || def.effort || "默认深度";
-    const tier = TIER_MAP[(st && st.tier) || def.tier] || (st && st.tier) || def.tier || "默认速度";
-    document.getElementById("configChips").innerHTML = [
-      '<span class="chip">' + esc(model) + '</span>',
-      '<span class="chip">' + esc(effort) + '</span>',
-      '<span class="chip">' + esc(tier) + '</span>'
-    ].join("");
 
     const opPill = document.getElementById("opPill");
     const projectKv = document.getElementById("projectKv");
-    if (st && st.status !== "exited" && (st.workspace || st.project_name)) {
+    if (st.workspace || st.project_name) {
       opPill.className = "pill green";
-      opPill.textContent = st.mode === "locked" ? "已绑定" : (st.mode || "execute");
-      const sidShort = st.session_id ? st.session_id.slice(0, 18) + (st.session_id.length > 18 ? "…" : "") : "";
+      const label = MODE_LABEL_MAP[st.mode] || (st.session_id ? "原位续聊" : "新对话");
+      opPill.textContent = label;
+      const sidShort = st.session_id ? st.session_id.slice(0, 12) + "…" : "";
       const sessionDisplay = st.session_title
-        ? (esc(st.session_title) + (sidShort ? ' <span class="mono" style="opacity:0.65;">(' + esc(sidShort) + ')</span>' : ""))
+        ? esc(st.session_title)
         : (sidShort ? '<span class="mono">' + esc(sidShort) + '</span>' : "新建对话");
       projectKv.innerHTML =
-        '<span class="k">项目</span><span class="v">' + esc(st.project_name || st.workspace) + '</span>' +
-        (st.workspace ? '<span class="k">路径</span><span class="v mono">' + esc(st.workspace) + '</span>' : '') +
-        '<span class="k">会话</span><span class="v">' + sessionDisplay + '</span>';
+        '<span class="k">项目</span><span class="v" title="' + esc(st.workspace || "") + '">' + esc(st.project_name || st.workspace) + '</span>' +
+        '<span class="k">会话</span><span class="v" title="' + esc(st.session_id || "") + '">' + sessionDisplay + '</span>';
     } else {
       opPill.className = "pill gray";
       opPill.textContent = "未绑定";
       projectKv.innerHTML = '<span class="k">状态</span><span class="v">在对话中输入 /codex 选定项目后将立即同步</span>';
     }
 
-    const runPill = document.getElementById("runPill");
-    const tel = document.getElementById("telemetryText");
+    const model = st.model || def.model || "默认模型";
+    const effort = EFFORT_MAP[st.effort || def.effort] || st.effort || def.effort || "默认深度";
+    const tier = TIER_MAP[st.tier || def.tier] || st.tier || def.tier || "默认速度";
+    document.getElementById("configChips").innerHTML = [
+      '<span class="chip">' + esc(model) + '</span>',
+      '<span class="chip">' + esc(effort) + '</span>',
+      '<span class="chip">' + esc(tier) + '</span>'
+    ].join("");
+
+    const diffBox = document.getElementById("diffBox");
+    const telLine = document.getElementById("telemetryLine");
     const diffDetails = document.getElementById("diffDetails");
     const diffPre = document.getElementById("diffPre");
 
-    if (!st || st.status === "exited" || st.status === "ready") {
-      runPill.className = "pill gray";
-      runPill.textContent = st && st.status === "ready" ? "待命" : "空闲";
-      tel.textContent = st && st.status === "ready"
-        ? "已锁定项目与档位，发送需求后将实时展示耗时、Token 用量与改动。"
-        : "触发 /codex 后将实时展示耗时、Token 用量与改动文件。";
-      diffDetails.style.display = "none";
-    } else if (st.status === "running") {
-      const elapsed = Math.max(0, Math.floor(Date.now() / 1000) - (st.started_at || Math.floor(Date.now() / 1000)));
-      runPill.className = "pill amber";
-      runPill.textContent = "施工中 " + elapsed + "s";
-      tel.textContent = "Codex 正在工作区编码与自测中…";
-      diffDetails.style.display = "none";
-    } else {
-      const ok = st.exit_code === 0;
-      runPill.className = ok ? "pill green" : "pill red";
-      runPill.textContent = ok ? ("完成 · " + (st.duration_s ?? 0) + "s") : ("失败 (code " + st.exit_code + ")");
+    if (st.status === "done" || st.status === "error") {
       const changedFiles = (st.git_status || "").split(/\r?\n/).filter(Boolean).length;
-      const parts = [];
-      parts.push("耗时 " + (st.duration_s ?? 0) + "s");
-      if (changedFiles > 0) parts.push(changedFiles + " 个文件改动");
-      if (st.usage) parts.push(st.usage);
-      tel.textContent = parts.join(" · ");
+      const meta = ["耗时 " + (st.duration_s ?? 0) + "s"];
+      if (changedFiles > 0) meta.push(changedFiles + " 个文件改动");
+      if (st.usage) meta.push(st.usage);
+      telLine.textContent = meta.join(" · ");
 
-      const detailBlocks = [];
-      if (st.git_status) detailBlocks.push("=== git status ===\n" + st.git_status);
-      if (st.git_diff_stat) detailBlocks.push("=== git diff --stat ===\n" + st.git_diff_stat);
-      if (st.summary_preview) detailBlocks.push("=== Codex 摘要 ===\n" + st.summary_preview);
-      if (detailBlocks.length > 0) {
+      const blocks = [];
+      if (st.git_status) blocks.push("=== git status ===\n" + st.git_status);
+      if (st.git_diff_stat) blocks.push("=== git diff --stat ===\n" + st.git_diff_stat);
+      if (blocks.length > 0) {
         diffDetails.style.display = "block";
-        diffPre.textContent = detailBlocks.join("\n\n");
+        diffPre.textContent = blocks.join("\n\n");
       } else {
         diffDetails.style.display = "none";
       }
+      diffBox.style.display = "block";
+    } else {
+      diffBox.style.display = "none";
     }
 
-    const lockPill = document.getElementById("lockPill");
-    const authOk = data.auth && data.auth.loggedIn;
-    const lockActive = data.lock && data.lock.active;
-    if (!authOk) {
-      lockPill.className = "pill red";
-      lockPill.innerHTML = '<span class="dot"></span>CLI 未登录';
-    } else if (lockActive) {
-      lockPill.className = "pill amber";
-      lockPill.innerHTML = '<span class="dot"></span>桌面端活跃';
-    } else {
-      lockPill.className = "pill green";
-      lockPill.innerHTML = '<span class="dot"></span>状态健康';
-    }
-    const lockDesc = lockActive
-      ? ("检测到 " + data.lock.holders.join(" + ") + " 运行中（续聊旧对话时可能提示解锁或 fork）")
-      : "无桌面端写锁占用，可随时原位续聊";
-    document.getElementById("envKv").innerHTML =
-      '<span class="k">CLI</span><span class="v">' + esc(data.auth ? data.auth.text : "-") + '</span>' +
-      '<span class="k">写锁</span><span class="v">' + esc(lockDesc) + '</span>';
+    renderFeed(st, data.transcript);
   }
 
   async function poll() {
@@ -387,13 +737,13 @@
         btn.textContent = "已发送 ✓";
       } else {
         await navigator.clipboard.writeText(message);
-        btn.textContent = "已复制（请粘贴发送）";
+        btn.textContent = "已复制";
       }
     } catch (err) {
       console.error("sendToChat failed:", err);
       try {
         await navigator.clipboard.writeText(message);
-        btn.textContent = "已复制（请粘贴发送）";
+        btn.textContent = "已复制";
       } catch (_) {
         btn.textContent = "发送失败";
       }
@@ -401,11 +751,26 @@
       setTimeout(function() {
         btn.textContent = orig;
         btn.disabled = false;
-      }, 1600);
+      }, 1400);
     }
   }
 
+  const feedEl = document.getElementById("feed");
+  const jumpBtnEl = document.getElementById("jumpBtn");
+  feedEl.addEventListener("scroll", function() {
+    stickToBottom = isNearBottom(feedEl);
+    if (stickToBottom) jumpBtnEl.style.display = "none";
+  });
+  jumpBtnEl.addEventListener("click", function() {
+    stickToBottom = true;
+    feedEl.scrollTop = feedEl.scrollHeight;
+    jumpBtnEl.style.display = "none";
+  });
+
   document.getElementById("refreshBtn").addEventListener("click", poll);
+  document.getElementById("reenterBtn").addEventListener("click", function(e) {
+    sendToChat(e.currentTarget, "/codex");
+  });
   document.getElementById("exitBtn").addEventListener("click", function(e) {
     sendToChat(e.currentTarget, "退出 /codex");
   });
@@ -419,7 +784,7 @@
       render(lastData);
     }
   }, 1000);
-  setInterval(poll, 3000);
+  setInterval(poll, 2000);
 </script>
 </body>
 </html>
