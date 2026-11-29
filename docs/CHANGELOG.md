@@ -2,6 +2,20 @@
 
 All notable changes to `antigravity-codex` are documented in this file.
 
+## [1.2.0] - 2026-11-29
+
+### Added
+- **Read-Only Live Codex Conversation Monitor**: Upgraded `Codex 控制台` (`plugin/sidecars/codex-console/`) to stream the bound thread's history and live execution progress directly inside Antigravity with distinct left/right chat bubbles, collapsed command/file/tool groups (expandable on click), instant `POST /api/exit`, and removal of the noisy desktop-lock card.
+- **9-Item Paginated Project Picker**: Enforces ≤ 9 options per `ask_question` card in `plugin/rules/AGENTS.md` and `SKILL.md` so every item keeps `1`–`9` keyboard shortcut badges.
+
+### Security & Reliability
+- **Read-Only `review` Output File Guard**: Both `run-codex.sh` and `run-codex.ps1` now refuse to overwrite an existing non-plugin file passed as `OUTPUT_FILE` in `review` mode, preserving user files intact before Codex starts.
+- **Per-`run_id` Parallel Isolation & Zero Cross-Project Leak**: Console status slots are now keyed by `run_id` (supporting parallel tasks even in the same repository without clobbering), unmatched workspaces default to a clean empty state instead of displaying another project's transcript, and standalone HTTP mode requires explicit `CODEX_CONSOLE_STANDALONE=1` opt-in.
+- **Windows Terminal Status Parity**: `run-codex.ps1` now guarantees writing `error` status on non-zero exit, missing `fork` session ID, or unexpected interruption via `$consoleStatusFinalized` + `finally`.
+- **Atomic Staging Installer & Backup Preservation**: `plugin/install.sh` and `plugin/install.ps1` stage, validate, and atomically swap the plugin directory (preventing stale files on rollback) while preserving backup paths if recovery fails.
+- **Unified SQLite Schema Parity, Relative Paths & Worktree Exclude**: `doctor`, `list-sessions`, and `show-session` share dynamic column checks (gracefully handling missing `updated_at` or `title` columns); relative input/output paths resolve before `cd`; `init-shared --exclude-state` uses `git rev-parse --git-path info/exclude` for linked worktrees; Phase 4 review checks `git status --short && git diff HEAD`.
+- **Cleaned Legacy Install Guide & 162 Regression Tests**: Removed outdated v1.0.0 inline scripts from `docs/INSTALL_WITH_ANTIGRAVITY.md` and expanded the Bash regression suite to 162 assertions across Ubuntu, macOS, and Windows CI.
+
 ## [1.1.0] - 2026-11-29
 
 ### Added

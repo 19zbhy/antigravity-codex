@@ -519,9 +519,13 @@
 
   <div class="exited-wrap" id="exitedView">
     <div class="card exited-card">
-      <div class="exited-title">已退出 /codex 协同模式</div>
-      <div class="exited-desc">当前对话由 Antigravity 直接处理。<br/>你可随时关闭右侧侧栏，或点击下方重新切入 Codex。</div>
+      <div class="exited-title" id="exitedTitle">已退出 /codex 协同模式</div>
+      <div class="exited-desc" id="exitedDesc">当前对话由 Antigravity 直接处理。<br/>你可随时关闭右侧侧栏，或点击下方重新切入 Codex。</div>
       <button class="primary-btn" id="reenterBtn" type="button">进入 /codex</button>
+      <div id="otherTasksBox" style="display:none;margin-top:14px;padding-top:12px;border-top:1px dashed var(--border);">
+        <div style="font-size:11px;color:var(--ink-soft);margin-bottom:6px;">或手动查看其他项目的任务：</div>
+        <div class="task-tabs" id="exitedTaskTabs" style="display:flex;justify-content:center;border:none;padding:0;margin:0;"></div>
+      </div>
     </div>
   </div>
 
@@ -763,6 +767,31 @@
     if (!st || st.status === "exited") {
       exitedView.style.display = "flex";
       activeView.style.display = "none";
+      const titleEl = document.getElementById("exitedTitle");
+      const descEl = document.getElementById("exitedDesc");
+      if (data.matchScope === "unmatched") {
+        titleEl.textContent = "当前工作区尚未开启 /codex";
+        descEl.innerHTML = "为保护隐私，侧栏不会自动展示其他项目的对话记录。<br/>点击下方即可在当前工作区启动 /codex。";
+      } else {
+        titleEl.textContent = "已退出 /codex 协同模式";
+        descEl.innerHTML = "当前对话由 Antigravity 直接处理。<br/>你可随时关闭右侧侧栏，或点击下方重新切入 Codex。";
+      }
+      const otherBox = document.getElementById("otherTasksBox");
+      const otherTabs = document.getElementById("exitedTaskTabs");
+      const activeOthers = Array.isArray(data.workspaces) ? data.workspaces.filter(function(w) { return w.status !== "exited"; }) : [];
+      if (activeOthers.length > 0) {
+        otherBox.style.display = "block";
+        otherTabs.innerHTML = activeOthers.map(function(w) {
+          const dotColor = w.status === "running" ? "var(--amber-ink)" : (w.status === "error" ? "var(--red-ink)" : "var(--green-ink)");
+          return '<button type="button" class="task-tab" data-key="' + esc(w.key) + '" title="' + esc(w.workspace) + '">' +
+            '<span class="dot' + (w.status === "running" ? ' pulse' : '') + '" style="color:' + dotColor + ';"></span>' +
+            esc(w.project_name) +
+          '</button>';
+        }).join("");
+      } else {
+        otherBox.style.display = "none";
+        otherTabs.innerHTML = "";
+      }
       lastFeedKey = "";
       return;
     }
@@ -924,13 +953,15 @@
     jumpBtnEl.style.display = "none";
   });
 
-  document.getElementById("taskTabs").addEventListener("click", function(e) {
+  function onTaskTabClick(e) {
     const btn = e.target.closest(".task-tab");
     if (!btn) return;
     pinnedTaskKey = btn.getAttribute("data-key") || "";
     lastFeedKey = "";
     poll();
-  });
+  }
+  document.getElementById("taskTabs").addEventListener("click", onTaskTabClick);
+  document.getElementById("exitedTaskTabs").addEventListener("click", onTaskTabClick);
 
   if (window.sidecar && typeof window.sidecar.getWorkspaceUris === "function") {
     window.sidecar.getWorkspaceUris().then(function(uris) {

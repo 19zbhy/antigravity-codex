@@ -55,6 +55,7 @@ $destParent = Split-Path -Parent $destPluginDir
 New-Item -ItemType Directory -Path $destParent -Force | Out-Null
 $stageDir = Join-Path $destParent ".codex-collaborator.stage.$PID"
 $backupDir = Join-Path $destParent ".codex-collaborator.bak.$PID"
+$preserveBackup = $false
 if (Test-Path -LiteralPath $stageDir) { Remove-Item -LiteralPath $stageDir -Recurse -Force }
 if (Test-Path -LiteralPath $backupDir) { Remove-Item -LiteralPath $backupDir -Recurse -Force }
 
@@ -102,7 +103,12 @@ try {
     Move-Item -LiteralPath $stageDir -Destination $destPluginDir -Force
   } catch {
     if (Test-Path -LiteralPath $backupDir) {
-      Move-Item -LiteralPath $backupDir -Destination $destPluginDir -Force -ErrorAction SilentlyContinue
+      try {
+        Move-Item -LiteralPath $backupDir -Destination $destPluginDir -Force
+      } catch {
+        $preserveBackup = $true
+        Write-Error "Failed to restore previous installation. Backup preserved at: $backupDir"
+      }
     }
     throw
   }
@@ -111,7 +117,7 @@ try {
   }
 } finally {
   if (Test-Path -LiteralPath $stageDir) { Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue }
-  if (Test-Path -LiteralPath $backupDir) { Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction SilentlyContinue }
+  if ((-not $preserveBackup) -and (Test-Path -LiteralPath $backupDir)) { Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 $runnerPath = Join-Path $destPluginDir "skills\codex\scripts\run-codex.ps1"

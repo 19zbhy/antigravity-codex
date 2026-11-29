@@ -207,7 +207,7 @@ antigravity-codex/
 │           ├── run-codex.sh                   # macOS / Linux 执行器（兼容 Bash 3.2）
 │           └── run-codex.ps1                  # Windows PowerShell 执行器
 └── tests/
-    ├── test-run-codex.sh                      # 149 项 Bash 回归测试套件
+    ├── test-run-codex.sh                      # 162 项 Bash 回归测试套件
     ├── test-run-codex.ps1                     # Windows PowerShell 回归测试套件
     └── check-docs.py                          # 文档与版本号一致性校验
 ```

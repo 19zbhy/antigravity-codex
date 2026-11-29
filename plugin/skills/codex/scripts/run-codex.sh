@@ -793,26 +793,37 @@ try:
     st_val = os.environ["ST_VAL"]
 
     if st_val == "exited":
-        target_key = ws_key or store.get("active_key", "")
-        if target_key and target_key in runs:
-            runs[target_key]["status"] = "exited"
-            runs[target_key]["updated_at"] = now
-            runs[target_key]["finished_at"] = now
-        elif not target_key:
+        if ws_key:
             for k, v in list(runs.items()):
-                if isinstance(v, dict) and v.get("status") != "running":
+                if not isinstance(v, dict):
+                    continue
+                v_ws = v.get("ws_key") or (os.path.realpath(v["workspace"]).rstrip("/") if v.get("workspace") else "")
+                if v_ws == ws_key and v.get("status") != "running":
                     v["status"] = "exited"
                     v["updated_at"] = now
+                    v["finished_at"] = now
+        else:
+            target_key = store.get("active_key", "")
+            if target_key and target_key in runs and runs[target_key].get("status") != "running":
+                runs[target_key]["status"] = "exited"
+                runs[target_key]["updated_at"] = now
+                runs[target_key]["finished_at"] = now
+            else:
+                for k, v in list(runs.items()):
+                    if isinstance(v, dict) and v.get("status") != "running":
+                        v["status"] = "exited"
+                        v["updated_at"] = now
         running_keys = [k for k, v in runs.items() if isinstance(v, dict) and v.get("status") == "running"]
         if running_keys:
             running_keys.sort(key=lambda k: runs[k].get("updated_at") or 0, reverse=True)
             active_key = running_keys[0]
         else:
-            active_key = target_key
+            active_key = store.get("active_key", "")
     else:
-        key = ws_key or "__default__"
+        key = f"lock-{ws_key}" if ws_key else "__default__"
         runs[key] = {
-            "run_id": f"lock-{now}-{os.getpid()}",
+            "run_id": key,
+            "ws_key": ws_key,
             "status": st_val,
             "mode": "locked",
             "workspace": raw_ws,
@@ -833,7 +844,8 @@ try:
             "events_file": "",
             "updated_at": now,
         }
-        active_key = key
+        running_keys = [k for k, v in runs.items() if isinstance(v, dict) and v.get("status") == "running"]
+        active_key = running_keys[0] if running_keys else key
 
     if len(runs) > 12:
         keep = sorted(runs.keys(), key=lambda k: (1 if runs[k].get("status") == "running" else 0, runs[k].get("updated_at") or 0), reverse=True)[:12]
@@ -982,11 +994,10 @@ EOF
 
   if [[ "$EXCLUDE_STATE" == "1" ]]; then
     if git -C "$TARGET_WS" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-      GIT_DIR_PATH="$(git -C "$TARGET_WS" rev-parse --git-dir)"
-      if [[ "$GIT_DIR_PATH" != /* ]]; then
-        GIT_DIR_PATH="${TARGET_WS}/${GIT_DIR_PATH}"
+      EXCLUDE_FILE="$(git -C "$TARGET_WS" rev-parse --git-path info/exclude)"
+      if [[ "$EXCLUDE_FILE" != /* ]]; then
+        EXCLUDE_FILE="${TARGET_WS}/${EXCLUDE_FILE}"
       fi
-      EXCLUDE_FILE="${GIT_DIR_PATH}/info/exclude"
       mkdir -p "$(dirname "$EXCLUDE_FILE")"
       touch "$EXCLUDE_FILE"
       if ! grep -Fxq ".agents/state.md" "$EXCLUDE_FILE"; then
@@ -1130,8 +1141,14 @@ try:
 except sqlite3.OperationalError:
     conn = sqlite3.connect(f"file:{db_path}?mode=ro&immutable=1", uri=True)
 cols = {r[1] for r in conn.execute("PRAGMA table_info(threads)").fetchall()}
-title_expr = "COALESCE(NULLIF(name, ''), title, '')" if "name" in cols else "COALESCE(title, '')"
-row = conn.execute(f"SELECT rollout_path, cwd, {title_expr}, COALESCE(model, '') FROM threads WHERE id = ?", (sid,)).fetchone()
+if not {"id", "rollout_path", "cwd"}.issubset(cols):
+    conn.close()
+    sys.stderr.write("ERROR: state_5.sqlite threads table is missing required columns for show-session.\n")
+    sys.exit(2)
+title_parts = [f"NULLIF({c}, '')" for c in ("name", "title", "preview") if c in cols]
+title_expr = f"COALESCE({', '.join(title_parts)}, '')" if title_parts else "''"
+model_expr = "COALESCE(model, '')" if "model" in cols else "''"
+row = conn.execute(f"SELECT rollout_path, cwd, {title_expr}, {model_expr} FROM threads WHERE id = ?", (sid,)).fetchone()
 conn.close()
 if not row:
     sys.stderr.write(f"ERROR: Session ID not found in state_5.sqlite: {sid}\n")
@@ -1357,12 +1374,20 @@ if [[ -z "$INPUT_FILE" ]] || [[ ! -f "$INPUT_FILE" ]] || [[ ! -s "$INPUT_FILE" ]
   exit 2
 fi
 
+# Resolve relative INPUT_FILE / OUTPUT_FILE paths before changing directory to WORKSPACE_DIR
+if [[ "$INPUT_FILE" != /* ]]; then
+  INPUT_FILE="$(cd "$(dirname "$INPUT_FILE")" && pwd)/$(basename "$INPUT_FILE")"
+fi
+
 # Portable BSD (macOS) & GNU (Linux) unique temp directory when OUTPUT_FILE is omitted.
 # Uses the exact same sibling naming convention (<stem>.md / <stem>.log / <stem>.session_id)
 # and stays on disk after completion so printed paths remain valid for inspection or resume.
 TMP_RUN_DIR=""
 if [[ -n "$OUTPUT_FILE" ]]; then
   mkdir -p "$(dirname "$OUTPUT_FILE")"
+  if [[ "$OUTPUT_FILE" != /* ]]; then
+    OUTPUT_FILE="$(cd "$(dirname "$OUTPUT_FILE")" && pwd)/$(basename "$OUTPUT_FILE")"
+  fi
   LOG_FILE="${OUTPUT_FILE%.*}.log"
   EVENTS_FILE="${OUTPUT_FILE%.*}.events.jsonl"
   SESSION_FILE="${OUTPUT_FILE%.*}.session_id"
@@ -1648,13 +1673,23 @@ try:
     runs = store.get("runs") if isinstance(store.get("runs"), dict) else {}
     cur_ws = os.environ["ST_WS"]
     ws_key = os.path.realpath(cur_ws).rstrip("/") or cur_ws
-    prev = runs.get(ws_key) if isinstance(runs.get(ws_key), dict) else {}
+    run_key = os.environ.get("ST_RUN_ID", "") or ws_key
     cur_sid = os.environ.get("ST_SID", "")
-    proj_name = prev.get("project_name") if prev.get("workspace") == cur_ws and prev.get("project_name") else os.environ["ST_PROJ"]
-    sess_title = prev.get("session_title", "") if (cur_sid and prev.get("session_id") == cur_sid) else ""
+    proj_name = os.environ["ST_PROJ"]
+    sess_title = ""
+    for v in runs.values():
+        if not isinstance(v, dict):
+            continue
+        v_ws = v.get("ws_key") or (os.path.realpath(v["workspace"]).rstrip("/") if v.get("workspace") else "")
+        if v_ws == ws_key:
+            if v.get("project_name"):
+                proj_name = v["project_name"]
+            if cur_sid and v.get("session_id") == cur_sid and v.get("session_title"):
+                sess_title = v["session_title"]
 
     entry = {
-        "run_id": os.environ.get("ST_RUN_ID", ""),
+        "run_id": run_key,
+        "ws_key": ws_key,
         "status": os.environ["ST_STATUS"],
         "mode": os.environ["ST_MODE"],
         "workspace": cur_ws,
@@ -1675,19 +1710,19 @@ try:
         "events_file": os.environ.get("ST_EVENTS", ""),
         "updated_at": now,
     }
-    runs[ws_key] = entry
+    runs[run_key] = entry
 
-    other_running = [k for k, v in runs.items() if k != ws_key and isinstance(v, dict) and v.get("status") == "running"]
+    other_running = [k for k, v in runs.items() if k != run_key and isinstance(v, dict) and v.get("status") == "running"]
     if entry["status"] == "running":
-        active_key = ws_key
+        active_key = run_key
     elif other_running:
         other_running.sort(key=lambda k: runs[k].get("updated_at") or 0, reverse=True)
         active_key = other_running[0]
     else:
-        active_key = ws_key
+        active_key = run_key
 
-    if len(runs) > 12:
-        keep = sorted(runs.keys(), key=lambda k: (1 if runs[k].get("status") == "running" else 0, runs[k].get("updated_at") or 0), reverse=True)[:12]
+    if len(runs) > 16:
+        keep = sorted(runs.keys(), key=lambda k: (1 if runs[k].get("status") == "running" else 0, runs[k].get("updated_at") or 0), reverse=True)[:16]
         runs = {k: runs[k] for k in keep}
 
     out = {"schema_version": 2, "active_key": active_key, "updated_at": now, "runs": runs}
@@ -1710,6 +1745,7 @@ run_codex_cmd() {
   local start_ts end_ts elapsed_s
   local attempt=1
   start_ts="$(date +%s)"
+  RUN_ID="run-${start_ts}-$$"
   write_console_status "running" "${SESSION_ID:-}" "$start_ts" "" "" "" "" ""
 
   # When the user explicitly confirmed --quit-app-on-lock for resume, release the lock upfront
@@ -1881,7 +1917,12 @@ case "$MODE" in
     ;;
 
   review)
-    # Reset stale artifacts from previous runs
+    # Fail closed if an explicit OUTPUT_FILE already exists and does not belong to a previous plugin run
+    if [[ -z "$TMP_RUN_DIR" ]] && [[ -e "$OUTPUT_FILE" ]] && [[ ! -f "$LOG_FILE" ]] && [[ ! -f "$EVENTS_FILE" ]] && [[ ! -f "$SESSION_FILE" ]]; then
+      echo "ERROR: Refusing to overwrite existing non-plugin file in read-only review mode: $OUTPUT_FILE (choose a new output path or omit it to use a temporary directory)." >&2
+      exit 2
+    fi
+    # Reset stale artifacts from previous plugin runs
     rm -f "$OUTPUT_FILE" "$SESSION_FILE" "$EVENTS_FILE"
     if [[ "$ADVERSARIAL" == "1" ]]; then
       PROMPT_HEADER="You are a Red-Team Adversarial Code & Design Auditor in a Google Antigravity + OpenAI Codex workflow. You are running in strict read-only mode inside $(pwd) — do not modify any files. Do NOT praise the code; actively try to break it. Hunt for flawed assumptions, edge-case crashes, race conditions, locking/state bugs, security/permission boundary gaps, and silent failure modes.${BASE_DIFF_CONTEXT} Inspect files or diffs concisely (never dump full large files to stdout) and report concrete findings grouped by severity (P0 Critical / P1 High / P2 Medium / P3 Low) with exact file:line references, minimal reproduction paths, and direct fixes."

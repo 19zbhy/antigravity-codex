@@ -207,7 +207,7 @@ antigravity-codex/
 │           ├── run-codex.sh                   # macOS / Linux runner (Bash 3.2 safe)
 │           └── run-codex.ps1                  # Windows PowerShell runner
 └── tests/
-    ├── test-run-codex.sh                      # 149-assertion Bash regression suite
+    ├── test-run-codex.sh                      # 162-assertion Bash regression suite
     ├── test-run-codex.ps1                     # Windows PowerShell regression suite
     └── check-docs.py                          # Docs & version consistency checks
 ```

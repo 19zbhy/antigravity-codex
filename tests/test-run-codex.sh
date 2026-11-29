@@ -744,7 +744,13 @@ d = json.load(open(sys.argv[1]))
 ka = os.path.realpath(sys.argv[2]).rstrip("/")
 kb = os.path.realpath(sys.argv[3]).rstrip("/")
 runs = d.get("runs", {})
-print(f"schema={d.get('schema_version')}|a={runs.get(ka,{}).get('status')}|b={runs.get(kb,{}).get('status')}|active_is_b={d.get('active_key') == kb}")
+def status_for(ws):
+    vals = [v for v in runs.values() if isinstance(v, dict) and (v.get("ws_key") or os.path.realpath(v.get("workspace","")).rstrip("/")) == ws]
+    vals.sort(key=lambda v: v.get("updated_at") or 0, reverse=True)
+    return vals[0].get("status") if vals else None
+act = runs.get(d.get("active_key"), {})
+act_ws = act.get("ws_key") or (os.path.realpath(act["workspace"]).rstrip("/") if act.get("workspace") else "")
+print(f"schema={d.get('schema_version')}|a={status_for(ka)}|b={status_for(kb)}|active_is_b={act_ws == kb}")
 PY
 )"
 assert_contains "console status uses schema v2" "schema=2" "$ISO_CHECK_1"
@@ -759,7 +765,11 @@ d = json.load(open(sys.argv[1]))
 ka = os.path.realpath(sys.argv[2]).rstrip("/")
 kb = os.path.realpath(sys.argv[3]).rstrip("/")
 runs = d.get("runs", {})
-print(f"a={runs.get(ka,{}).get('status')}|b={runs.get(kb,{}).get('status')}")
+def status_for(ws):
+    vals = [v for v in runs.values() if isinstance(v, dict) and (v.get("ws_key") or os.path.realpath(v.get("workspace","")).rstrip("/")) == ws]
+    vals.sort(key=lambda v: v.get("updated_at") or 0, reverse=True)
+    return vals[0].get("status") if vals else None
+print(f"a={status_for(ka)}|b={status_for(kb)}")
 PY
 )"
 assert_contains "exiting project A marks A exited" "a=exited" "$ISO_CHECK_2"
@@ -769,6 +779,119 @@ assert_contains "exiting project A preserves running project B" "b=running" "$IS
 PS1_CONTENT="$(cat "${REPO_ROOT}/plugin/skills/codex/scripts/run-codex.ps1")"
 assert_contains "run-codex.ps1 initializes consoleStatusFinalized guard" '$consoleStatusFinalized = $false' "$PS1_CONTENT"
 assert_contains "run-codex.ps1 writes error status on failure/interruption" 'Write-ConsoleStatus -Status "error"' "$PS1_CONTENT"
+
+echo "=== Test 13: v1.2.0 P1/P2 hardening (review output guard, same-ws parallel runs, show-session missing title, rel path, worktree exclude, sidecar isolation) ==="
+# 13a. review refuses to overwrite an existing non-plugin user file
+USER_FILE="${TMP_ROOT}/precious_user_doc.md"
+printf 'DO NOT DELETE MY DATA\n' > "$USER_FILE"
+set +e
+REV_GUARD_OUT="$(CODEX_HOME="$CODEX_HOME_1" "$RUNNER" review "$SHARED_WS" "$PLAN_FILE" "$USER_FILE" 2>&1)"
+REV_GUARD_RC=$?
+set -e
+assert_eq "review refuses overwriting existing non-plugin file" "2" "$REV_GUARD_RC"
+assert_contains "review overwrite refusal prints clear error" "Refusing to overwrite existing non-plugin file" "$REV_GUARD_OUT"
+assert_eq "existing user file remains completely untouched" "DO NOT DELETE MY DATA" "$(cat "$USER_FILE")"
+
+# 13b. Same-workspace parallel runs do NOT clobber each other (keyed by run_id)
+SAME_WS_HOME="${TMP_ROOT}/same_ws_home"
+mkdir -p "$SAME_WS_HOME"
+cp "${CODEX_HOME_1}/config.toml" "${SAME_WS_HOME}/config.toml"
+# Seed a simulated in-flight running task B in WS_A
+python3 - "${SAME_WS_HOME}/antigravity-codex-status.json" "$WS_A" <<'PY'
+import json, os, sys, time
+ws = os.path.realpath(sys.argv[2]).rstrip("/")
+doc = {
+    "schema_version": 2,
+    "active_key": "run-other-999999",
+    "updated_at": int(time.time()),
+    "runs": {
+        "run-other-999999": {
+            "run_id": "run-other-999999",
+            "ws_key": ws,
+            "status": "running",
+            "mode": "resume",
+            "workspace": sys.argv[2],
+            "project_name": "ProjA",
+            "session_id": "sess-parallel-B",
+            "updated_at": int(time.time()),
+        }
+    }
+}
+json.dump(doc, open(sys.argv[1], "w"))
+PY
+CODEX_HOME="$SAME_WS_HOME" "$RUNNER" execute "$WS_A" "$PLAN_FILE" "${TMP_ROOT}/same_ws_a/last.md" >/dev/null 2>&1
+SAME_WS_CHECK="$(python3 - "${SAME_WS_HOME}/antigravity-codex-status.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+runs = d.get("runs", {})
+b = runs.get("run-other-999999", {})
+done_entries = [v for k, v in runs.items() if k != "run-other-999999" and v.get("status") == "done"]
+print(f"b_status={b.get('status')}|b_sid={b.get('session_id')}|done_count={len(done_entries)}|active_is_b={d.get('active_key') == 'run-other-999999'}")
+PY
+)"
+assert_contains "same-workspace parallel B stays running when A finishes" "b_status=running" "$SAME_WS_CHECK"
+assert_contains "same-workspace parallel B keeps its session_id" "b_sid=sess-parallel-B" "$SAME_WS_CHECK"
+assert_contains "same-workspace parallel A recorded in its own run_id slot" "done_count=1" "$SAME_WS_CHECK"
+assert_contains "active_key remains on still-running B in same workspace" "active_is_b=True" "$SAME_WS_CHECK"
+
+# 13c. show-session works cleanly on threads table with name column and NO title column
+NO_TITLE_HOME="${TMP_ROOT}/no_title_home"
+mkdir -p "$NO_TITLE_HOME"
+cp "${CODEX_HOME_1}/config.toml" "${NO_TITLE_HOME}/config.toml"
+NO_TITLE_ROLLOUT="${NO_TITLE_HOME}/rollout.jsonl"
+printf '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Hello without title col"}]}}\n' > "$NO_TITLE_ROLLOUT"
+python3 - "${NO_TITLE_HOME}/state_5.sqlite" "$NO_TITLE_ROLLOUT" "$WS_A" <<'PY'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute("CREATE TABLE projects (id TEXT, name TEXT)")
+c.execute("CREATE TABLE project_roots (project_id TEXT, path TEXT)")
+c.execute("CREATE TABLE threads (id TEXT, cwd TEXT, archived INTEGER, updated_at INTEGER, name TEXT, rollout_path TEXT)")
+c.execute("INSERT INTO threads VALUES ('sid-notitle', ?, 0, 1795900000, 'Sidebar Only Name', ?)", (sys.argv[3], sys.argv[2]))
+c.commit()
+c.close()
+PY
+NO_TITLE_OUT="$(CODEX_HOME="$NO_TITLE_HOME" "$RUNNER" show-session sid-notitle --turns 5 2>&1)"
+assert_contains "show-session succeeds without title column" "Title: Sidebar Only Name" "$NO_TITLE_OUT"
+assert_contains "show-session reads rollout content without title column" "Hello without title col" "$NO_TITLE_OUT"
+
+# 13d. Relative INPUT_FILE path resolves before cd into workspace
+REL_PARENT="${TMP_ROOT}/rel_parent"
+mkdir -p "${REL_PARENT}/ws_rel"
+printf 'relative plan content\n' > "${REL_PARENT}/rel_plan.md"
+set +e
+REL_OUT="$(cd "$REL_PARENT" && CODEX_HOME="$CODEX_HOME_1" "$RUNNER" execute ./ws_rel ./rel_plan.md ./rel_out.md 2>&1)"
+REL_RC=$?
+set -e
+assert_eq "relative INPUT_FILE and OUTPUT_FILE execute cleanly" "0" "$REL_RC"
+
+# 13e. init-shared --exclude-state works inside a linked git worktree
+WT_BASE="${TMP_ROOT}/wt_exclude_base"
+WT_LINK="${TMP_ROOT}/wt_exclude_link"
+mkdir -p "$WT_BASE"
+git -C "$WT_BASE" init -q
+git -C "$WT_BASE" config user.name "test"
+git -C "$WT_BASE" config user.email "test@example.com"
+printf 'init\n' > "${WT_BASE}/README.md"
+git -C "$WT_BASE" add README.md
+git -C "$WT_BASE" commit -q -m "init"
+git -C "$WT_BASE" worktree add -q -b wt-exclude-branch "$WT_LINK"
+CODEX_HOME="$CODEX_HOME_1" "$RUNNER" init-shared "$WT_LINK" --exclude-state >/dev/null 2>&1
+set +e
+git -C "$WT_LINK" check-ignore -q .agents/state.md
+WT_IGN_RC=$?
+set -e
+assert_eq "init-shared --exclude-state makes git check-ignore succeed in linked worktree" "0" "$WT_IGN_RC"
+git -C "$WT_BASE" worktree remove --force "$WT_LINK" >/dev/null 2>&1 || true
+
+# 13f. Sidecar server refuses unauthenticated standalone HTTP by default & never leaks other workspace transcripts
+if command -v node >/dev/null 2>&1; then
+  set +e
+  NO_SDK_OUT="$(CODEX_HOME="$SAME_WS_HOME" node "${REPO_ROOT}/plugin/sidecars/codex-console/server.mjs" 2>&1)"
+  NO_SDK_RC=$?
+  set -e
+  assert_eq "sidecar server refuses unauthenticated standalone mode without explicit opt-in" "1" "$NO_SDK_RC"
+  assert_contains "sidecar server prints opt-in diagnostic" "CODEX_CONSOLE_STANDALONE=1" "$NO_SDK_OUT"
+fi
 
 echo ""
 echo "Summary: ${PASS_COUNT} passed, ${FAIL_COUNT} failed."

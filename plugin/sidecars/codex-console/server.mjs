@@ -108,14 +108,17 @@ function selectStateFromStore(store, requestedWs, pinnedKey) {
 
   const normReq = normalizeWsKey(requestedWs);
   if (normReq) {
-    if (runs[normReq]) {
-      return { state: runs[normReq], selectedKey: normReq, matchScope: "workspace", workspaces };
+    const matched = workspaces.filter((w) => {
+      const entry = runs[w.key];
+      const eWs = (entry && entry.ws_key) ? normalizeWsKey(entry.ws_key) : normalizeWsKey(w.workspace);
+      return eWs === normReq || normalizeWsKey(w.key) === normReq;
+    });
+    if (matched.length > 0) {
+      const best = matched[0];
+      return { state: runs[best.key], selectedKey: best.key, matchScope: "workspace", workspaces };
     }
-    for (const [k, v] of entries) {
-      if (normalizeWsKey(k) === normReq || normalizeWsKey(v.workspace) === normReq) {
-        return { state: v, selectedKey: k, matchScope: "workspace", workspaces };
-      }
-    }
+    // Never auto-display another workspace's conversation when the current workspace has no task
+    return { state: null, selectedKey: "", matchScope: "unmatched", workspaces };
   }
 
   const running = workspaces.find((w) => w.status === "running");
@@ -592,33 +595,39 @@ function markWorkspaceExited(targetKey) {
 
 async function start() {
   if (process.env.ANTIGRAVITY_LS_ADDRESS && process.env.ANTIGRAVITY_CSRF_TOKEN && process.env.ANTIGRAVITY_SIDECAR_WEB_PORT) {
-    try {
-      const { SidecarApp } = await import("sidecar_sdk");
-      const app = new SidecarApp();
-      app.page("/", () => readHtml());
-      app.api("/api/status", async (req) => buildPayload(req), "GET");
-      app.api("/api/exit", async (req) => {
-        const { key, workspace } = extractQueryParams(req);
-        return markWorkspaceExited(key || normalizeWsKey(workspace));
-      }, "POST");
-      app.api("/healthz", () => ({ ok: true }), "GET");
-      await app.run();
-      return;
-    } catch (err) {
-      console.error("[codex-console] sidecar_sdk init failed, falling back to standalone HTTP:", err?.message || err);
-    }
+    const { SidecarApp } = await import("sidecar_sdk");
+    const app = new SidecarApp();
+    app.page("/", () => readHtml());
+    app.api("/api/status", async (req) => buildPayload(req), "GET");
+    app.api("/api/exit", async (req) => {
+      const { key, workspace } = extractQueryParams(req);
+      return markWorkspaceExited(key || normalizeWsKey(workspace));
+    }, "POST");
+    app.api("/healthz", () => ({ ok: true }), "GET");
+    await app.run();
+    return;
+  }
+
+  if (process.env.CODEX_CONSOLE_STANDALONE !== "1") {
+    console.error("[codex-console] Antigravity sidecar_sdk environment not detected. Refusing to start unauthenticated standalone HTTP server (set CODEX_CONSOLE_STANDALONE=1 for local debugging).");
+    process.exit(1);
   }
 
   const PORT = Number(process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || process.env.PORT || 18765);
   const server = http.createServer(async (req, res) => {
     const urlPath = (req.url || "/").split("?")[0];
-    if (urlPath === "/api/status" || urlPath.endsWith("/api/status")) {
+    if ((urlPath === "/api/status" || urlPath.endsWith("/api/status")) && req.method === "GET") {
       const payload = await buildPayload(req);
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
       res.end(JSON.stringify(payload));
       return;
     }
     if (urlPath === "/api/exit" || urlPath.endsWith("/api/exit")) {
+      if (req.method !== "POST") {
+        res.writeHead(405, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ ok: false, error: "Method Not Allowed" }));
+        return;
+      }
       const { key, workspace } = extractQueryParams(req);
       const out = markWorkspaceExited(key || normalizeWsKey(workspace));
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });

@@ -716,10 +716,9 @@ try {
   if ($ExcludeState) {
     $gitCmd = Get-Command git -ErrorAction SilentlyContinue
     if ($gitCmd) {
-      $gitDirRaw = (& git -C $targetWs rev-parse --git-dir 2>$null) -join ""
-      if ($LASTEXITCODE -eq 0 -and $gitDirRaw) {
-        $gitDirFull = if ([System.IO.Path]::IsPathRooted($gitDirRaw)) { $gitDirRaw } else { Join-Path $targetWs $gitDirRaw }
-        $excludeFile = Join-Path $gitDirFull "info\exclude"
+      $excludeRaw = (& git -C $targetWs rev-parse --git-path info/exclude 2>$null) -join ""
+      if ($LASTEXITCODE -eq 0 -and $excludeRaw) {
+        $excludeFile = if ([System.IO.Path]::IsPathRooted($excludeRaw)) { $excludeRaw } else { Join-Path $targetWs $excludeRaw }
         $excludeDir = Split-Path -Parent $excludeFile
         if (-not (Test-Path -LiteralPath $excludeDir)) { New-Item -ItemType Directory -Path $excludeDir -Force | Out-Null }
         $existingLines = if (Test-Path -LiteralPath $excludeFile) { Get-Content -LiteralPath $excludeFile -Encoding UTF8 } else { @() }
@@ -1086,6 +1085,11 @@ try {
     Write-Output "==> [Codex Engineer] Spec file: $InputFile"
     $argsList = @("exec") + $approvalFlags + @("--color", "never") + $jsonFlags + $isolateFlags + $worktreeFlags + $schemaFlags + $overrideFlags + $gitFlags + $outFlags + @($promptHeader)
   } elseif ($Mode -eq "review") {
+    $hasPluginSibling = (Test-Path -LiteralPath $logFile) -or (Test-Path -LiteralPath $eventsFile) -or (Test-Path -LiteralPath $sessionFile)
+    if ((-not [string]::IsNullOrWhiteSpace($OutputFile)) -and (-not $OutputFile.StartsWith([System.IO.Path]::GetTempPath())) -and (Test-Path -LiteralPath $OutputFile) -and (-not $hasPluginSibling)) {
+      [Console]::Error.WriteLine("ERROR: Refusing to overwrite existing non-plugin file in read-only review mode: $OutputFile (choose a new output path or omit it to use a temporary directory).")
+      exit 2
+    }
     foreach ($f in @($OutputFile, $sessionFile, $eventsFile)) {
       if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
     }
@@ -1233,11 +1237,20 @@ try {
         } catch {}
       }
       $wsKey = $WorkspaceDir.TrimEnd('\', '/')
-      $prev = if ($runs.Contains($wsKey)) { $runs[$wsKey] } else { $null }
-      $projName = if ($prev -and ($prev.workspace -eq $WorkspaceDir) -and (-not [string]::IsNullOrWhiteSpace($prev.project_name))) { $prev.project_name } else { Split-Path -Leaf $WorkspaceDir }
-      $sessTitle = if ($prev -and (-not [string]::IsNullOrWhiteSpace($Sid)) -and ($prev.session_id -eq $Sid) -and $prev.session_title) { $prev.session_title } else { "" }
+      $runKey = "run-$StartedAt-$PID"
+      $projName = Split-Path -Leaf $WorkspaceDir
+      $sessTitle = ""
+      foreach ($v in $runs.Values) {
+        if (-not $v) { continue }
+        $vWs = if ($v.ws_key) { [string]$v.ws_key } elseif ($v.workspace) { ([string]$v.workspace).TrimEnd('\', '/') } else { "" }
+        if ($vWs -eq $wsKey) {
+          if (-not [string]::IsNullOrWhiteSpace($v.project_name)) { $projName = [string]$v.project_name }
+          if ((-not [string]::IsNullOrWhiteSpace($Sid)) -and ($v.session_id -eq $Sid) -and $v.session_title) { $sessTitle = [string]$v.session_title }
+        }
+      }
       $entry = [ordered]@{
-        run_id          = "run-$StartedAt-$PID"
+        run_id          = $runKey
+        ws_key          = $wsKey
         status          = $Status
         mode            = $Mode
         workspace       = $WorkspaceDir
@@ -1258,11 +1271,13 @@ try {
         events_file     = $EventsFile
         updated_at      = $now
       }
-      $runs[$wsKey] = $entry
-      $otherRunning = @($runs.Keys | Where-Object { ($_ -ne $wsKey) -and ($runs[$_].status -eq "running") })
-      $activeKey = if ($Status -eq "running") { $wsKey } elseif ($otherRunning.Count -gt 0) { $otherRunning[0] } else { $wsKey }
+      $runs[$runKey] = $entry
+      $otherRunning = @($runs.Keys | Where-Object { ($_ -ne $runKey) -and ($runs[$_].status -eq "running") })
+      $activeKey = if ($Status -eq "running") { $runKey } elseif ($otherRunning.Count -gt 0) { $otherRunning[0] } else { $runKey }
       $out = [ordered]@{ schema_version = 2; active_key = $activeKey; updated_at = $now; runs = $runs }
-      [System.IO.File]::WriteAllText($statusPath, ($out | ConvertTo-Json -Depth 6), [System.Text.UTF8Encoding]::new($false))
+      $tmpPath = "$statusPath.tmp.$PID"
+      [System.IO.File]::WriteAllText($tmpPath, ($out | ConvertTo-Json -Depth 6), [System.Text.UTF8Encoding]::new($false))
+      Move-Item -LiteralPath $tmpPath -Destination $statusPath -Force
     } catch {}
   }
 

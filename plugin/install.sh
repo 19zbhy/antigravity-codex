@@ -67,8 +67,15 @@ DEST_PARENT="$(dirname "$DEST_PLUGIN_DIR")"
 mkdir -p "$DEST_PARENT"
 STAGE_DIR="${DEST_PARENT}/.codex-collaborator.stage.$$"
 BACKUP_DIR="${DEST_PARENT}/.codex-collaborator.bak.$$"
+PRESERVE_BACKUP="0"
 rm -rf "$STAGE_DIR" "$BACKUP_DIR"
-trap 'rm -rf "$STAGE_DIR" "$BACKUP_DIR"' EXIT
+cleanup_install_dirs() {
+  rm -rf "$STAGE_DIR"
+  if [[ "$PRESERVE_BACKUP" != "1" ]]; then
+    rm -rf "$BACKUP_DIR"
+  fi
+}
+trap cleanup_install_dirs EXIT
 
 mkdir -p "$STAGE_DIR"
 
@@ -99,7 +106,10 @@ if [[ -d "$DEST_PLUGIN_DIR" ]]; then
 fi
 if ! mv "$STAGE_DIR" "$DEST_PLUGIN_DIR"; then
   if [[ -d "$BACKUP_DIR" ]]; then
-    mv "$BACKUP_DIR" "$DEST_PLUGIN_DIR" || true
+    if ! mv "$BACKUP_DIR" "$DEST_PLUGIN_DIR"; then
+      PRESERVE_BACKUP="1"
+      echo "ERROR: Failed to restore previous plugin installation. Backup preserved at: $BACKUP_DIR" >&2
+    fi
   fi
   echo "ERROR: Failed to replace plugin directory at $DEST_PLUGIN_DIR" >&2
   exit 1
