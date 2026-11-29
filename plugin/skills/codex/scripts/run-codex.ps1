@@ -364,8 +364,42 @@ if ($Mode -eq "doctor") {
       $pyCmd = Get-Command python -ErrorAction SilentlyContinue
       if (-not $pyCmd) { $pyCmd = Get-Command python3 -ErrorAction SilentlyContinue }
       if ($pyCmd) {
-        $projCount = (Get-CodexProjectLines).Count
-        Write-Output "  [OK]   state_5.sqlite: found ($projCount Codex projects)"
+        $schemaCode = @'
+import sqlite3, sys
+try:
+    conn = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
+    conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+except sqlite3.OperationalError:
+    conn = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro&immutable=1", uri=True)
+cur = conn.cursor()
+tables = {r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+missing = sorted({"projects", "project_roots", "threads"} - tables)
+if missing:
+    print("INCOMPATIBLE:missing tables " + ",".join(missing))
+else:
+    req = {
+        "projects": {"id", "name"},
+        "project_roots": {"project_id", "path"},
+        "threads": {"id", "cwd", "archived", "updated_at"},
+    }
+    bad = []
+    for tbl, need in req.items():
+        cols = {r[1] for r in cur.execute(f"PRAGMA table_info({tbl})").fetchall()}
+        miss_c = sorted(need - cols)
+        if miss_c:
+            bad.append(f"{tbl}({','.join(miss_c)})")
+    print("INCOMPATIBLE:missing columns " + "; ".join(bad) if bad else "OK")
+conn.close()
+'@
+        $schemaRes = (& $pyCmd.Source -c $schemaCode $stateDb 2>$null | Select-Object -First 1)
+        if ($schemaRes -eq "OK") {
+          $projCount = (Get-CodexProjectLines).Count
+          Write-Output "  [OK]   state_5.sqlite: schema compatible ($projCount Codex projects)"
+        } elseif ($schemaRes -and $schemaRes.StartsWith("INCOMPATIBLE:")) {
+          Write-Output "  [WARN] state_5.sqlite: schema incompatible ($($schemaRes.Substring(13))) — degraded to current workspace mode"
+        } else {
+          Write-Output "  [WARN] state_5.sqlite: unreadable or corrupted — degraded to current workspace mode"
+        }
       } else {
         Write-Output "  [WARN] state_5.sqlite: found, but python3 unavailable (project/session lookup degraded; core execute/review still works)"
       }
@@ -493,32 +527,69 @@ if ($Mode -eq "cleanup-worktree") {
 
 if ($Mode -eq "set-status") {
   $statusPath = Join-Path $codexDir "antigravity-codex-status.json"
-  if ($Status -eq "exited") {
-    if (Test-Path -LiteralPath $statusPath) { Remove-Item -LiteralPath $statusPath -Force -ErrorAction SilentlyContinue }
-    exit 0
-  }
   if (-not (Test-Path -LiteralPath $codexDir)) { New-Item -ItemType Directory -Path $codexDir -Force | Out-Null }
-  $projName = if (-not [string]::IsNullOrWhiteSpace($Project)) { $Project } elseif (-not [string]::IsNullOrWhiteSpace($WorkspaceDir)) { Split-Path -Leaf $WorkspaceDir } else { "" }
-  $doc = [ordered]@{
-    status          = $Status
-    mode            = "locked"
-    workspace       = $WorkspaceDir
-    project_name    = $projName
-    session_id      = $Session
-    session_title   = $SessionTitle
-    model           = $Model
-    effort          = $Effort
-    tier            = $Tier
-    started_at      = $null
-    finished_at     = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-    duration_s      = $null
-    exit_code       = $null
-    usage           = ""
-    git_status      = ""
-    git_diff_stat   = ""
-    summary_preview = ""
+  $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+  $runs = [ordered]@{}
+  $activeKey = ""
+  if (Test-Path -LiteralPath $statusPath) {
+    try {
+      $raw = Get-Content -LiteralPath $statusPath -Raw -Encoding UTF8 | ConvertFrom-Json
+      if ($raw -and ($raw.schema_version -eq 2) -and $raw.runs) {
+        $activeKey = [string]$raw.active_key
+        foreach ($prop in $raw.runs.PSObject.Properties) { $runs[$prop.Name] = $prop.Value }
+      } elseif ($raw -and $raw.workspace) {
+        $k0 = ([string]$raw.workspace).TrimEnd('\', '/')
+        $runs[$k0] = $raw
+        $activeKey = $k0
+      }
+    } catch {}
   }
-  [System.IO.File]::WriteAllText($statusPath, ($doc | ConvertTo-Json -Depth 4), [System.Text.UTF8Encoding]::new($false))
+  $wsKey = if (-not [string]::IsNullOrWhiteSpace($WorkspaceDir)) { $WorkspaceDir.TrimEnd('\', '/') } else { "" }
+  if ($Status -eq "exited") {
+    $targetKey = if ($wsKey) { $wsKey } else { $activeKey }
+    if ($targetKey -and $runs.Contains($targetKey)) {
+      $runs[$targetKey].status = "exited"
+      $runs[$targetKey].updated_at = $now
+      $runs[$targetKey].finished_at = $now
+    } elseif (-not $targetKey) {
+      foreach ($k in @($runs.Keys)) {
+        if ($runs[$k].status -ne "running") {
+          $runs[$k].status = "exited"
+          $runs[$k].updated_at = $now
+        }
+      }
+    }
+    $runningKeys = @($runs.Keys | Where-Object { $runs[$_].status -eq "running" })
+    $activeKey = if ($runningKeys.Count -gt 0) { $runningKeys[0] } else { $targetKey }
+  } else {
+    $key = if ($wsKey) { $wsKey } else { "__default__" }
+    $projName = if (-not [string]::IsNullOrWhiteSpace($Project)) { $Project } elseif (-not [string]::IsNullOrWhiteSpace($WorkspaceDir)) { Split-Path -Leaf $WorkspaceDir } else { "" }
+    $runs[$key] = [ordered]@{
+      run_id          = "lock-$now-$PID"
+      status          = $Status
+      mode            = "locked"
+      workspace       = $WorkspaceDir
+      project_name    = $projName
+      session_id      = $Session
+      session_title   = $SessionTitle
+      model           = $Model
+      effort          = $Effort
+      tier            = $Tier
+      started_at      = $null
+      finished_at     = $now
+      duration_s      = $null
+      exit_code       = $null
+      usage           = ""
+      git_status      = ""
+      git_diff_stat   = ""
+      summary_preview = ""
+      events_file     = ""
+      updated_at      = $now
+    }
+    $activeKey = $key
+  }
+  $out = [ordered]@{ schema_version = 2; active_key = $activeKey; updated_at = $now; runs = $runs }
+  [System.IO.File]::WriteAllText($statusPath, ($out | ConvertTo-Json -Depth 6), [System.Text.UTF8Encoding]::new($false))
   exit 0
 }
 
@@ -692,11 +763,24 @@ try:
 except sqlite3.OperationalError:
     conn = sqlite3.connect(f"file:{db_path}?mode=ro&immutable=1", uri=True)
 cur = conn.cursor()
+tables = {r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+if "threads" not in tables:
+    conn.close()
+    print("WARN: state_5.sqlite schema incompatible (missing table: threads); degraded to current workspace mode")
+    sys.exit(0)
 cols = {row[1] for row in cur.execute("PRAGMA table_info(threads)").fetchall()}
-title_expr = "COALESCE(NULLIF(name, ''), NULLIF(title, ''), preview, '')" if "name" in cols else "COALESCE(NULLIF(title, ''), preview, '')"
+miss_cols = sorted({"id", "cwd", "archived", "updated_at"} - cols)
+if miss_cols:
+    conn.close()
+    print(f"WARN: state_5.sqlite schema incompatible (missing threads columns: {','.join(miss_cols)}); degraded to current workspace mode")
+    sys.exit(0)
+title_parts = [f"NULLIF({c}, '')" for c in ("name", "title", "preview") if c in cols]
+title_expr = f"COALESCE({', '.join(title_parts)}, '')" if title_parts else "''"
+model_expr = "COALESCE(model, '')" if "model" in cols else "''"
+model_filter = "AND COALESCE(model, '') != 'codex-auto-review'" if "model" in cols else ""
 ts_expr = "COALESCE(NULLIF(recency_at, 0), updated_at)" if "recency_at" in cols else "updated_at"
 cur.execute(
-    f"SELECT id, {ts_expr}, COALESCE(model, ''), {title_expr} FROM threads WHERE archived = 0 AND COALESCE(model, '') != 'codex-auto-review' AND rtrim(rtrim(cwd, '/'), '\\') = ? ORDER BY {ts_expr} DESC LIMIT ?",
+    f"SELECT id, {ts_expr}, {model_expr}, {title_expr} FROM threads WHERE archived = 0 {model_filter} AND rtrim(rtrim(cwd, '/'), '\\') = ? ORDER BY {ts_expr} DESC LIMIT ?",
     (cwd_target, limit),
 )
 rows = cur.fetchall()
@@ -1135,13 +1219,25 @@ try {
         if ($rawOut) { $summaryPreview = $rawOut.Substring(0, [Math]::Min(600, $rawOut.Length)).Trim() }
       }
       $statusPath = Join-Path $codexDir "antigravity-codex-status.json"
-      $prev = $null
+      $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+      $runs = [ordered]@{}
       if (Test-Path -LiteralPath $statusPath) {
-        try { $prev = Get-Content -LiteralPath $statusPath -Raw -Encoding UTF8 | ConvertFrom-Json } catch {}
+        try {
+          $raw = Get-Content -LiteralPath $statusPath -Raw -Encoding UTF8 | ConvertFrom-Json
+          if ($raw -and ($raw.schema_version -eq 2) -and $raw.runs) {
+            foreach ($prop in $raw.runs.PSObject.Properties) { $runs[$prop.Name] = $prop.Value }
+          } elseif ($raw -and $raw.workspace) {
+            $k0 = ([string]$raw.workspace).TrimEnd('\', '/')
+            $runs[$k0] = $raw
+          }
+        } catch {}
       }
+      $wsKey = $WorkspaceDir.TrimEnd('\', '/')
+      $prev = if ($runs.Contains($wsKey)) { $runs[$wsKey] } else { $null }
       $projName = if ($prev -and ($prev.workspace -eq $WorkspaceDir) -and (-not [string]::IsNullOrWhiteSpace($prev.project_name))) { $prev.project_name } else { Split-Path -Leaf $WorkspaceDir }
       $sessTitle = if ($prev -and (-not [string]::IsNullOrWhiteSpace($Sid)) -and ($prev.session_id -eq $Sid) -and $prev.session_title) { $prev.session_title } else { "" }
-      $doc = [ordered]@{
+      $entry = [ordered]@{
+        run_id          = "run-$StartedAt-$PID"
         status          = $Status
         mode            = $Mode
         workspace       = $WorkspaceDir
@@ -1152,7 +1248,7 @@ try {
         effort          = $Effort
         tier            = $Tier
         started_at      = $StartedAt
-        finished_at     = if ($Status -eq "running") { $null } else { [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
+        finished_at     = if ($Status -eq "running") { $null } else { $now }
         duration_s      = $DurationS
         exit_code       = $ExitCodeVal
         usage           = $UsageStr
@@ -1160,14 +1256,19 @@ try {
         git_diff_stat   = $GitDiffStr
         summary_preview = $summaryPreview
         events_file     = $EventsFile
+        updated_at      = $now
       }
-      $statusPath = Join-Path $codexDir "antigravity-codex-status.json"
-      [System.IO.File]::WriteAllText($statusPath, ($doc | ConvertTo-Json -Depth 4), [System.Text.UTF8Encoding]::new($false))
+      $runs[$wsKey] = $entry
+      $otherRunning = @($runs.Keys | Where-Object { ($_ -ne $wsKey) -and ($runs[$_].status -eq "running") })
+      $activeKey = if ($Status -eq "running") { $wsKey } elseif ($otherRunning.Count -gt 0) { $otherRunning[0] } else { $wsKey }
+      $out = [ordered]@{ schema_version = 2; active_key = $activeKey; updated_at = $now; runs = $runs }
+      [System.IO.File]::WriteAllText($statusPath, ($out | ConvertTo-Json -Depth 6), [System.Text.UTF8Encoding]::new($false))
     } catch {}
   }
 
   $sw = [System.Diagnostics.Stopwatch]::StartNew()
   $startEpoch = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+  $consoleStatusFinalized = $false
   Write-ConsoleStatus -Status "running" -Sid $Session -StartedAt $startEpoch -DurationS $null -ExitCodeVal $null -UsageStr "" -GitStatusStr "" -GitDiffStr ""
   $allowQuit = $QuitAppOnLock -or ($env:CODEX_QUIT_APP_ON_LOCK -eq "1")
   if (($Mode -eq "resume") -and $allowQuit) {
@@ -1239,6 +1340,9 @@ try {
 
   if ($exitCode -ne 0) {
     $runFailed = $true
+    $errSid = if (-not [string]::IsNullOrWhiteSpace($capturedSid)) { $capturedSid } else { $Session }
+    Write-ConsoleStatus -Status "error" -Sid $errSid -StartedAt $startEpoch -DurationS $elapsedS -ExitCodeVal $exitCode -UsageStr "" -GitStatusStr "" -GitDiffStr ""
+    $consoleStatusFinalized = $true
     [Console]::Error.WriteLine("")
     [Console]::Error.WriteLine("ERROR: codex exited with code $exitCode (after ${elapsedS}s).")
     if ((-not $verbose) -and (Test-Path -LiteralPath $logFile)) {
@@ -1253,6 +1357,8 @@ try {
 
   if (($Mode -eq "fork") -and ([string]::IsNullOrWhiteSpace($capturedSid) -or ($capturedSid -eq $forkSourceSessionId))) {
     $runFailed = $true
+    Write-ConsoleStatus -Status "error" -Sid "" -StartedAt $startEpoch -DurationS $elapsedS -ExitCodeVal 1 -UsageStr "" -GitStatusStr "" -GitDiffStr ""
+    $consoleStatusFinalized = $true
     [Console]::Error.WriteLine("ERROR: fork completed without a distinct new session ID (source: '$forkSourceSessionId'). Cleared stale session file to prevent accidentally resuming the source thread.")
     exit 1
   }
@@ -1278,6 +1384,7 @@ try {
   }
   $finalSid = if (-not [string]::IsNullOrWhiteSpace($capturedSid)) { $capturedSid } else { $Session }
   Write-ConsoleStatus -Status "done" -Sid $finalSid -StartedAt $startEpoch -DurationS $elapsedS -ExitCodeVal 0 -UsageStr $usageSummary -GitStatusStr ($gitStatusLines -join "`n") -GitDiffStr ($gitDiffLines -join "`n")
+  $consoleStatusFinalized = $true
 
   if (-not $verbose) {
     Write-Output "==> [Codex Engineer] Completed cleanly. Full process log: $logFile"
@@ -1302,6 +1409,12 @@ try {
     }
   }
 } finally {
+  if ((Get-Variable -Name consoleStatusFinalized -Scope Local -ErrorAction SilentlyContinue) -and (-not $consoleStatusFinalized)) {
+    try {
+      $abortDur = if ($sw) { [int][Math]::Floor($sw.Elapsed.TotalSeconds) } else { 0 }
+      Write-ConsoleStatus -Status "error" -Sid $Session -StartedAt $startEpoch -DurationS $abortDur -ExitCodeVal 130 -UsageStr "" -GitStatusStr "" -GitDiffStr ""
+    } catch {}
+  }
   if (-not [string]::IsNullOrWhiteSpace($tmpPromptFile) -and (Test-Path -LiteralPath $tmpPromptFile)) {
     Remove-Item -LiteralPath $tmpPromptFile -Force -ErrorAction SilentlyContinue
   }

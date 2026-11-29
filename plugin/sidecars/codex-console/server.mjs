@@ -49,13 +49,86 @@ function readTomlDefaults() {
   return defaults;
 }
 
-function readStatusFile() {
-  try {
-    if (!fs.existsSync(STATUS_FILE)) return null;
-    return JSON.parse(fs.readFileSync(STATUS_FILE, "utf8"));
-  } catch {
-    return null;
+function normalizeWsKey(p) {
+  if (!p) return "";
+  let s = String(p).trim();
+  if (s.startsWith("file://")) {
+    try {
+      s = decodeURIComponent(new URL(s).pathname);
+      if (process.platform === "win32" && /^\/[A-Za-z]:/.test(s)) s = s.slice(1);
+    } catch {}
   }
+  try {
+    s = fs.realpathSync(s);
+  } catch {}
+  return s.replace(/[\\/]+$/, "");
+}
+
+function readStatusStore() {
+  try {
+    if (!fs.existsSync(STATUS_FILE)) return { active_key: "", runs: {} };
+    const raw = JSON.parse(fs.readFileSync(STATUS_FILE, "utf8"));
+    if (!raw || typeof raw !== "object") return { active_key: "", runs: {} };
+    if (raw.schema_version === 2 && raw.runs && typeof raw.runs === "object") {
+      return { active_key: raw.active_key || "", runs: raw.runs };
+    }
+    const k0 = normalizeWsKey(raw.workspace || "") || "__default__";
+    return { active_key: k0, runs: { [k0]: raw } };
+  } catch {
+    return { active_key: "", runs: {} };
+  }
+}
+
+function selectStateFromStore(store, requestedWs, pinnedKey) {
+  const runs = store.runs || {};
+  const entries = Object.entries(runs).filter(([, v]) => v && typeof v === "object");
+  const workspaces = entries
+    .map(([key, v]) => ({
+      key,
+      project_name: v.project_name || path.basename(v.workspace || key) || key,
+      workspace: v.workspace || key,
+      status: v.status || "ready",
+      session_title: v.session_title || "",
+      updated_at: v.updated_at || v.finished_at || v.started_at || 0,
+    }))
+    .sort((a, b) => {
+      const ra = a.status === "running" ? 1 : 0;
+      const rb = b.status === "running" ? 1 : 0;
+      if (ra !== rb) return rb - ra;
+      return (b.updated_at || 0) - (a.updated_at || 0);
+    });
+
+  if (entries.length === 0) {
+    return { state: null, selectedKey: "", matchScope: "none", workspaces: [] };
+  }
+
+  if (pinnedKey && runs[pinnedKey]) {
+    return { state: runs[pinnedKey], selectedKey: pinnedKey, matchScope: "pinned", workspaces };
+  }
+
+  const normReq = normalizeWsKey(requestedWs);
+  if (normReq) {
+    if (runs[normReq]) {
+      return { state: runs[normReq], selectedKey: normReq, matchScope: "workspace", workspaces };
+    }
+    for (const [k, v] of entries) {
+      if (normalizeWsKey(k) === normReq || normalizeWsKey(v.workspace) === normReq) {
+        return { state: v, selectedKey: k, matchScope: "workspace", workspaces };
+      }
+    }
+  }
+
+  const running = workspaces.find((w) => w.status === "running");
+  if (running && runs[running.key]) {
+    return { state: runs[running.key], selectedKey: running.key, matchScope: "running", workspaces };
+  }
+
+  if (store.active_key && runs[store.active_key]) {
+    return { state: runs[store.active_key], selectedKey: store.active_key, matchScope: "recent", workspaces };
+  }
+
+  const first = workspaces[0];
+  return { state: runs[first.key], selectedKey: first.key, matchScope: "recent", workspaces };
 }
 
 async function checkCodexAuth() {
@@ -442,15 +515,36 @@ function buildTranscript(state) {
   };
 }
 
-async function buildPayload() {
+function extractQueryParams(req) {
+  try {
+    if (req && req.query && typeof req.query === "object") {
+      return { workspace: req.query.workspace || "", key: req.query.key || "" };
+    }
+    const rawUrl = (req && req.url) ? req.url : "/";
+    const u = new URL(rawUrl, "http://127.0.0.1");
+    return {
+      workspace: u.searchParams.get("workspace") || "",
+      key: u.searchParams.get("key") || "",
+    };
+  } catch {
+    return { workspace: "", key: "" };
+  }
+}
+
+async function buildPayload(req) {
+  const { workspace, key } = extractQueryParams(req);
   const auth = await checkCodexAuth();
   const defaults = readTomlDefaults();
-  const state = readStatusFile();
-  const transcript = buildTranscript(state);
+  const store = readStatusStore();
+  const selected = selectStateFromStore(store, workspace, key);
+  const transcript = buildTranscript(selected.state);
   return {
     now: Math.floor(Date.now() / 1000),
     defaults,
-    state,
+    state: selected.state,
+    selectedKey: selected.selectedKey,
+    matchScope: selected.matchScope,
+    workspaces: selected.workspaces,
     auth,
     transcript,
   };
@@ -462,7 +556,7 @@ async function start() {
       const { SidecarApp } = await import("sidecar_sdk");
       const app = new SidecarApp();
       app.page("/", () => readHtml());
-      app.api("/api/status", async () => buildPayload(), "GET");
+      app.api("/api/status", async (req) => buildPayload(req), "GET");
       app.api("/healthz", () => ({ ok: true }), "GET");
       await app.run();
       return;
@@ -475,7 +569,7 @@ async function start() {
   const server = http.createServer(async (req, res) => {
     const urlPath = (req.url || "/").split("?")[0];
     if (urlPath === "/api/status" || urlPath.endsWith("/api/status")) {
-      const payload = await buildPayload();
+      const payload = await buildPayload(req);
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
       res.end(JSON.stringify(payload));
       return;

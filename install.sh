@@ -63,17 +63,21 @@ fi
 echo "==> Installing antigravity-codex (codex-collaborator)..."
 echo "    Target directory: $DEST_PLUGIN_DIR"
 
-mkdir -p "$DEST_PLUGIN_DIR"
+DEST_PARENT="$(dirname "$DEST_PLUGIN_DIR")"
+mkdir -p "$DEST_PARENT"
+STAGE_DIR="${DEST_PARENT}/.codex-collaborator.stage.$$"
+BACKUP_DIR="${DEST_PARENT}/.codex-collaborator.bak.$$"
+rm -rf "$STAGE_DIR" "$BACKUP_DIR"
+trap 'rm -rf "$STAGE_DIR" "$BACKUP_DIR"' EXIT
 
-# Clean up legacy rules/ or old skill directories if upgrading from an older version
-rm -rf "${DEST_PLUGIN_DIR}/rules" "${DEST_PLUGIN_DIR}/skills/codex-executor"
+mkdir -p "$STAGE_DIR"
 
-# Copy plugin bundle files
-cp -R "${SRC_PLUGIN_DIR}/." "$DEST_PLUGIN_DIR/"
+# Assemble and validate full plugin bundle in a clean staging directory first
+cp -R "${SRC_PLUGIN_DIR}/." "$STAGE_DIR/"
 
 # Replace <USER_HOME> placeholder with literal absolute path in SKILL.md and rules/AGENTS.md
 ESCAPED_HOME="$(printf '%s\n' "$USER_HOME" | sed 's/[&/\]/\\&/g')"
-for TARGET_MD in "${DEST_PLUGIN_DIR}/skills/codex/SKILL.md" "${DEST_PLUGIN_DIR}/rules/AGENTS.md"; do
+for TARGET_MD in "${STAGE_DIR}/skills/codex/SKILL.md" "${STAGE_DIR}/rules/AGENTS.md"; do
   if [[ -f "$TARGET_MD" ]]; then
     TMP_MD="${TARGET_MD}.tmp"
     sed "s|<USER_HOME>|${ESCAPED_HOME}|g" "$TARGET_MD" > "$TMP_MD"
@@ -81,11 +85,31 @@ for TARGET_MD in "${DEST_PLUGIN_DIR}/skills/codex/SKILL.md" "${DEST_PLUGIN_DIR}/
   fi
 done
 
-# Make runner script executable, verify syntax, and sync live Codex model & project catalog
+# Make runner script executable and verify syntax before replacing target directory
+STAGED_RUNNER="${STAGE_DIR}/skills/codex/scripts/run-codex.sh"
+if [[ -f "$STAGED_RUNNER" ]]; then
+  chmod +x "$STAGED_RUNNER"
+  bash -n "$STAGED_RUNNER"
+fi
+
+# Atomically swap staging directory into place so stale files from other versions never remain
+if [[ -d "$DEST_PLUGIN_DIR" ]]; then
+  mv "$DEST_PLUGIN_DIR" "$BACKUP_DIR"
+fi
+if ! mv "$STAGE_DIR" "$DEST_PLUGIN_DIR"; then
+  if [[ -d "$BACKUP_DIR" ]]; then
+    mv "$BACKUP_DIR" "$DEST_PLUGIN_DIR" || true
+  fi
+  echo "ERROR: Failed to replace plugin directory at $DEST_PLUGIN_DIR" >&2
+  exit 1
+fi
+rm -rf "$BACKUP_DIR"
+
+# Sync live Codex model & project catalog
 RUNNER_SCRIPT="${DEST_PLUGIN_DIR}/skills/codex/scripts/run-codex.sh"
-chmod +x "$RUNNER_SCRIPT"
-bash -n "$RUNNER_SCRIPT"
-"$RUNNER_SCRIPT" sync-options || true
+if [[ -x "$RUNNER_SCRIPT" ]]; then
+  "$RUNNER_SCRIPT" sync-options || true
+fi
 
 echo "==> Plugin files installed and validated successfully!"
 echo ""

@@ -688,6 +688,88 @@ assert_contains "doctor reports incompatible state_5.sqlite schema gracefully" "
 BAD_PROJ_OUT="$(CODEX_HOME="$BAD_DB_HOME" "$RUNNER" list-projects 2>&1)"
 assert_contains "list-projects degrades gracefully on incompatible schema" "No Codex projects found" "$BAD_PROJ_OUT"
 
+echo "=== Test 12: P2 hardening (schema column parity, atomic rollback, parallel console isolation, PS1 terminal status) ==="
+# 12a. Tables exist, but threads is missing updated_at -> doctor AND list-sessions both degrade gracefully
+PARTIAL_DB_HOME="${TMP_ROOT}/partial_schema_home"
+mkdir -p "$PARTIAL_DB_HOME"
+cp "${CODEX_HOME_1}/config.toml" "${PARTIAL_DB_HOME}/config.toml"
+python3 - "${PARTIAL_DB_HOME}/state_5.sqlite" <<'PY'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute("CREATE TABLE projects (id TEXT, name TEXT)")
+c.execute("CREATE TABLE project_roots (project_id TEXT, path TEXT)")
+c.execute("CREATE TABLE threads (id TEXT, cwd TEXT, archived INTEGER)")
+c.commit()
+c.close()
+PY
+PARTIAL_DOC_OUT="$(CODEX_HOME="$PARTIAL_DB_HOME" "$RUNNER" doctor 2>&1)"
+assert_contains "doctor flags missing threads.updated_at column" "schema incompatible" "$PARTIAL_DOC_OUT"
+assert_contains "doctor mentions updated_at in missing columns" "updated_at" "$PARTIAL_DOC_OUT"
+set +e
+PARTIAL_SESS_OUT="$(CODEX_HOME="$PARTIAL_DB_HOME" "$RUNNER" list-sessions "$SHARED_WS" 2>&1)"
+PARTIAL_SESS_RC=$?
+set -e
+assert_eq "list-sessions exits 0 on missing updated_at column (no OperationalError crash)" "0" "$PARTIAL_SESS_RC"
+assert_contains "list-sessions prints graceful degradation warning" "schema incompatible" "$PARTIAL_SESS_OUT"
+
+# 12b. Atomic install/rollback removes stale files from other versions
+ROLLBACK_HOME="${TMP_ROOT}/rollback_home"
+mkdir -p "$ROLLBACK_HOME"
+TARGET_HOME="$ROLLBACK_HOME" CODEX_HOME="$CODEX_HOME_1" "${REPO_ROOT}/install.sh" >/dev/null 2>&1
+STALE_DIR="${ROLLBACK_HOME}/.gemini/config/plugins/codex-collaborator/sidecars/future-only"
+mkdir -p "$STALE_DIR"
+printf 'stale\n' > "${STALE_DIR}/server.mjs"
+printf 'stale\n' > "${ROLLBACK_HOME}/.gemini/config/plugins/codex-collaborator/obsolete-v2.txt"
+TARGET_HOME="$ROLLBACK_HOME" CODEX_HOME="$CODEX_HOME_1" "${REPO_ROOT}/install.sh" >/dev/null 2>&1
+if [[ ! -e "$STALE_DIR" ]] && [[ ! -e "${ROLLBACK_HOME}/.gemini/config/plugins/codex-collaborator/obsolete-v2.txt" ]]; then
+  echo "  [PASS] atomic install removes stale files from previous/newer versions"
+  PASS_COUNT=$((PASS_COUNT + 1))
+else
+  echo "  [FAIL] atomic install left stale files behind"
+  FAIL_COUNT=$((FAIL_COUNT + 1))
+fi
+assert_contains "atomic install preserves valid plugin.json" "codex-collaborator" "$(cat "${ROLLBACK_HOME}/.gemini/config/plugins/codex-collaborator/plugin.json")"
+
+# 12c. Parallel workspace console status isolation & scoped exit
+ISO_HOME="${TMP_ROOT}/iso_console_home"
+WS_A="${TMP_ROOT}/proj_a"
+WS_B="${TMP_ROOT}/proj_b"
+mkdir -p "$ISO_HOME" "$WS_A" "$WS_B"
+cp "${CODEX_HOME_1}/config.toml" "${ISO_HOME}/config.toml"
+CODEX_HOME="$ISO_HOME" "$RUNNER" set-status --status running --workspace "$WS_B" --project "ProjB" --session "sess-b" --session-title "Task B"
+CODEX_HOME="$ISO_HOME" "$RUNNER" execute "$WS_A" "$PLAN_FILE" "${TMP_ROOT}/iso_a/last.md" >/dev/null 2>&1
+ISO_CHECK_1="$(python3 - "${ISO_HOME}/antigravity-codex-status.json" "$WS_A" "$WS_B" <<'PY'
+import json, os, sys
+d = json.load(open(sys.argv[1]))
+ka = os.path.realpath(sys.argv[2]).rstrip("/")
+kb = os.path.realpath(sys.argv[3]).rstrip("/")
+runs = d.get("runs", {})
+print(f"schema={d.get('schema_version')}|a={runs.get(ka,{}).get('status')}|b={runs.get(kb,{}).get('status')}|active_is_b={d.get('active_key') == kb}")
+PY
+)"
+assert_contains "console status uses schema v2" "schema=2" "$ISO_CHECK_1"
+assert_contains "project A recorded as done" "a=done" "$ISO_CHECK_1"
+assert_contains "parallel running project B is NOT overwritten by A finishing" "b=running" "$ISO_CHECK_1"
+assert_contains "active_key stays on still-running project B" "active_is_b=True" "$ISO_CHECK_1"
+
+CODEX_HOME="$ISO_HOME" "$RUNNER" set-status --status exited --workspace "$WS_A"
+ISO_CHECK_2="$(python3 - "${ISO_HOME}/antigravity-codex-status.json" "$WS_A" "$WS_B" <<'PY'
+import json, os, sys
+d = json.load(open(sys.argv[1]))
+ka = os.path.realpath(sys.argv[2]).rstrip("/")
+kb = os.path.realpath(sys.argv[3]).rstrip("/")
+runs = d.get("runs", {})
+print(f"a={runs.get(ka,{}).get('status')}|b={runs.get(kb,{}).get('status')}")
+PY
+)"
+assert_contains "exiting project A marks A exited" "a=exited" "$ISO_CHECK_2"
+assert_contains "exiting project A preserves running project B" "b=running" "$ISO_CHECK_2"
+
+# 12d. Static parity check: run-codex.ps1 writes error terminal status on failure & finally
+PS1_CONTENT="$(cat "${REPO_ROOT}/plugin/skills/codex/scripts/run-codex.ps1")"
+assert_contains "run-codex.ps1 initializes consoleStatusFinalized guard" '$consoleStatusFinalized = $false' "$PS1_CONTENT"
+assert_contains "run-codex.ps1 writes error status on failure/interruption" 'Write-ConsoleStatus -Status "error"' "$PS1_CONTENT"
+
 echo ""
 echo "Summary: ${PASS_COUNT} passed, ${FAIL_COUNT} failed."
 if [[ "$FAIL_COUNT" -ne 0 ]]; then

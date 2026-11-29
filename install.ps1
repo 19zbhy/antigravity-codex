@@ -51,49 +51,72 @@ if ($DryRun) {
 Write-Output "==> Installing antigravity-codex (codex-collaborator)..."
 Write-Output "    Target directory: $destPluginDir"
 
-New-Item -ItemType Directory -Path $destPluginDir -Force | Out-Null
+$destParent = Split-Path -Parent $destPluginDir
+New-Item -ItemType Directory -Path $destParent -Force | Out-Null
+$stageDir = Join-Path $destParent ".codex-collaborator.stage.$PID"
+$backupDir = Join-Path $destParent ".codex-collaborator.bak.$PID"
+if (Test-Path -LiteralPath $stageDir) { Remove-Item -LiteralPath $stageDir -Recurse -Force }
+if (Test-Path -LiteralPath $backupDir) { Remove-Item -LiteralPath $backupDir -Recurse -Force }
 
-# Clean up legacy rules or old skill directories if upgrading
-foreach ($legacy in @("rules", "skills\codex-executor")) {
-  $legacyPath = Join-Path $destPluginDir $legacy
-  if (Test-Path -LiteralPath $legacyPath) {
-    Remove-Item -LiteralPath $legacyPath -Recurse -Force
-  }
-}
-
-# Copy plugin bundle files
-Copy-Item -Path (Join-Path $srcPluginDir "*") -Destination $destPluginDir -Recurse -Force
-
-# Determine PowerShell executable name (prefer pwsh if installed, fallback to powershell)
-$psExe = if (Get-Command pwsh -ErrorAction SilentlyContinue) { "pwsh" } else { "powershell" }
-$runnerPath = Join-Path $destPluginDir "skills\codex\scripts\run-codex.ps1"
-
-# Patch SKILL.md for Windows literal paths and PowerShell runner
-$skillFile = Join-Path $destPluginDir "skills\codex\SKILL.md"
-$skillContent = Get-Content -LiteralPath $skillFile -Raw -Encoding UTF8
-
-$unixPlaceholderRunner = "<USER_HOME>/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh"
-$winRunnerCmd = "$psExe -NoProfile -ExecutionPolicy Bypass -File `"$runnerPath`""
-
-$skillContent = $skillContent.Replace($unixPlaceholderRunner, $winRunnerCmd)
-$skillContent = $skillContent.Replace("<USER_HOME>", $TargetHome)
-$skillContent = $skillContent.Replace("run-codex.sh", "run-codex.ps1")
-$skillContent = $skillContent.Replace("--model <model> --effort <effort> --tier <tier>", "-Model <model> -Effort <effort> -Tier <tier>")
-$skillContent = $skillContent.Replace("``--model`` / ``--effort`` / ``--tier``", "``-Model`` / ``-Effort`` / ``-Tier``")
-
-[System.IO.File]::WriteAllText($skillFile, $skillContent, [System.Text.UTF8Encoding]::new($false))
-
-# Patch rules/AGENTS.md placeholder as well (used for 1-turn /codex instant picker preload)
-$rulesFile = Join-Path $destPluginDir "rules\AGENTS.md"
-if (Test-Path -LiteralPath $rulesFile) {
-  $rulesContent = (Get-Content -LiteralPath $rulesFile -Raw -Encoding UTF8).Replace("<USER_HOME>", $TargetHome)
-  [System.IO.File]::WriteAllText($rulesFile, $rulesContent, [System.Text.UTF8Encoding]::new($false))
-}
-
-# Sync live Codex model catalog into SKILL.md for instant picker popups
 try {
-  & $psExe -NoProfile -ExecutionPolicy Bypass -File $runnerPath sync-options | Out-Null
-} catch {}
+  New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
+
+  # Copy full plugin bundle into clean staging directory first
+  Copy-Item -Path (Join-Path $srcPluginDir "*") -Destination $stageDir -Recurse -Force
+
+  # Determine PowerShell executable name (prefer pwsh if installed, fallback to powershell)
+  $psExe = if (Get-Command pwsh -ErrorAction SilentlyContinue) { "pwsh" } else { "powershell" }
+  $finalRunnerPath = Join-Path $destPluginDir "skills\codex\scripts\run-codex.ps1"
+
+  # Patch SKILL.md for Windows literal paths and PowerShell runner
+  $skillFile = Join-Path $stageDir "skills\codex\SKILL.md"
+  $skillContent = Get-Content -LiteralPath $skillFile -Raw -Encoding UTF8
+
+  $unixPlaceholderRunner = "<USER_HOME>/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh"
+  $winRunnerCmd = "$psExe -NoProfile -ExecutionPolicy Bypass -File `"$finalRunnerPath`""
+
+  $skillContent = $skillContent.Replace($unixPlaceholderRunner, $winRunnerCmd)
+  $skillContent = $skillContent.Replace("<USER_HOME>", $TargetHome)
+  $skillContent = $skillContent.Replace("run-codex.sh", "run-codex.ps1")
+  $skillContent = $skillContent.Replace("--model <model> --effort <effort> --tier <tier>", "-Model <model> -Effort <effort> -Tier <tier>")
+  $skillContent = $skillContent.Replace("``--model`` / ``--effort`` / ``--tier``", "``-Model`` / ``-Effort`` / ``-Tier``")
+
+  [System.IO.File]::WriteAllText($skillFile, $skillContent, [System.Text.UTF8Encoding]::new($false))
+
+  # Patch rules/AGENTS.md placeholder as well (used for 1-turn /codex instant picker preload)
+  $rulesFile = Join-Path $stageDir "rules\AGENTS.md"
+  if (Test-Path -LiteralPath $rulesFile) {
+    $rulesContent = (Get-Content -LiteralPath $rulesFile -Raw -Encoding UTF8).Replace("<USER_HOME>", $TargetHome)
+    [System.IO.File]::WriteAllText($rulesFile, $rulesContent, [System.Text.UTF8Encoding]::new($false))
+  }
+
+  # Replace target directory cleanly so stale files from other versions never remain
+  if (Test-Path -LiteralPath $destPluginDir) {
+    Move-Item -LiteralPath $destPluginDir -Destination $backupDir -Force
+  }
+  try {
+    Move-Item -LiteralPath $stageDir -Destination $destPluginDir -Force
+  } catch {
+    if (Test-Path -LiteralPath $backupDir) {
+      Move-Item -LiteralPath $backupDir -Destination $destPluginDir -Force -ErrorAction SilentlyContinue
+    }
+    throw
+  }
+  if (Test-Path -LiteralPath $backupDir) {
+    Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction SilentlyContinue
+  }
+} finally {
+  if (Test-Path -LiteralPath $stageDir) { Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue }
+  if (Test-Path -LiteralPath $backupDir) { Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+$runnerPath = Join-Path $destPluginDir "skills\codex\scripts\run-codex.ps1"
+# Sync live Codex model catalog into SKILL.md for instant picker popups
+if (Test-Path -LiteralPath $runnerPath) {
+  try {
+    & $psExe -NoProfile -ExecutionPolicy Bypass -File $runnerPath sync-options | Out-Null
+  } catch {}
+}
 
 Write-Output "==> Plugin files installed successfully!"
 Write-Output ""

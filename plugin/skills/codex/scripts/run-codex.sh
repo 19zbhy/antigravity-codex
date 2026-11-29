@@ -318,19 +318,22 @@ if not {"projects", "project_roots", "threads"}.issubset(tables):
     conn.close()
     sys.exit(0)
 cols = {r[1] for r in cur.execute("PRAGMA table_info(threads)").fetchall()}
-if not {"id", "cwd", "archived"}.issubset(cols):
+p_cols = {r[1] for r in cur.execute("PRAGMA table_info(projects)").fetchall()}
+pr_cols = {r[1] for r in cur.execute("PRAGMA table_info(project_roots)").fetchall()}
+if not {"id", "cwd", "archived", "updated_at"}.issubset(cols) or not {"id", "name"}.issubset(p_cols) or not {"project_id", "path"}.issubset(pr_cols):
     conn.close()
     sys.exit(0)
-title_expr = "COALESCE(NULLIF(name, ''), NULLIF(title, ''), preview, '')" if "name" in cols else "COALESCE(NULLIF(title, ''), preview, '')"
+title_parts = [f"NULLIF({c}, '')" for c in ("name", "title", "preview") if c in cols]
+title_expr = f"COALESCE({', '.join(title_parts)}, '')" if title_parts else "''"
 ts_expr = "COALESCE(NULLIF(recency_at, 0), updated_at)" if "recency_at" in cols else "updated_at"
-projs = cur.execute("""
+p_order = "ORDER BY p.position ASC" if "position" in p_cols else "ORDER BY p.name ASC"
+pr_where = "WHERE pr.position = (SELECT MIN(pr2.position) FROM project_roots pr2 WHERE pr2.project_id = p.id)" if "position" in pr_cols else ""
+projs = cur.execute(f"""
 SELECT p.name, pr.path
 FROM projects p
 JOIN project_roots pr ON p.id = pr.project_id
-WHERE pr.position = (
-  SELECT MIN(pr2.position) FROM project_roots pr2 WHERE pr2.project_id = p.id
-)
-ORDER BY p.position ASC
+{pr_where}
+{p_order}
 """).fetchall()
 lines = []
 for pname, ppath in projs:
@@ -554,10 +557,19 @@ missing = sorted({"projects", "project_roots", "threads"} - tables)
 if missing:
     print("INCOMPATIBLE:missing tables " + ",".join(missing))
 else:
-    tcols = {r[1] for r in cur.execute("PRAGMA table_info(threads)").fetchall()}
-    mcols = sorted({"id", "cwd", "archived"} - tcols)
-    if mcols:
-        print("INCOMPATIBLE:missing thread columns " + ",".join(mcols))
+    req = {
+        "projects": {"id", "name"},
+        "project_roots": {"project_id", "path"},
+        "threads": {"id", "cwd", "archived", "updated_at"},
+    }
+    bad = []
+    for tbl, need in req.items():
+        cols = {r[1] for r in cur.execute(f"PRAGMA table_info({tbl})").fetchall()}
+        miss_c = sorted(need - cols)
+        if miss_c:
+            bad.append(f"{tbl}({','.join(miss_c)})")
+    if bad:
+        print("INCOMPATIBLE:missing columns " + "; ".join(bad))
     else:
         print("OK")
 conn.close()
@@ -736,10 +748,6 @@ if [[ "$MODE" == "set-status" ]]; then
     esac
   done
   STATUS_PATH="${CODEX_DIR}/antigravity-codex-status.json"
-  if [[ "$ST_VAL" == "exited" ]]; then
-    rm -f "$STATUS_PATH"
-    exit 0
-  fi
   if [[ -z "$ST_PROJ" ]] && [[ -n "$ST_WS" ]]; then
     ST_PROJ="$(basename "$ST_WS")"
   fi
@@ -750,31 +758,102 @@ if [[ "$MODE" == "set-status" ]]; then
     ST_SID="$ST_SID" ST_TITLE="$ST_TITLE" ST_M="$ST_M" ST_E="$ST_E" ST_T="$ST_T" \
     "$PY_BIN" - <<'PY' >/dev/null 2>&1 || true
 import json, os, time
+try:
+    import fcntl
+except Exception:
+    fcntl = None
+
 p = os.environ["STATUS_PATH"]
-doc = {
-    "status": os.environ["ST_VAL"],
-    "mode": "locked",
-    "workspace": os.environ.get("ST_WS", ""),
-    "project_name": os.environ.get("ST_PROJ", ""),
-    "session_id": os.environ.get("ST_SID", ""),
-    "session_title": os.environ.get("ST_TITLE", ""),
-    "model": os.environ.get("ST_M", ""),
-    "effort": os.environ.get("ST_E", ""),
-    "tier": os.environ.get("ST_T", ""),
-    "started_at": None,
-    "finished_at": int(time.time()),
-    "duration_s": None,
-    "exit_code": None,
-    "usage": "",
-    "git_status": "",
-    "git_diff_stat": "",
-    "summary_preview": "",
-}
-tmp = p + ".tmp." + str(os.getpid())
-with open(tmp, "w", encoding="utf-8") as f:
-    json.dump(doc, f, ensure_ascii=False, indent=2)
-os.replace(tmp, p)
+lock_p = p + ".lock"
+os.makedirs(os.path.dirname(p), exist_ok=True)
+lock_f = open(lock_p, "a+", encoding="utf-8")
+if fcntl:
+    try:
+        fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
+    except Exception:
+        pass
+try:
+    now = int(time.time())
+    store = {}
+    if os.path.isfile(p):
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                raw = json.load(f) or {}
+            if isinstance(raw, dict):
+                if raw.get("schema_version") == 2 and isinstance(raw.get("runs"), dict):
+                    store = raw
+                elif raw.get("workspace"):
+                    k0 = os.path.realpath(raw["workspace"]).rstrip("/") or raw["workspace"]
+                    store = {"schema_version": 2, "active_key": k0, "updated_at": now, "runs": {k0: raw}}
+        except Exception:
+            store = {}
+    runs = store.get("runs") if isinstance(store.get("runs"), dict) else {}
+    raw_ws = os.environ.get("ST_WS", "")
+    ws_key = (os.path.realpath(raw_ws).rstrip("/") or raw_ws) if raw_ws else ""
+    st_val = os.environ["ST_VAL"]
+
+    if st_val == "exited":
+        target_key = ws_key or store.get("active_key", "")
+        if target_key and target_key in runs:
+            runs[target_key]["status"] = "exited"
+            runs[target_key]["updated_at"] = now
+            runs[target_key]["finished_at"] = now
+        elif not target_key:
+            for k, v in list(runs.items()):
+                if isinstance(v, dict) and v.get("status") != "running":
+                    v["status"] = "exited"
+                    v["updated_at"] = now
+        running_keys = [k for k, v in runs.items() if isinstance(v, dict) and v.get("status") == "running"]
+        if running_keys:
+            running_keys.sort(key=lambda k: runs[k].get("updated_at") or 0, reverse=True)
+            active_key = running_keys[0]
+        else:
+            active_key = target_key
+    else:
+        key = ws_key or "__default__"
+        runs[key] = {
+            "run_id": f"lock-{now}-{os.getpid()}",
+            "status": st_val,
+            "mode": "locked",
+            "workspace": raw_ws,
+            "project_name": os.environ.get("ST_PROJ", ""),
+            "session_id": os.environ.get("ST_SID", ""),
+            "session_title": os.environ.get("ST_TITLE", ""),
+            "model": os.environ.get("ST_M", ""),
+            "effort": os.environ.get("ST_E", ""),
+            "tier": os.environ.get("ST_T", ""),
+            "started_at": None,
+            "finished_at": now,
+            "duration_s": None,
+            "exit_code": None,
+            "usage": "",
+            "git_status": "",
+            "git_diff_stat": "",
+            "summary_preview": "",
+            "events_file": "",
+            "updated_at": now,
+        }
+        active_key = key
+
+    if len(runs) > 12:
+        keep = sorted(runs.keys(), key=lambda k: (1 if runs[k].get("status") == "running" else 0, runs[k].get("updated_at") or 0), reverse=True)[:12]
+        runs = {k: runs[k] for k in keep}
+
+    out = {"schema_version": 2, "active_key": active_key, "updated_at": now, "runs": runs}
+    tmp = p + ".tmp." + str(os.getpid())
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, p)
+finally:
+    if fcntl:
+        try:
+            fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
+        except Exception:
+            pass
+    lock_f.close()
 PY
+  elif [[ "$ST_VAL" == "exited" ]]; then
+    rm -f "$STATUS_PATH"
   fi
   exit 0
 fi
@@ -963,15 +1042,28 @@ try:
 except sqlite3.OperationalError:
     conn = sqlite3.connect(f"file:{db_path}?mode=ro&immutable=1", uri=True)
 cur = conn.cursor()
+tables = {r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+if "threads" not in tables:
+    conn.close()
+    print("WARN: state_5.sqlite schema incompatible (missing table: threads); degraded to current workspace mode")
+    sys.exit(0)
 cols = {row[1] for row in cur.execute("PRAGMA table_info(threads)").fetchall()}
-title_expr = "COALESCE(NULLIF(name, ''), NULLIF(title, ''), preview, '')" if "name" in cols else "COALESCE(NULLIF(title, ''), preview, '')"
+miss_cols = sorted({"id", "cwd", "archived", "updated_at"} - cols)
+if miss_cols:
+    conn.close()
+    print(f"WARN: state_5.sqlite schema incompatible (missing threads columns: {','.join(miss_cols)}); degraded to current workspace mode")
+    sys.exit(0)
+title_parts = [f"NULLIF({c}, '')" for c in ("name", "title", "preview") if c in cols]
+title_expr = f"COALESCE({', '.join(title_parts)}, '')" if title_parts else "''"
+model_expr = "COALESCE(model, '')" if "model" in cols else "''"
+model_filter = "AND COALESCE(model, '') != 'codex-auto-review'" if "model" in cols else ""
 ts_expr = "COALESCE(NULLIF(recency_at, 0), updated_at)" if "recency_at" in cols else "updated_at"
 cur.execute(
     f"""
-    SELECT id, {ts_expr}, COALESCE(model, ''), {title_expr}
+    SELECT id, {ts_expr}, {model_expr}, {title_expr}
     FROM threads
     WHERE archived = 0
-      AND COALESCE(model, '') != 'codex-auto-review'
+      {model_filter}
       AND (cwd = ? OR rtrim(cwd, '/') = ?)
     ORDER BY {ts_expr} DESC
     LIMIT ?
@@ -1490,6 +1582,7 @@ write_console_status() {
   [[ -n "$py_bin" ]] || return 0
   mkdir -p "$CODEX_DIR" 2>/dev/null || return 0
   STATUS_PATH="$status_path" \
+  ST_RUN_ID="${RUN_ID:-run-${start_t:-0}-$$}" \
   ST_STATUS="$st" \
   ST_MODE="$MODE" \
   ST_WS="$WORKSPACE_DIR" \
@@ -1508,55 +1601,107 @@ write_console_status() {
   ST_EVENTS="${EVENTS_FILE:-}" \
   "$py_bin" - <<'PY' >/dev/null 2>&1 || true
 import json, os, time
+try:
+    import fcntl
+except Exception:
+    fcntl = None
+
 p = os.environ["STATUS_PATH"]
-summary = ""
-of = os.environ.get("ST_OUTFILE", "")
-if os.environ["ST_STATUS"] != "running" and of and os.path.isfile(of):
+lock_p = p + ".lock"
+os.makedirs(os.path.dirname(p), exist_ok=True)
+lock_f = open(lock_p, "a+", encoding="utf-8")
+if fcntl:
     try:
-        with open(of, "r", encoding="utf-8", errors="replace") as f:
-            summary = f.read(600).strip()
+        fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
     except Exception:
         pass
-def to_int(val):
-    try:
-        return int(val)
-    except Exception:
-        return None
-prev = {}
-if os.path.isfile(p):
-    try:
-        with open(p, "r", encoding="utf-8") as f:
-            prev = json.load(f) or {}
-    except Exception:
-        prev = {}
-cur_ws = os.environ["ST_WS"]
-cur_sid = os.environ.get("ST_SID", "")
-proj_name = prev.get("project_name") if prev.get("workspace") == cur_ws and prev.get("project_name") else os.environ["ST_PROJ"]
-sess_title = prev.get("session_title", "") if (cur_sid and prev.get("session_id") == cur_sid) else ""
-doc = {
-    "status": os.environ["ST_STATUS"],
-    "mode": os.environ["ST_MODE"],
-    "workspace": cur_ws,
-    "project_name": proj_name,
-    "session_id": cur_sid,
-    "session_title": sess_title,
-    "model": os.environ.get("ST_MODEL", ""),
-    "effort": os.environ.get("ST_EFFORT", ""),
-    "tier": os.environ.get("ST_TIER", ""),
-    "started_at": to_int(os.environ.get("ST_START", "")),
-    "finished_at": None if os.environ["ST_STATUS"] == "running" else int(time.time()),
-    "duration_s": to_int(os.environ.get("ST_DUR", "")),
-    "exit_code": to_int(os.environ.get("ST_RC", "")),
-    "usage": os.environ.get("ST_USAGE", ""),
-    "git_status": os.environ.get("ST_GSTAT", ""),
-    "git_diff_stat": os.environ.get("ST_GDIFF", ""),
-    "summary_preview": summary,
-    "events_file": os.environ.get("ST_EVENTS", ""),
-}
-tmp = p + ".tmp." + str(os.getpid())
-with open(tmp, "w", encoding="utf-8") as f:
-    json.dump(doc, f, ensure_ascii=False, indent=2)
-os.replace(tmp, p)
+try:
+    now = int(time.time())
+    summary = ""
+    of = os.environ.get("ST_OUTFILE", "")
+    if os.environ["ST_STATUS"] != "running" and of and os.path.isfile(of):
+        try:
+            with open(of, "r", encoding="utf-8", errors="replace") as f:
+                summary = f.read(600).strip()
+        except Exception:
+            pass
+    def to_int(val):
+        try:
+            return int(val)
+        except Exception:
+            return None
+
+    store = {}
+    if os.path.isfile(p):
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                raw = json.load(f) or {}
+            if isinstance(raw, dict):
+                if raw.get("schema_version") == 2 and isinstance(raw.get("runs"), dict):
+                    store = raw
+                elif raw.get("workspace"):
+                    k0 = os.path.realpath(raw["workspace"]).rstrip("/") or raw["workspace"]
+                    store = {"schema_version": 2, "active_key": k0, "updated_at": now, "runs": {k0: raw}}
+        except Exception:
+            store = {}
+
+    runs = store.get("runs") if isinstance(store.get("runs"), dict) else {}
+    cur_ws = os.environ["ST_WS"]
+    ws_key = os.path.realpath(cur_ws).rstrip("/") or cur_ws
+    prev = runs.get(ws_key) if isinstance(runs.get(ws_key), dict) else {}
+    cur_sid = os.environ.get("ST_SID", "")
+    proj_name = prev.get("project_name") if prev.get("workspace") == cur_ws and prev.get("project_name") else os.environ["ST_PROJ"]
+    sess_title = prev.get("session_title", "") if (cur_sid and prev.get("session_id") == cur_sid) else ""
+
+    entry = {
+        "run_id": os.environ.get("ST_RUN_ID", ""),
+        "status": os.environ["ST_STATUS"],
+        "mode": os.environ["ST_MODE"],
+        "workspace": cur_ws,
+        "project_name": proj_name,
+        "session_id": cur_sid,
+        "session_title": sess_title,
+        "model": os.environ.get("ST_MODEL", ""),
+        "effort": os.environ.get("ST_EFFORT", ""),
+        "tier": os.environ.get("ST_TIER", ""),
+        "started_at": to_int(os.environ.get("ST_START", "")),
+        "finished_at": None if os.environ["ST_STATUS"] == "running" else now,
+        "duration_s": to_int(os.environ.get("ST_DUR", "")),
+        "exit_code": to_int(os.environ.get("ST_RC", "")),
+        "usage": os.environ.get("ST_USAGE", ""),
+        "git_status": os.environ.get("ST_GSTAT", ""),
+        "git_diff_stat": os.environ.get("ST_GDIFF", ""),
+        "summary_preview": summary,
+        "events_file": os.environ.get("ST_EVENTS", ""),
+        "updated_at": now,
+    }
+    runs[ws_key] = entry
+
+    other_running = [k for k, v in runs.items() if k != ws_key and isinstance(v, dict) and v.get("status") == "running"]
+    if entry["status"] == "running":
+        active_key = ws_key
+    elif other_running:
+        other_running.sort(key=lambda k: runs[k].get("updated_at") or 0, reverse=True)
+        active_key = other_running[0]
+    else:
+        active_key = ws_key
+
+    if len(runs) > 12:
+        keep = sorted(runs.keys(), key=lambda k: (1 if runs[k].get("status") == "running" else 0, runs[k].get("updated_at") or 0), reverse=True)[:12]
+        runs = {k: runs[k] for k in keep}
+
+    out = {"schema_version": 2, "active_key": active_key, "updated_at": now, "runs": runs}
+    tmp = p + ".tmp." + str(os.getpid())
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, p)
+finally:
+    if fcntl:
+        try:
+            fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
+        except Exception:
+            pass
+    lock_f.close()
 PY
 }
 
