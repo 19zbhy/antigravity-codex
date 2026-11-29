@@ -779,6 +779,14 @@
         titleEl.textContent = "已退出 /codex 协同模式";
         descEl.innerHTML = "当前对话由 Antigravity 直接处理。<br/>你可随时关闭右侧侧栏，或点击下方重新切入 Codex。";
       }
+      const formatTabLabel = function(w, list) {
+        const dup = list.filter(function(x) { return x.project_name === w.project_name; }).length > 1;
+        if (dup && w.session_title) {
+          const t = w.session_title.length > 12 ? (w.session_title.slice(0, 12) + "…") : w.session_title;
+          return w.project_name + " · " + t;
+        }
+        return w.project_name;
+      };
       const otherBox = document.getElementById("otherTasksBox");
       const otherTabs = document.getElementById("exitedTaskTabs");
       const activeOthers = Array.isArray(data.workspaces) ? data.workspaces.filter(function(w) { return w.status !== "exited"; }) : [];
@@ -786,9 +794,10 @@
         otherBox.style.display = "block";
         otherTabs.innerHTML = activeOthers.map(function(w) {
           const dotColor = w.status === "running" ? "var(--amber-ink)" : (w.status === "error" ? "var(--red-ink)" : "var(--green-ink)");
-          return '<button type="button" class="task-tab" data-key="' + esc(w.key) + '" title="' + esc(w.workspace) + '">' +
+          const tip = w.session_title ? (w.project_name + " — " + w.session_title + "\n" + w.workspace) : w.workspace;
+          return '<button type="button" class="task-tab" data-key="' + esc(w.key) + '" title="' + esc(tip) + '">' +
             '<span class="dot' + (w.status === "running" ? ' pulse' : '') + '" style="color:' + dotColor + ';"></span>' +
-            esc(w.project_name) +
+            esc(formatTabLabel(w, activeOthers)) +
           '</button>';
         }).join("");
       } else {
@@ -802,6 +811,14 @@
     exitedView.style.display = "none";
     activeView.style.display = "flex";
 
+    const formatActiveTabLabel = function(w, list) {
+      const dup = list.filter(function(x) { return x.project_name === w.project_name; }).length > 1;
+      if (dup && w.session_title) {
+        const t = w.session_title.length > 12 ? (w.session_title.slice(0, 12) + "…") : w.session_title;
+        return w.project_name + " · " + t;
+      }
+      return w.project_name;
+    };
     const taskTabs = document.getElementById("taskTabs");
     const wsList = Array.isArray(data.workspaces) ? data.workspaces.filter(function(w) { return w.status !== "exited" || w.key === data.selectedKey; }) : [];
     if (wsList.length > 1) {
@@ -809,9 +826,10 @@
       taskTabs.innerHTML = wsList.map(function(w) {
         const isAct = w.key === data.selectedKey;
         const dotColor = w.status === "running" ? "var(--amber-ink)" : (w.status === "error" ? "var(--red-ink)" : "var(--green-ink)");
-        return '<button type="button" class="task-tab' + (isAct ? ' active' : '') + '" data-key="' + esc(w.key) + '" title="' + esc(w.workspace) + '">' +
+        const tip = w.session_title ? (w.project_name + " — " + w.session_title + "\n" + w.workspace) : w.workspace;
+        return '<button type="button" class="task-tab' + (isAct ? ' active' : '') + '" data-key="' + esc(w.key) + '" title="' + esc(tip) + '">' +
           '<span class="dot' + (w.status === "running" ? ' pulse' : '') + '" style="color:' + dotColor + ';"></span>' +
-          esc(w.project_name) +
+          esc(formatActiveTabLabel(w, wsList)) +
         '</button>';
       }).join("");
     } else {

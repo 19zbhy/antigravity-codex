@@ -122,6 +122,11 @@ if [[ -x "$RUNNER_SCRIPT" ]]; then
   "$RUNNER_SCRIPT" sync-options || true
 fi
 
+# Stop any stale sidecar server still running from the replaced plugin directory
+if command -v pkill >/dev/null 2>&1; then
+  pkill -f "${DEST_PLUGIN_DIR}/sidecars/codex-console/server.mjs" >/dev/null 2>&1 || true
+fi
+
 echo "==> Plugin files installed and validated successfully!"
 echo ""
 

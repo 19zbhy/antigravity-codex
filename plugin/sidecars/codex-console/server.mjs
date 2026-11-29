@@ -21,7 +21,7 @@ function readHtml() {
 
 function execAsync(cmd, args, timeoutMs = 2500) {
   return new Promise((resolve) => {
-    execFile(cmd, args, { timeout: timeoutMs, maxBuffer: 256 * 1024 }, (err, stdout, stderr) => {
+    execFile(cmd, args, { cwd: os.homedir(), timeout: timeoutMs, maxBuffer: 256 * 1024 }, (err, stdout, stderr) => {
       resolve({
         ok: !err,
         stdout: (stdout || "").toString().trim(),

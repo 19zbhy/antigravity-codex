@@ -128,6 +128,14 @@ if (Test-Path -LiteralPath $runnerPath) {
   } catch {}
 }
 
+# Stop any stale sidecar server still running from the replaced plugin directory
+try {
+  $sidecarNeedle = Join-Path $destPluginDir "sidecars\codex-console\server.mjs"
+  Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -and $_.CommandLine.Contains($sidecarNeedle) } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+} catch {}
+
 Write-Output "==> Plugin files installed successfully!"
 Write-Output ""
 
