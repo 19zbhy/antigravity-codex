@@ -1333,10 +1333,24 @@ if title:
 if model:
     print(f"Model: {model}")
 if not rollout_path or not os.path.isfile(rollout_path):
+    # Detect sandbox EPERM/EACCES before claiming the file does not exist on disk
+    if rollout_path:
+        try:
+            os.stat(rollout_path)
+        except PermissionError:
+            sys.stderr.write(f"ERROR: Permission denied reading Codex transcript (sandbox blocked): {rollout_path}\n")
+            sys.exit(1)
+        except OSError:
+            pass
     # Fallback: scan CODEX_DIR/sessions/**/rollout-*<sid>*.jsonl (mirrors Sidecar server.mjs)
     sessions_root = os.path.join(os.path.dirname(db_path), "sessions")
     best_path, best_mtime = "", -1.0
     if os.path.isdir(sessions_root):
+        try:
+            os.listdir(sessions_root)
+        except PermissionError:
+            sys.stderr.write(f"ERROR: Permission denied listing Codex sessions directory (sandbox blocked): {sessions_root}\n")
+            sys.exit(1)
         for root, _, files in os.walk(sessions_root):
             for fn in files:
                 if fn.endswith(".jsonl") and sid in fn:
