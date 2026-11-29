@@ -115,32 +115,6 @@ pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\co
 
 ## 4. 具体使用方法
 
-```mermaid
-sequenceDiagram
-    actor User as 用户
-    participant Antigravity as Antigravity (管 Why & What)
-    participant Codex as Codex CLI (管 How & 现场自测)
-
-    Note over User,Antigravity: 日常普通消息：Antigravity 原生直接完成
-    User->>Antigravity: /codex 你的需求
-    Antigravity-->>User: 1 轮直出选单（项目 / 对话 / 模型 / 深度 / 速度）
-    User->>Antigravity: 确认选择（本对话自动锁定沿用）
-    alt 复杂开发或重构
-        Antigravity->>Antigravity: 只读调研 -> implementation_plan.md
-        Antigravity-->>User: 展示带 [Proceed] 按钮的方案卡片
-        User->>Antigravity: 点击 [Proceed] 拍板
-    else 轻量运维或小改动（Fast Path）
-        Note over Antigravity: 免写正式方案，直接 --prompt 1 轮直达
-    end
-    Antigravity->>Codex: 调用 run-codex execute / resume / review
-    Codex->>Codex: 自主编码 + 编译/Lint/单测现场验证
-    Codex-->>Antigravity: 最终摘要 + 耗时/Token + git diff --stat
-    Antigravity->>Antigravity: 独立终审（如有偏差可原位 resume 返修，最多 3 轮）
-    Antigravity-->>User: 用“人话”汇总结果、可点击文件链接与测试状态
-```
-
-### 高频场景速查
-
 | 你想做什么 | 在 Antigravity 里怎么说 |
 | --- | --- |
 | **开发新功能 / 跨文件重构** | `/codex 帮我重构鉴权模块并补齐单测` → 选项目与档位 → 审阅方案点 **Proceed** |

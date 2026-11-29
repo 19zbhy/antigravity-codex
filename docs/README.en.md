@@ -115,32 +115,6 @@ Both **Google Antigravity** and **OpenAI Codex** are strong on their own — and
 
 ## 4. How to Use
 
-```mermaid
-sequenceDiagram
-    actor User as User
-    participant Antigravity as Antigravity (Why & What)
-    participant Codex as Codex CLI (How & Self-Test)
-
-    Note over User,Antigravity: Normal messages: Antigravity handles directly
-    User->>Antigravity: /codex <your request>
-    Antigravity-->>User: 1-Turn Picker (Project / Thread / Model / Depth / Speed)
-    User->>Antigravity: Confirm selection (locked for this chat)
-    alt Complex feature or refactor
-        Antigravity->>Antigravity: Read-only exploration -> implementation_plan.md
-        Antigravity-->>User: Plan Card with [Proceed] button
-        User->>Antigravity: Click [Proceed]
-    else Lightweight task (Fast Path)
-        Note over Antigravity: Skips formal plan card, passes --prompt directly
-    end
-    Antigravity->>Codex: run-codex execute / resume / review
-    Codex->>Codex: Autonomous coding + build/lint/test verification
-    Codex-->>Antigravity: Summary + Telemetry + git diff --stat
-    Antigravity->>Antigravity: Independent diff audit (up to 3 resume rounds if needed)
-    Antigravity-->>User: Plain-language summary, clickable links & test status
-```
-
-### Common Workflows
-
 | What you want to do | What to type in Antigravity |
 | --- | --- |
 | **Build a feature / refactor** | `/codex Refactor the auth module and add unit tests` → pick project & settings → click **Proceed** |
