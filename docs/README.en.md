@@ -43,13 +43,12 @@ https://github.com/user-attachments/assets/94c15762-28af-4f1e-bdff-c7f8d3db9740
 
 > **Prerequisites**: **Google Antigravity** and **OpenAI Codex CLI** installed (`codex login` signed in).
 
-Just open Antigravity and tell it:
-
-```text
-Gemini, install GitHub repo agy-codex/antigravity-codex for me.
-```
-
-Once installed, type **`/codex`** in any conversation to start.
+> [!TIP]
+> **Just open Antigravity and paste this one sentence to install automatically:**
+> ```text
+> Gemini, install GitHub repo agy-codex/antigravity-codex for me.
+> ```
+> Once installed, type **`/codex`** in any conversation to start.
 
 <details>
 <summary>Manual terminal install (macOS / Linux / Windows), upgrade & rollback</summary>

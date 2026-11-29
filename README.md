@@ -43,13 +43,12 @@ https://github.com/user-attachments/assets/94c15762-28af-4f1e-bdff-c7f8d3db9740
 
 > **前提**：本机已安装 **Google Antigravity** 与 **OpenAI Codex CLI**（已运行 `codex login` 登录）。
 
-直接打开 Antigravity，对它说这句话即可自动完成安装：
-
-```text
-Gemini，帮我安装一下 github 项目 agy-codex/antigravity-codex
-```
-
-安装完成后，在任意对话里输入 **`/codex`** 即可开始使用。
+> [!TIP]
+> **直接打开 Antigravity，复制下面这句话发送即可自动完成安装：**
+> ```text
+> Gemini，帮我安装一下 github 项目 agy-codex/antigravity-codex
+> ```
+> 安装完成后，在任意对话里输入 **`/codex`** 即可开始使用。
 
 <details>
 <summary>手动终端安装（macOS / Linux / Windows）与升级/回滚命令</summary>
