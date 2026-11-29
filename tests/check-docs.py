@@ -38,33 +38,10 @@ for md_rel in ("README.md", "docs/README.en.md"):
         resolved = (md_path.parent / t).resolve()
         check(resolved.exists(), f"Broken relative link in {md_rel}: {t}")
 
-# 3. docs/index.html: copy buttons match displayed code, anchors exist, local assets exist
-index_html = (ROOT / "docs/index.html").read_text(encoding="utf-8")
-ids = set(re.findall(r'\bid="([^"]+)"', index_html))
-for anchor in re.findall(r'<a[^>]+href="#([^"]+)"', index_html):
-    check(anchor in ids, f"Missing anchor target #{anchor} in docs/index.html")
-
-for asset in re.findall(r'(?:src|data-zh-src|data-en-src)="(\./[^"]+)"', index_html):
-    resolved = (ROOT / "docs" / asset).resolve()
-    check(resolved.exists(), f"Missing local asset in docs/index.html: {asset}")
-
-copy_blocks = re.findall(
-    r'<div class="code-wrap">\s*<button[^>]*data-copy=(?:"([^"]*)"|\'([^\']*)\')[^>]*>.*?</button>\s*<pre><code>([\s\S]*?)</code></pre>',
-    index_html,
-)
-check(len(copy_blocks) >= 4, f"Expected >=4 copy blocks in docs/index.html, found {len(copy_blocks)}")
-for dq, sq, code_raw in copy_blocks:
-    copied = html.unescape(dq if dq else sq).strip()
-    displayed = html.unescape(code_raw).strip()
-    check(
-        copied == displayed,
-        f"Copy button mismatch in docs/index.html:\n  data-copy: {copied!r}\n  displayed: {displayed!r}",
-    )
-
 if errors:
     print("FAIL: Documentation consistency checks failed:")
     for e in errors:
         print("  -", e)
     sys.exit(1)
 
-print(f"PASS: Docs consistency checks passed (version={plugin_ver}, copy_blocks={len(copy_blocks)}).")
+print(f"PASS: Docs consistency checks passed (version={plugin_ver}).")

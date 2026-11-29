@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="../README.md">简体中文</a> | English | <a href="https://19zbhy.github.io/antigravity-codex/">Project Homepage</a>
+  <a href="../README.md">简体中文</a> | English
 </p>
 
 <p align="center">
