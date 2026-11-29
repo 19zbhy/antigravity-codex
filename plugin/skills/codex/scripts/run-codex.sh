@@ -1412,6 +1412,30 @@ if [[ "$TIER" == "fast" ]]; then
   TIER="priority"
 fi
 
+# Hard guard: if this host conversation is locked to 'antigravity-only' mode,
+# refuse to invoke Codex CLI (execute / review / resume / fork) to guarantee zero Codex quota usage.
+if [[ -n "$CONV_ID" ]]; then
+  _AGY_STATUS_FILE="${CODEX_DIR}/antigravity-codex-status.json"
+  _AGY_PY="$(find_python 2>/dev/null || true)"
+  if [[ -f "$_AGY_STATUS_FILE" ]] && [[ -n "$_AGY_PY" ]]; then
+    _IS_AGY_ONLY="$(STATUS_PATH="$_AGY_STATUS_FILE" CHK_CONV="$CONV_ID" "$_AGY_PY" - <<'PY' 2>/dev/null || true
+import json, os
+try:
+    d = json.load(open(os.environ["STATUS_PATH"], "r", encoding="utf-8"))
+    v = (d.get("runs") or {}).get(os.environ["CHK_CONV"])
+    if isinstance(v, dict) and v.get("model") == "antigravity-only" and v.get("status") != "exited":
+        print("1")
+except Exception:
+    pass
+PY
+)"
+    if [[ "$_IS_AGY_ONLY" == "1" ]]; then
+      echo "ERROR: Conversation '${CONV_ID}' is locked to 'antigravity-only' mode. Refusing to invoke Codex CLI (zero Codex quota guarantee). Re-run /codex to switch back to Codex collaboration." >&2
+      exit 5
+    fi
+  fi
+fi
+
 if ! command -v codex >/dev/null 2>&1; then
   echo "ERROR: 'codex' CLI not found in PATH. Install it via: npm install -g @openai/codex" >&2
   exit 127

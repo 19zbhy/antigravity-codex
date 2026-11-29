@@ -2,6 +2,13 @@
 
 All notable changes to `antigravity-codex` are documented in this file.
 
+## [1.3.1] - 2026-11-29
+
+### Fixed
+- **Runner-Level Hard Block for `antigravity-only` Mode**: Both `run-codex.sh` and `run-codex.ps1` now check the owning conversation binding before launching Codex CLI (`execute`, `review`, `resume`, `fork`) and fail closed with `exit 5` whenever the conversation is locked to `antigravity-only` — guaranteeing zero Codex inference calls even if a downstream prompt or Fast Path tries to invoke it. Promoted the `antigravity-only` rule in `SKILL.md` to cover current workspace, new chat, and existing thread entry points uniformly.
+- **Honest History Import Count in Sidecar UI**: `Codex 控制台` now inspects `transcript.total` in `antigravity-only` mode, displaying `已导入 N 条历史 · 纯 Antigravity` when messages exist, `未导入历史 · 纯 Antigravity` (with a `未读到历史正文` chip) when the rollout file is missing/empty/zero-message, and `已接手项目 · 纯 Antigravity` when no thread was selected.
+- **Windows `show-session` SQLite Schema Parity**: Fixed `run-codex.ps1`'s `show-session` query to check `name`, `title`, `model`, `cwd`, and `rollout_path` dynamically so databases lacking the optional `title` column read cleanly on Windows just like on macOS/Linux.
+
 ## [1.3.0] - 2026-11-29
 
 ### Added

@@ -427,6 +427,32 @@ respect_system_proxy = true
   & pwsh -NoProfile -File $runner set-status -Status exited -RunId "conv-run-1" -WorkspaceDir $dualWs *> $null
   Assert-Eq "exiting running task returns exit 4" "4" "$LASTEXITCODE"
 
+  Write-Output "=== Test 12: antigravity-only hard block & show-session missing title column ==="
+  & pwsh -NoProfile -File $runner set-status -Status ready -RunId "conv-agy-ps" -WorkspaceDir $dualWs -Project "DualRepo" -Model "antigravity-only" *> $null
+  if (Test-Path $argsLog) { Remove-Item $argsLog -Force }
+  $agyBlockOut = (& pwsh -NoProfile -File $runner execute $dualWs $planFile -ConvId "conv-agy-ps" 2>&1) -join "`n"
+  $agyBlockRc = $LASTEXITCODE
+  Assert-Eq "PS1 execute hard-blocked (exit 5) in antigravity-only mode" "5" "$agyBlockRc"
+  Assert-Eq "PS1 zero Codex CLI calls in antigravity-only mode" "False" "$(Test-Path -LiteralPath $argsLog)"
+
+  $pyForDb = Get-Command python -ErrorAction SilentlyContinue
+  if (-not $pyForDb) { $pyForDb = Get-Command python3 -ErrorAction SilentlyContinue }
+  if ($pyForDb) {
+    $noTitleHome = Join-Path $tmpRoot "codex_home_notitle"
+    New-Item -ItemType Directory -Path $noTitleHome -Force | Out-Null
+    $noTitleRollout = Join-Path $noTitleHome "rollout-nt.jsonl"
+    Set-Content -LiteralPath $noTitleRollout -Value '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"HELLO_WITHOUT_TITLE_COL"}]}}' -Encoding UTF8
+    $noTitleDb = Join-Path $noTitleHome "state_5.sqlite"
+    & $pyForDb.Source -c "import sqlite3, sys; c=sqlite3.connect(sys.argv[1]); c.execute('CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT, cwd TEXT, name TEXT, model TEXT)'); c.execute('INSERT INTO threads VALUES (?, ?, ?, ?, ?)', ('sid-nt', sys.argv[2], sys.argv[3], 'SidebarOnlyName', 'gpt-6.2-sol')); c.commit(); c.close()" $noTitleDb $noTitleRollout $dualWs
+    $origCodexHome = $env:CODEX_HOME
+    $env:CODEX_HOME = $noTitleHome
+    $ntOut = (& pwsh -NoProfile -File $runner show-session "sid-nt" 2>&1) -join "`n"
+    $ntRc = $LASTEXITCODE
+    $env:CODEX_HOME = $origCodexHome
+    Assert-Eq "PS1 show-session succeeds without title column" "0" "$ntRc"
+    Assert-Contains "PS1 show-session reads message without title column" "HELLO_WITHOUT_TITLE_COL" $ntOut
+  }
+
   $env:Path = $origPath
   Write-Output ""
   Write-Output "Summary: $script:pass passed, $script:fail failed."

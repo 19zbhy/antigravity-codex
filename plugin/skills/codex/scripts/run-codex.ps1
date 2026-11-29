@@ -967,8 +967,18 @@ try:
 except sqlite3.OperationalError:
     conn = sqlite3.connect(f"file:{db_path}?mode=ro&immutable=1", uri=True)
 cols = {r[1] for r in conn.execute("PRAGMA table_info(threads)").fetchall()}
-title_expr = "COALESCE(NULLIF(name, ''), title, '')" if "name" in cols else "COALESCE(title, '')"
-row = conn.execute(f"SELECT rollout_path, cwd, {title_expr}, COALESCE(model, '') FROM threads WHERE id = ?", (sid,)).fetchone()
+if "name" in cols and "title" in cols:
+    title_expr = "COALESCE(NULLIF(name, ''), title, '')"
+elif "name" in cols:
+    title_expr = "COALESCE(name, '')"
+elif "title" in cols:
+    title_expr = "COALESCE(title, '')"
+else:
+    title_expr = "''"
+model_expr = "COALESCE(model, '')" if "model" in cols else "''"
+cwd_expr = "COALESCE(cwd, '')" if "cwd" in cols else "''"
+rollout_expr = "COALESCE(rollout_path, '')" if "rollout_path" in cols else "''"
+row = conn.execute(f"SELECT {rollout_expr}, {cwd_expr}, {title_expr}, {model_expr} FROM threads WHERE id = ?", (sid,)).fetchone()
 conn.close()
 if not row:
     sys.stderr.write(f"ERROR: Session ID not found in state_5.sqlite: {sid}\n")
@@ -1065,6 +1075,25 @@ if ([string]::IsNullOrWhiteSpace($InputFile) -or -not (Test-Path -LiteralPath $I
 # Resolve relative WorkspaceDir / InputFile / OutputFile paths before changing directory
 $WorkspaceDir = (Resolve-Path -LiteralPath $WorkspaceDir).Path
 $InputFile = (Resolve-Path -LiteralPath $InputFile).Path
+
+# Hard guard: if this host conversation is locked to 'antigravity-only' mode,
+# refuse to invoke Codex CLI (execute / review / resume / fork) to guarantee zero Codex quota usage.
+$chkConvId = if (-not [string]::IsNullOrWhiteSpace($ConvId)) { $ConvId } elseif ($env:CODEX_CONV_ID) { $env:CODEX_CONV_ID } else { "" }
+if (-not [string]::IsNullOrWhiteSpace($chkConvId)) {
+  $chkStatusPath = Join-Path $codexDir "antigravity-codex-status.json"
+  if (Test-Path -LiteralPath $chkStatusPath) {
+    try {
+      $chkRaw = Get-Content -LiteralPath $chkStatusPath -Raw -Encoding UTF8 | ConvertFrom-Json
+      if ($chkRaw -and $chkRaw.runs) {
+        $chkEntry = $chkRaw.runs.$chkConvId
+        if ($chkEntry -and ($chkEntry.model -eq "antigravity-only") -and ($chkEntry.status -ne "exited")) {
+          [Console]::Error.WriteLine("ERROR: Conversation '$chkConvId' is locked to 'antigravity-only' mode. Refusing to invoke Codex CLI (zero Codex quota guarantee). Re-run /codex to switch back to Codex collaboration.")
+          exit 5
+        }
+      }
+    } catch {}
+  }
+}
 
 $tmpRunDir = ""
 if (-not [string]::IsNullOrWhiteSpace($OutputFile)) {

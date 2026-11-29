@@ -830,6 +830,10 @@
     }
 
     const isAgyOnly = (st.model === "antigravity-only");
+    const trTotal = (data.transcript && typeof data.transcript.total === "number")
+      ? data.transcript.total
+      : ((data.transcript && Array.isArray(data.transcript.items)) ? data.transcript.items.length : 0);
+    const agyMissingHistory = isAgyOnly && Boolean(st.session_id) && trTotal === 0;
     const modePill = document.getElementById("modePill");
     if (st.status === "running") {
       const elapsed = Math.max(0, Math.floor(Date.now() / 1000) - (st.started_at || Math.floor(Date.now() / 1000)));
@@ -839,10 +843,21 @@
       modePill.className = "pill red";
       modePill.innerHTML = '<span class="dot"></span>上轮异常 (code ' + (st.exit_code ?? "?") + ')';
     } else if (st.status === "ready") {
-      modePill.className = "pill green";
-      modePill.innerHTML = isAgyOnly
-        ? '<span class="dot"></span>已继承上下文 · 纯 Antigravity'
-        : '<span class="dot"></span>/codex 已锁定';
+      if (isAgyOnly) {
+        if (agyMissingHistory) {
+          modePill.className = "pill amber";
+          modePill.innerHTML = '<span class="dot"></span>未导入历史 · 纯 Antigravity';
+        } else if (st.session_id && trTotal > 0) {
+          modePill.className = "pill green";
+          modePill.innerHTML = '<span class="dot"></span>已导入 ' + trTotal + ' 条历史 · 纯 Antigravity';
+        } else {
+          modePill.className = "pill green";
+          modePill.innerHTML = '<span class="dot"></span>已接手项目 · 纯 Antigravity';
+        }
+      } else {
+        modePill.className = "pill green";
+        modePill.innerHTML = '<span class="dot"></span>/codex 已锁定';
+      }
     } else {
       modePill.className = "pill green";
       modePill.innerHTML = '<span class="dot"></span>完成 · ' + (st.duration_s ?? 0) + 's';
@@ -851,8 +866,8 @@
     const opPill = document.getElementById("opPill");
     const projectKv = document.getElementById("projectKv");
     if (st.workspace || st.project_name) {
-      opPill.className = "pill green";
-      const label = isAgyOnly ? "纯 Antigravity" : (MODE_LABEL_MAP[st.mode] || (st.session_id ? "原位续聊" : "新对话"));
+      opPill.className = agyMissingHistory ? "pill amber" : "pill green";
+      const label = isAgyOnly ? (agyMissingHistory ? "未导入历史" : "纯 Antigravity") : (MODE_LABEL_MAP[st.mode] || (st.session_id ? "原位续聊" : "新对话"));
       opPill.textContent = label;
       const sidShort = st.session_id ? st.session_id.slice(0, 12) + "…" : "";
       const sessionDisplay = st.session_title
@@ -870,8 +885,9 @@
     if (isAgyOnly) {
       document.getElementById("configChips").innerHTML = [
         '<span class="chip">Antigravity 独立执行</span>',
-        '<span class="chip">零 Codex 额度</span>'
-      ].join("");
+        '<span class="chip">零 Codex 额度</span>',
+        agyMissingHistory ? '<span class="chip">未读到历史正文</span>' : ''
+      ].filter(Boolean).join("");
     } else {
       const model = st.model || def.model || "默认模型";
       const effort = EFFORT_MAP[st.effort || def.effort] || st.effort || def.effort || "默认深度";

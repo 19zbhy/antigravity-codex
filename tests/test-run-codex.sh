@@ -1544,7 +1544,7 @@ CODEX_HOME="$LIVE_HOME" "$RUNNER" set-status --status exited --run-id "conv-live
 LIVE_AFTER_RC=$?
 assert_eq "CLI set-status exited succeeds after live resume finishes" "0" "$LIVE_AFTER_RC"
 
-echo "=== Test 19: Context-Only Antigravity handoff mode ==="
+echo "=== Test 19: Context-Only Antigravity handoff mode (hard CLI block, zero calls, re-enable & UI count) ==="
 RULES_TPL_CONTENT="$(cat "${REPO_ROOT}/plugin/rules/AGENTS.md")"
 assert_contains "rules/AGENTS.md includes Context-Only Antigravity option" "仅继承上下文 · 纯 Antigravity" "$RULES_TPL_CONTENT"
 assert_contains "SKILL.md includes Context-Only Antigravity option" "仅继承上下文 · 纯 Antigravity" "$SKILL_TPL_CONTENT"
@@ -1554,8 +1554,96 @@ assert_contains "Sidecar UI recognizes antigravity-only mode" 'antigravity-only'
 CODEX_HOME="$LIVE_HOME" "$RUNNER" set-status --status ready --run-id "conv-agy-only" --workspace "$LIVE_WS" --project "LiveRepo" --session "live-sid-A" --model "antigravity-only" >/dev/null 2>&1
 AGY_MODEL="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("runs",{}).get("conv-agy-only",{}).get("model",""))' "${LIVE_HOME}/antigravity-codex-status.json")"
 assert_eq "set-status stores antigravity-only model marker cleanly" "antigravity-only" "$AGY_MODEL"
+
+# Verify runner hard-blocks execute & review with exit 5 and ZERO mock CLI invocations
+: > "$ARGS_LOG"
+set +e
+CODEX_HOME="$LIVE_HOME" "$RUNNER" execute "$LIVE_WS" "$PLAN_FILE" --conv-id "conv-agy-only" >/dev/null 2>&1
+AGY_EXEC_RC=$?
+CODEX_HOME="$LIVE_HOME" "$RUNNER" review "$LIVE_WS" "$PLAN_FILE" --conv-id "conv-agy-only" >/dev/null 2>&1
+AGY_REV_RC=$?
+set -e
+AGY_CLI_CALLS="$(wc -l < "$ARGS_LOG" | tr -d ' ')"
+assert_eq "execute is hard-blocked (exit 5) when conversation is antigravity-only" "5" "$AGY_EXEC_RC"
+assert_eq "review is hard-blocked (exit 5) when conversation is antigravity-only" "5" "$AGY_REV_RC"
+assert_eq "zero Codex CLI invocations occurred while locked to antigravity-only" "0" "$AGY_CLI_CALLS"
+
+# Switching back to a Codex model re-enables Codex CLI execution
+CODEX_HOME="$LIVE_HOME" "$RUNNER" set-status --status ready --run-id "conv-agy-only" --workspace "$LIVE_WS" --project "LiveRepo" --session "live-sid-A" --model "gpt-6.2-sol" >/dev/null 2>&1
+CODEX_HOME="$LIVE_HOME" "$RUNNER" execute "$LIVE_WS" "$PLAN_FILE" --conv-id "conv-agy-only" >/dev/null 2>&1
+assert_eq "execute succeeds after switching back from antigravity-only to Codex model" "0" "$?"
+AGY_CLI_CALLS_AFTER="$(wc -l < "$ARGS_LOG" | tr -d ' ')"
+assert_eq "Codex CLI invoked once after switching back to collaboration" "1" "$AGY_CLI_CALLS_AFTER"
+
 CODEX_HOME="$LIVE_HOME" "$RUNNER" set-status --status exited --run-id "conv-agy-only" --workspace "$LIVE_WS" >/dev/null 2>&1
 assert_eq "exiting antigravity-only binding succeeds cleanly" "0" "$?"
+
+# Sidecar UI shows honest count: 0 messages -> 未导入历史, 2 messages -> 已导入 2 条历史
+if command -v node >/dev/null 2>&1; then
+  AGY_UI_OUT="$(node - "${REPO_ROOT}/plugin/sidecars/codex-console/index.html" <<'NODE'
+const fs = require("fs");
+const vm = require("vm");
+const html = fs.readFileSync(process.argv[2], "utf8");
+const scriptCode = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+
+async function renderModePill(transcriptTotal) {
+  const els = new Map();
+  function getEl(id) {
+    if (!els.has(id)) {
+      els.set(id, {
+        id, style: {}, textContent: "", innerHTML: "", className: "", disabled: false,
+        scrollHeight: 0, scrollTop: 0, clientHeight: 100,
+        addEventListener() {}, closest() { return null; }
+      });
+    }
+    return els.get(id);
+  }
+  const sandbox = {
+    console: { log() {}, error() {} },
+    encodeURIComponent, Date, Math, Array, String, Object, JSON, Promise,
+    setTimeout() { return 0; }, clearTimeout() {}, setInterval() { return 0; },
+    navigator: { clipboard: { async writeText() {} } },
+    document: { getElementById: getEl },
+    window: {
+      sidecar: {
+        conversationId: "agy-ui-test",
+        getWorkspaceUris() { return Promise.resolve(["file:///ws/agy"]); },
+        onWorkspaceChange() {},
+        async fetch() {
+          return {
+            ok: true,
+            async json() {
+              return {
+                defaults: {},
+                state: { status: "ready", workspace: "/ws/agy", project_name: "Agy", session_id: "sid-1", model: "antigravity-only" },
+                selectedKey: "conv-agy-ui-test",
+                matchScope: "workspace",
+                workspaces: [],
+                auth: { loggedIn: true },
+                transcript: { items: [], total: transcriptTotal }
+              };
+            }
+          };
+        }
+      }
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(scriptCode, sandbox);
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  return getEl("modePill").innerHTML;
+}
+
+(async () => {
+  const zeroHtml = await renderModePill(0);
+  const twoHtml = await renderModePill(2);
+  console.log([zeroHtml.includes("未导入历史"), twoHtml.includes("已导入 2 条历史")].join(" "));
+})();
+NODE
+  )"
+  assert_eq "Sidecar UI distinguishes missing history (0) vs imported history (2) in antigravity-only mode" "true true" "$AGY_UI_OUT"
+fi
 
 echo ""
 echo "Summary: ${PASS_COUNT} passed, ${FAIL_COUNT} failed."
