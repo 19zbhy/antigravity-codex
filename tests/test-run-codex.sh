@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-INSTALLER="${REPO_ROOT}/install.sh"
+INSTALLER="${REPO_ROOT}/plugin/install.sh"
 
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/antigravity-codex-test.XXXXXX")"
 trap 'rm -rf "$TMP_ROOT"' EXIT
@@ -715,12 +715,12 @@ assert_contains "list-sessions prints graceful degradation warning" "schema inco
 # 12b. Atomic install/rollback removes stale files from other versions
 ROLLBACK_HOME="${TMP_ROOT}/rollback_home"
 mkdir -p "$ROLLBACK_HOME"
-TARGET_HOME="$ROLLBACK_HOME" CODEX_HOME="$CODEX_HOME_1" "${REPO_ROOT}/install.sh" >/dev/null 2>&1
+TARGET_HOME="$ROLLBACK_HOME" CODEX_HOME="$CODEX_HOME_1" "$INSTALLER" >/dev/null 2>&1
 STALE_DIR="${ROLLBACK_HOME}/.gemini/config/plugins/codex-collaborator/sidecars/future-only"
 mkdir -p "$STALE_DIR"
 printf 'stale\n' > "${STALE_DIR}/server.mjs"
 printf 'stale\n' > "${ROLLBACK_HOME}/.gemini/config/plugins/codex-collaborator/obsolete-v2.txt"
-TARGET_HOME="$ROLLBACK_HOME" CODEX_HOME="$CODEX_HOME_1" "${REPO_ROOT}/install.sh" >/dev/null 2>&1
+TARGET_HOME="$ROLLBACK_HOME" CODEX_HOME="$CODEX_HOME_1" "$INSTALLER" >/dev/null 2>&1
 if [[ ! -e "$STALE_DIR" ]] && [[ ! -e "${ROLLBACK_HOME}/.gemini/config/plugins/codex-collaborator/obsolete-v2.txt" ]]; then
   echo "  [PASS] atomic install removes stale files from previous/newer versions"
   PASS_COUNT=$((PASS_COUNT + 1))

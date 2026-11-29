@@ -31,7 +31,7 @@ Re-running the installer overwrites only plugin files under `~/.gemini/config/pl
 ```bash
 cd antigravity-codex
 git fetch --tags && git pull --ff-only
-./install.sh
+./plugin/install.sh
 ~/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh doctor
 ```
 
@@ -39,7 +39,7 @@ git fetch --tags && git pull --ff-only
 ```powershell
 cd antigravity-codex
 git fetch --tags && git pull --ff-only
-.\install.ps1
+.\plugin\install.ps1
 pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\codex\scripts\run-codex.ps1" doctor
 ```
 

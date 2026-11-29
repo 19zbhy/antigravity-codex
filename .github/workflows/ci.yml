@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check bash syntax
         run: |
-          bash -n install.sh
+          bash -n plugin/install.sh
           bash -n plugin/skills/codex/scripts/run-codex.sh
           bash -n tests/test-run-codex.sh
       - name: Run docs consistency checks

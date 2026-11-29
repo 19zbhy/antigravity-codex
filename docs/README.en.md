@@ -52,25 +52,25 @@ Once installed, type **`/codex`** in any conversation to start.
 ```bash
 git clone https://github.com/agy-codex/antigravity-codex.git
 cd antigravity-codex
-./install.sh --dry-run   # optional: preview planned changes first
-./install.sh
+./plugin/install.sh --dry-run   # optional: preview planned changes first
+./plugin/install.sh
 # Health check:
 ~/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh doctor
-# Clean uninstall anytime: ./install.sh --uninstall
+# Clean uninstall anytime: ./plugin/install.sh --uninstall
 ```
 
 **Windows (PowerShell 7+ / `pwsh`):**
 ```powershell
 git clone https://github.com/agy-codex/antigravity-codex.git
 cd antigravity-codex
-.\install.ps1 -DryRun    # optional: preview planned changes first
-.\install.ps1
+.\plugin\install.ps1 -DryRun    # optional: preview planned changes first
+.\plugin\install.ps1
 # Health check:
 pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\codex\scripts\run-codex.ps1" doctor
-# Clean uninstall anytime: .\install.ps1 -Uninstall
+# Clean uninstall anytime: .\plugin\install.ps1 -Uninstall
 ```
 
-> **Upgrade & Rollback**: Run `git pull && ./install.sh` (`.\install.ps1` on Windows) to upgrade — the installer stages, validates, and atomically replaces the plugin folder with zero stale files while leaving `~/.codex/config.toml` and workspace files untouched. To roll back, run `git checkout v1.0.0 && ./install.sh`. See [COMPATIBILITY.md](./COMPATIBILITY.md) for the platform verification & dependency matrix.
+> **Upgrade & Rollback**: Run `git pull && ./plugin/install.sh` (`.\plugin\install.ps1` on Windows) to upgrade — the installer stages, validates, and atomically replaces the plugin folder with zero stale files while leaving `~/.codex/config.toml` and workspace files untouched. To roll back, run `git checkout v1.0.0 && ./install.sh`. See [COMPATIBILITY.md](./COMPATIBILITY.md) for the platform verification & dependency matrix.
 
 </details>
 

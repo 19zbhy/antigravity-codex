@@ -52,25 +52,25 @@ Gemini，帮我安装一下 github 项目 agy-codex/antigravity-codex
 ```bash
 git clone https://github.com/agy-codex/antigravity-codex.git
 cd antigravity-codex
-./install.sh --dry-run   # 可选：先预演将修改的文件路径
-./install.sh
+./plugin/install.sh --dry-run   # 可选：先预演将修改的文件路径
+./plugin/install.sh
 # 一键体检：
 ~/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh doctor
-# 随时一键干净卸载：./install.sh --uninstall
+# 随时一键干净卸载：./plugin/install.sh --uninstall
 ```
 
 **Windows (PowerShell 7+ / `pwsh`)：**
 ```powershell
 git clone https://github.com/agy-codex/antigravity-codex.git
 cd antigravity-codex
-.\install.ps1 -DryRun    # 可选：先预演将修改的文件路径
-.\install.ps1
+.\plugin\install.ps1 -DryRun    # 可选：先预演将修改的文件路径
+.\plugin\install.ps1
 # 一键体检：
 pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\codex\scripts\run-codex.ps1" doctor
-# 随时一键干净卸载：.\install.ps1 -Uninstall
+# 随时一键干净卸载：.\plugin\install.ps1 -Uninstall
 ```
 
-> **升级与回滚**：更新时进入仓库执行 `git pull && ./install.sh`（Windows 为 `.\install.ps1`），安装器采用暂存校验后整目录原子替换，绝不改动你的 `~/.codex/config.toml` 或项目源码，也不会残留旧版文件；如需回滚旧版可 `git checkout v1.0.0 && ./install.sh`。各平台实测状态与依赖矩阵见 [docs/COMPATIBILITY.md](./docs/COMPATIBILITY.md)。
+> **升级与回滚**：更新时进入仓库执行 `git pull && ./plugin/install.sh`（Windows 为 `.\plugin\install.ps1`），安装器采用暂存校验后整目录原子替换，绝不改动你的 `~/.codex/config.toml` 或项目源码，也不会残留旧版文件；如需回滚旧版可 `git checkout v1.0.0 && ./install.sh`。各平台实测状态与依赖矩阵见 [docs/COMPATIBILITY.md](./docs/COMPATIBILITY.md)。
 
 </details>
 

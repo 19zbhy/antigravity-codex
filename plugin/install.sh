@@ -8,7 +8,7 @@ set -euo pipefail
 export PATH="${PATH}:/opt/homebrew/bin:/usr/local/bin:${HOME}/.npm-global/bin:/Applications/ChatGPT.app/Contents/Resources/codex-cli/codex-path:/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SRC_PLUGIN_DIR="${SCRIPT_DIR}/plugin"
+SRC_PLUGIN_DIR="${SCRIPT_DIR}"
 USER_HOME="${TARGET_HOME:-${HOME}}"
 DEST_PLUGIN_DIR="${USER_HOME}/.gemini/config/plugins/codex-collaborator"
 
@@ -74,6 +74,7 @@ mkdir -p "$STAGE_DIR"
 
 # Assemble and validate full plugin bundle in a clean staging directory first
 cp -R "${SRC_PLUGIN_DIR}/." "$STAGE_DIR/"
+rm -f "${STAGE_DIR}/install.sh" "${STAGE_DIR}/install.ps1"
 
 # Replace <USER_HOME> placeholder with literal absolute path in SKILL.md and rules/AGENTS.md
 ESCAPED_HOME="$(printf '%s\n' "$USER_HOME" | sed 's/[&/\]/\\&/g')"

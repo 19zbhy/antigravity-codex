@@ -7,7 +7,7 @@
 $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$installer = Join-Path $repoRoot "install.ps1"
+$installer = Join-Path $repoRoot "plugin\install.ps1"
 
 $tmpRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("antigravity-codex-ps-test-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $tmpRoot -Force | Out-Null

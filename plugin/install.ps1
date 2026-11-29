@@ -18,7 +18,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$srcPluginDir = Join-Path $scriptDir "plugin"
+$srcPluginDir = $scriptDir
 $destPluginDir = Join-Path $TargetHome ".gemini\config\plugins\codex-collaborator"
 
 if ($Uninstall) {
@@ -63,6 +63,10 @@ try {
 
   # Copy full plugin bundle into clean staging directory first
   Copy-Item -Path (Join-Path $srcPluginDir "*") -Destination $stageDir -Recurse -Force
+  foreach ($instFile in @("install.sh", "install.ps1")) {
+    $pInst = Join-Path $stageDir $instFile
+    if (Test-Path -LiteralPath $pInst) { Remove-Item -LiteralPath $pInst -Force -ErrorAction SilentlyContinue }
+  }
 
   # Determine PowerShell executable name (prefer pwsh if installed, fallback to powershell)
   $psExe = if (Get-Command pwsh -ErrorAction SilentlyContinue) { "pwsh" } else { "powershell" }
