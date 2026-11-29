@@ -73,7 +73,7 @@ pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\co
 # Clean uninstall anytime: .\plugin\install.ps1 -Uninstall
 ```
 
-> **Upgrade & Rollback**: Run `git pull && ./plugin/install.sh` (`.\plugin\install.ps1` on Windows) to upgrade — the installer stages, validates, and atomically replaces the plugin folder with zero stale files while leaving `~/.codex/config.toml` and workspace files untouched. To roll back, run `git checkout v1.0.0 && ./install.sh`. See [COMPATIBILITY.md](./COMPATIBILITY.md) for the platform verification & dependency matrix.
+> **Upgrade & Rollback**: Run `git pull && ./plugin/install.sh` (`.\plugin\install.ps1` on Windows) to upgrade — the installer stages, validates, and atomically replaces the plugin folder with zero stale files while leaving `~/.codex/config.toml` and workspace files untouched. To roll back, run `git checkout <tag>` and execute that tag's installer (`./plugin/install.sh` for `v1.2.0+`, or `./install.sh` for `v1.1.0` and earlier). See [COMPATIBILITY.md](./COMPATIBILITY.md) for the platform verification & dependency matrix.
 
 </details>
 
@@ -122,7 +122,7 @@ Both **Google Antigravity** and **OpenAI Codex** are strong on their own — and
 | **Switch project / model mid-chat** | Type `/codex` again in the same conversation to re-open the picker |
 | **Exit `/codex` in current chat** | Say `exit /codex` (or `退出 /codex`) to return to pure native Antigravity |
 
-> **First-time permission tip**: The first time Antigravity asks to run `run-codex.sh` (or `run-codex.ps1`), click **Always Allow** so subsequent runs execute seamlessly.
+> **First-time permission tip (optional)**: The first time Antigravity asks to run `run-codex.sh` (or `run-codex.ps1`), you can keep **per-run manual approval** for stricter control, or click **Always Allow** after reviewing the script if you prefer seamless hands-free runs (note that Always Allow grants persistent permission to invoke the runner without further prompts).
 
 ---
 
@@ -188,8 +188,8 @@ Yes to both:
 <details>
 <summary><strong>Q10: Will parallel conversations or multiple projects overwrite each other? What are the privacy boundaries?</strong></summary>
 
-- **Strict isolation**: Console state is keyed by `run_id` so parallel runs (even inside the same repository) never clobber each other. Workspaces without an active task default to a clean empty state and never auto-display another project's transcript.
-- **Local-only & sandboxed**: Pure local scripts with zero third-party relays; `review` refuses to overwrite existing non-plugin files. See [SECURITY.md](./SECURITY.md) and [COMPATIBILITY.md](./COMPATIBILITY.md) for full details.
+- **State isolation vs. source isolation**: Console state is keyed by `run_id` and session ID so parallel runs or exiting one session in the same repository never clobber each other; workspaces without an active task default to a clean empty state and never auto-display another project's transcript. Note that `run_id` isolates task state rather than working-tree files — if two tasks edit code **simultaneously in the same repository**, pass `--worktree` for Git worktree isolation.
+- **Local-only & sandboxed**: Pure local scripts with zero third-party relays; `review` isolates internal logs/events in a dedicated temp directory and unconditionally refuses to overwrite any existing explicit output file. See [SECURITY.md](./SECURITY.md) and [COMPATIBILITY.md](./COMPATIBILITY.md) for full details.
 </details>
 
 ---

@@ -46,6 +46,9 @@ pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\co
 ### Rollback to a Previous Version Tag
 ```bash
 cd antigravity-codex
-git checkout v1.0.0
-./install.sh   # or .\install.ps1 on Windows
+git checkout <tag>
+# For v1.2.0 and newer:
+./plugin/install.sh   # or .\plugin\install.ps1 on Windows
+# For v1.1.0 and earlier (before installer moved into plugin/):
+./install.sh          # or .\install.ps1 on Windows
 ```

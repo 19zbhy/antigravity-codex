@@ -73,7 +73,7 @@ pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\co
 # 随时一键干净卸载：.\plugin\install.ps1 -Uninstall
 ```
 
-> **升级与回滚**：更新时进入仓库执行 `git pull && ./plugin/install.sh`（Windows 为 `.\plugin\install.ps1`），安装器采用暂存校验后整目录原子替换，绝不改动你的 `~/.codex/config.toml` 或项目源码，也不会残留旧版文件；如需回滚旧版可 `git checkout v1.0.0 && ./install.sh`。各平台实测状态与依赖矩阵见 [docs/COMPATIBILITY.md](./docs/COMPATIBILITY.md)。
+> **升级与回滚**：更新时进入仓库执行 `git pull && ./plugin/install.sh`（Windows 为 `.\plugin\install.ps1`），安装器采用暂存校验后整目录原子替换，绝不改动你的 `~/.codex/config.toml` 或项目源码，也不会残留旧版文件；如需回滚旧版，可 `git checkout <tag>` 后运行对应版本的安装器（`v1.2.0` 及以上为 `./plugin/install.sh`，`v1.1.0` 及以前为 `./install.sh`）。各平台实测状态与依赖矩阵见 [docs/COMPATIBILITY.md](./docs/COMPATIBILITY.md)。
 
 </details>
 
@@ -122,7 +122,7 @@ pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\co
 | **中途切换项目 / 模型** | 在同一对话里**再次输入 `/codex`** 重新弹出选择卡片 |
 | **当前对话退出 `/codex`** | 直接发 **`退出 /codex`**（或「关闭协同，后面由你直接改」）切回纯 Antigravity |
 
-> **首次放行提示**：第一次触发 `run-codex.sh`（或 `run-codex.ps1`）弹出命令确认框时，勾选 **Always Allow（始终允许）**，后续即可全程无感自动跑完。
+> **首次放行提示（可选）**：第一次触发 `run-codex.sh`（或 `run-codex.ps1`）弹出命令确认框时，你可以保持**每次手动审批**以确保逐次知情；若已核对脚本内容并希望后续全程无感运行，也可以勾选 **Always Allow（始终允许）**（注意该选项会授予免确认调用该脚本的持久权限）。
 
 ---
 
@@ -188,8 +188,8 @@ Codex 桌面端运行期间会对最近打开过的线程持有独占写锁（`a
 <details>
 <summary><strong>Q10：同时开两个对话或两个项目会串状态吗？安全边界是什么？</strong></summary>
 
-- **并行零干扰**：控制台状态按独立 `run_id` 隔离（同一仓库并行跑两个任务也互不覆盖）；打开一个尚未开启 `/codex` 的工作区时，侧栏默认保持干净空态，**绝不跨项目自动展示其他仓库的对话记录**。
-- **安全与权限边界**：纯本地脚本驱动、无第三方中转；写代码与只读审查均走默认安全沙箱，`review` 模式拒绝覆盖非插件已有文件。详细说明见 [docs/SECURITY.md](./docs/SECURITY.md) 与 [docs/COMPATIBILITY.md](./docs/COMPATIBILITY.md)。
+- **状态隔离与源码隔离**：控制台状态按独立 `run_id` 与会话 ID 隔离（同一仓库并行跑两个任务或单独退出某条会话都互不串台）；打开一个尚未开启 `/codex` 的工作区时，侧栏默认保持干净空态，**绝不跨项目自动展示其他仓库的对话记录**。注意：`run_id` 隔离的是任务状态而非代码文件本身——如需在**同一仓库同时修改代码**，请开启 `--worktree` 做 Git 工作树隔离以避免文件写冲突。
+- **安全与权限边界**：纯本地脚本驱动、无第三方中转；写代码与只读审查均走默认安全沙箱，`review` 模式将内部日志/事件隔离在独立临时目录并无条件拒绝覆盖任何已存在的显式输出文件。详细说明见 [docs/SECURITY.md](./docs/SECURITY.md) 与 [docs/COMPATIBILITY.md](./docs/COMPATIBILITY.md)。
 </details>
 
 ---
