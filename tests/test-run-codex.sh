@@ -1106,6 +1106,8 @@ if command -v node >/dev/null 2>&1; then
   CODEX_HOME="$DUAL_HOME" "$RUNNER" set-status --status ready --run-id "conv-chat-B" --workspace "$DUAL_WS" --project "DualRepo" --session "sid-B" >/dev/null 2>&1
   CONV_A_SEL="$(curl -fsS "http://127.0.0.1:${CONV_PORT}/api/status?workspace=${DUAL_WS}&conv=conv-chat-A" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("selectedKey"))')"
   assert_eq "sidecar with conv=conv-chat-A selects conv-chat-A even when conv-chat-B is newer" "conv-chat-A" "$CONV_A_SEL"
+  CONV_CROSS_WS_SEL="$(curl -fsS "http://127.0.0.1:${CONV_PORT}/api/status?workspace=/other/host/workspace&conv=conv-chat-A" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("selectedKey"))')"
+  assert_eq "sidecar honors exact conv-chat-A even when host workspace differs from chosen Codex project" "conv-chat-A" "$CONV_CROSS_WS_SEL"
   curl -fsS -X POST "http://127.0.0.1:${CONV_PORT}/api/exit?key=${CONV_A_SEL}" >/dev/null 2>&1
   CONV_AB_AFTER="$(python3 -c '
 import json, sys

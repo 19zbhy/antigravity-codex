@@ -109,47 +109,45 @@ function selectStateFromStore(store, requestedWs, pinnedKey, requestedConv) {
   const normReq = normalizeWsKey(requestedWs);
   const normConv = String(requestedConv || "").trim();
 
-  // Exact host conversation binding takes top priority so chat A never picks chat B in the same repo
+  // Exact host conversation binding takes top priority (even if the user opened chat in workspace A
+  // and explicitly picked Codex project B via /codex in this conversation).
   if (normConv) {
     if (runs[normConv] && typeof runs[normConv] === "object") {
       const e = runs[normConv];
-      const eWs = e.ws_key ? normalizeWsKey(e.ws_key) : normalizeWsKey(e.workspace);
-      if (!normReq || !eWs || eWs === normReq) {
-        // Merge live or latest child execution record (conv_id === normConv) so the monitor streams
-        // real-time progress and transcript immediately while keeping selectedKey bound to normConv.
-        const childRuns = Object.values(runs)
-          .filter((v) => v && typeof v === "object" && v.run_id !== normConv && v.conv_id === normConv)
-          .sort((a, b) => {
-            const ra = a.status === "running" ? 1 : 0;
-            const rb = b.status === "running" ? 1 : 0;
-            if (ra !== rb) return rb - ra;
-            return (b.updated_at || b.finished_at || b.started_at || 0) - (a.updated_at || a.finished_at || a.started_at || 0);
-          });
-        let merged = e;
-        if (childRuns.length > 0 && e.status !== "exited") {
-          const child = childRuns[0];
-          const childIsNewer = (child.updated_at || child.started_at || 0) >= (e.updated_at || 0);
-          if (child.status === "running" || childIsNewer) {
-            merged = {
-              ...e,
-              status: child.status || e.status,
-              mode: child.mode || e.mode,
-              session_id: child.session_id || e.session_id,
-              started_at: child.started_at ?? e.started_at,
-              finished_at: child.status === "running" ? null : (child.finished_at ?? e.finished_at),
-              duration_s: child.duration_s ?? e.duration_s,
-              exit_code: child.exit_code ?? e.exit_code,
-              usage: child.usage || e.usage,
-              git_status: child.git_status || e.git_status,
-              git_diff_stat: child.git_diff_stat || e.git_diff_stat,
-              summary_preview: child.summary_preview || e.summary_preview,
-              events_file: child.events_file || e.events_file,
-              updated_at: Math.max(e.updated_at || 0, child.updated_at || 0),
-            };
-          }
+      // Merge live or latest child execution record (conv_id === normConv) so the monitor streams
+      // real-time progress and transcript immediately while keeping selectedKey bound to normConv.
+      const childRuns = Object.values(runs)
+        .filter((v) => v && typeof v === "object" && v.run_id !== normConv && v.conv_id === normConv)
+        .sort((a, b) => {
+          const ra = a.status === "running" ? 1 : 0;
+          const rb = b.status === "running" ? 1 : 0;
+          if (ra !== rb) return rb - ra;
+          return (b.updated_at || b.finished_at || b.started_at || 0) - (a.updated_at || a.finished_at || a.started_at || 0);
+        });
+      let merged = e;
+      if (childRuns.length > 0 && e.status !== "exited") {
+        const child = childRuns[0];
+        const childIsNewer = (child.updated_at || child.started_at || 0) >= (e.updated_at || 0);
+        if (child.status === "running" || childIsNewer) {
+          merged = {
+            ...e,
+            status: child.status || e.status,
+            mode: child.mode || e.mode,
+            session_id: child.session_id || e.session_id,
+            started_at: child.started_at ?? e.started_at,
+            finished_at: child.status === "running" ? null : (child.finished_at ?? e.finished_at),
+            duration_s: child.duration_s ?? e.duration_s,
+            exit_code: child.exit_code ?? e.exit_code,
+            usage: child.usage || e.usage,
+            git_status: child.git_status || e.git_status,
+            git_diff_stat: child.git_diff_stat || e.git_diff_stat,
+            summary_preview: child.summary_preview || e.summary_preview,
+            events_file: child.events_file || e.events_file,
+            updated_at: Math.max(e.updated_at || 0, child.updated_at || 0),
+          };
         }
-        return { state: merged, selectedKey: normConv, matchScope: "workspace", workspaces };
       }
+      return { state: merged, selectedKey: normConv, matchScope: "workspace", workspaces };
     }
     // If host conversation ID was provided but has no binding of its own, never auto-bind to another conv-* entry
     if (normReq) {

@@ -2,6 +2,12 @@
 
 All notable changes to `antigravity-codex` are documented in this file.
 
+## [1.3.4] - 2026-11-29
+
+### Fixed
+- **Cross-Workspace Conversation Binding in Sidecar**: Fixed `selectStateFromStore` in `server.mjs` so an exact `conv-<conversationId>` match always renders in the sidecar even when the user opened the chat inside workspace A and explicitly selected Codex project B via `/codex`.
+- **Single-Conversation Focus, Faster Load & Date Timestamps**: Removed the cross-project task switcher from Sidecar UI for a strictly 1-chat-to-1-console layout; made `checkCodexAuth()` non-blocking for instant load; merged live child execution progress into the conversation view; added `MM-DD HH:mm` date timestamps; fixed `show-session` sandbox `PermissionError` exit code and `~/.codex/sessions/` rollout fallback scan.
+
 ## [1.3.3] - 2026-11-29
 
 ### Fixed
