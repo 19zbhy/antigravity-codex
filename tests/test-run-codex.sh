@@ -1655,6 +1655,27 @@ NODE
   assert_eq "Sidecar UI shows 未导入历史 for tool-only, 2 for 2 msgs, and 15 for 30 msgs" "true true true" "$AGY_UI_OUT"
 fi
 
+# One-shot show-session --sync-run-id syncs console status without a second set-status call
+ONESHOT_HOME="${TMP_ROOT}/oneshot_show_home"
+mkdir -p "$ONESHOT_HOME"
+ONESHOT_ROLLOUT="${ONESHOT_HOME}/rollout.jsonl"
+printf '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"ONESHOT_HELLO"}]}}\n' > "$ONESHOT_ROLLOUT"
+python3 - "${ONESHOT_HOME}/state_5.sqlite" "$ONESHOT_ROLLOUT" "$LIVE_WS" <<'PY'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute("CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT, cwd TEXT, name TEXT, title TEXT, model TEXT)")
+c.execute("INSERT INTO threads VALUES (?, ?, ?, ?, ?, ?)", ("sid-oneshot-1", sys.argv[2], sys.argv[3], "Friendly Sidebar Name", "Raw Title", "gpt-6.2-sol"))
+c.commit(); c.close()
+PY
+CODEX_HOME="$ONESHOT_HOME" "$RUNNER" show-session "sid-oneshot-1" --turns 5 --sync-run-id "conv-oneshot-1" --model "antigravity-only" >/dev/null 2>&1
+ONESHOT_CHECK="$(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+v = d.get("runs", {}).get("conv-oneshot-1", {})
+print(v.get("status"), v.get("session_id"), v.get("model"), v.get("session_title"))
+' "${ONESHOT_HOME}/antigravity-codex-status.json")"
+assert_eq "show-session --sync-run-id writes ready status in one command" "ready sid-oneshot-1 antigravity-only Friendly Sidebar Name" "$ONESHOT_CHECK"
+
 echo ""
 echo "Summary: ${PASS_COUNT} passed, ${FAIL_COUNT} failed."
 if [[ "$FAIL_COUNT" -ne 0 ]]; then

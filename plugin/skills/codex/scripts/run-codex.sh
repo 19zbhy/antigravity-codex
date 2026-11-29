@@ -1186,11 +1186,35 @@ if [[ "$MODE" == "show-session" ]]; then
   TARGET_SID="$1"
   shift
   TURNS="10"
+  SYNC_RUN_ID=""
+  SYNC_MODEL=""
+  SYNC_EFFORT=""
+  SYNC_TIER=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --turns)
         [[ $# -ge 2 ]] || { echo "ERROR: --turns requires a positive integer" >&2; exit 2; }
         TURNS="$2"
+        shift 2
+        ;;
+      --sync-run-id|--run-id)
+        [[ $# -ge 2 ]] || { echo "ERROR: $1 requires a value" >&2; exit 2; }
+        SYNC_RUN_ID="$2"
+        shift 2
+        ;;
+      --model|-m)
+        [[ $# -ge 2 ]] || { echo "ERROR: $1 requires a value" >&2; exit 2; }
+        SYNC_MODEL="$2"
+        shift 2
+        ;;
+      --effort)
+        [[ $# -ge 2 ]] || { echo "ERROR: --effort requires a value" >&2; exit 2; }
+        SYNC_EFFORT="$2"
+        shift 2
+        ;;
+      --tier)
+        [[ $# -ge 2 ]] || { echo "ERROR: --tier requires a value" >&2; exit 2; }
+        SYNC_TIER="$2"
         shift 2
         ;;
       *) echo "ERROR: Unknown option '$1' for show-session" >&2; usage ;;
@@ -1209,8 +1233,14 @@ if [[ "$MODE" == "show-session" ]]; then
     echo "ERROR: python3 is required for show-session." >&2
     exit 127
   fi
+  STATUS_PATH="${CODEX_DIR}/antigravity-codex-status.json" \
+  SYNC_RUN_ID="$SYNC_RUN_ID" SYNC_MODEL="$SYNC_MODEL" SYNC_EFFORT="$SYNC_EFFORT" SYNC_TIER="$SYNC_TIER" \
   python3 - "$STATE_DB" "$TARGET_SID" "$TURNS" <<'PY'
-import json, os, sqlite3, sys
+import json, os, sqlite3, sys, time
+try:
+    import fcntl
+except Exception:
+    fcntl = None
 db_path, sid, max_turns = sys.argv[1], sys.argv[2], int(sys.argv[3])
 try:
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
@@ -1231,6 +1261,71 @@ if not row:
     sys.stderr.write(f"ERROR: Session ID not found in state_5.sqlite: {sid}\n")
     sys.exit(2)
 rollout_path, cwd, title, model = row
+
+sync_run_id = os.environ.get("SYNC_RUN_ID", "").strip()
+if sync_run_id:
+    p = os.environ["STATUS_PATH"]
+    lock_p = p + ".lock"
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    lock_f = open(lock_p, "a+", encoding="utf-8")
+    if fcntl:
+        try:
+            fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
+        except Exception:
+            pass
+    try:
+        now = int(time.time())
+        store = {}
+        if os.path.isfile(p):
+            try:
+                raw = json.load(open(p, "r", encoding="utf-8")) or {}
+                if isinstance(raw, dict) and raw.get("schema_version") == 2 and isinstance(raw.get("runs"), dict):
+                    store = raw
+            except Exception:
+                store = {}
+        runs = store.get("runs") if isinstance(store.get("runs"), dict) else {}
+        ws_key = (os.path.realpath(cwd).rstrip("/") or cwd) if cwd else ""
+        runs[sync_run_id] = {
+            "run_id": sync_run_id,
+            "ws_key": ws_key,
+            "status": "ready",
+            "mode": "locked",
+            "workspace": cwd,
+            "project_name": os.path.basename(cwd.rstrip("/")) if cwd else "",
+            "session_id": sid,
+            "session_title": title or "",
+            "model": os.environ.get("SYNC_MODEL", ""),
+            "effort": os.environ.get("SYNC_EFFORT", ""),
+            "tier": os.environ.get("SYNC_TIER", ""),
+            "started_at": None,
+            "finished_at": now,
+            "duration_s": None,
+            "exit_code": None,
+            "usage": "",
+            "git_status": "",
+            "git_diff_stat": "",
+            "summary_preview": "",
+            "events_file": "",
+            "updated_at": now,
+        }
+        running_keys = [k for k, v in runs.items() if isinstance(v, dict) and v.get("status") == "running"]
+        active_key = running_keys[0] if running_keys else sync_run_id
+        if len(runs) > 16:
+            keep = sorted(runs.keys(), key=lambda k: (1 if runs[k].get("status") == "running" else 0, runs[k].get("updated_at") or 0), reverse=True)[:16]
+            runs = {k: runs[k] for k in keep}
+        out = {"schema_version": 2, "active_key": active_key, "updated_at": now, "runs": runs}
+        tmp = p + ".tmp." + str(os.getpid())
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(out, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, p)
+    finally:
+        if fcntl:
+            try:
+                fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
+            except Exception:
+                pass
+        lock_f.close()
+
 print(f"=== Codex Session Context: {sid} ===")
 print(f"Workspace: {cwd}")
 if title:
