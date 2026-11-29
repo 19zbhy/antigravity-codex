@@ -106,9 +106,9 @@ Both **Google Antigravity** and **OpenAI Codex** are strong on their own — and
   <img src="../assets/codex-console-preview.png" alt="Codex Console & Real-Time Conversation Monitor Preview" width="96%" />
 </p>
 
-### 3. Independent Cross-Model Review & Safe Local Boundaries
-- Codex writes the code and runs local tests; Antigravity independently reviews the actual `git diff` before sign-off.
-- Pure local scripts, zero third-party proxies, safe default sandboxes, optional `--worktree` isolation, and atomic install/rollback (see [SECURITY.md](./SECURITY.md) & [COMPATIBILITY.md](./COMPATIBILITY.md)).
+### 3. Antigravity Plans in Plain Language & Reviews; Codex Builds & Tests
+- **Best of both worlds**: Antigravity handles brainstorming, plain-language requirement alignment, and approval plan cards (`Proceed`) for bigger changes; once approved, Codex autonomously edits files and runs builds/tests.
+- **Independent cross-model sign-off**: After Codex finishes, Antigravity independently inspects the real `git diff` and summarizes what changed in plain language — all running locally inside safe default sandboxes (see [SECURITY.md](./SECURITY.md) & [COMPATIBILITY.md](./COMPATIBILITY.md)).
 
 ---
 

@@ -106,9 +106,9 @@ pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\co
   <img src="./assets/codex-console-preview.png" alt="Codex 控制台与实时对话监控预览" width="96%" />
 </p>
 
-### 3. 跨模型独立审查，守住安全边界
-- Codex 负责写代码与现场跑测试，改完由 Antigravity 拉取真实 `git diff` 独立复核（不让写代码的同一个模型自己批卷子）。
-- 纯本地脚本驱动，零第三方中转、默认安全沙箱、支持 `--worktree` 隔离开发与一键回滚（详见 [安全说明](./docs/SECURITY.md) 与 [兼容矩阵](./docs/COMPATIBILITY.md)）。
+### 3. Antigravity 聊需求、说人话、把关；Codex 闷头干活、跑测试
+- **分工各展所长**：前期发散聊想法、用人话对齐方案、大改动先出方案卡片等你点 **Proceed**，全部由 Antigravity 负责；拍板后交给 Codex 自主改代码、跑编译与单测。
+- **跨模型独立终审**：Codex 交卷后，由 Antigravity 拉取真实 `git diff` 独立复核并说人话汇报（不让写代码的同一个模型自己批卷子），全程纯本地安全沙箱运行（详见 [安全说明](./docs/SECURITY.md) 与 [兼容矩阵](./docs/COMPATIBILITY.md)）。
 
 ---
 
