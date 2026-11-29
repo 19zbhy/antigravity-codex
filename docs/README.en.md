@@ -44,10 +44,10 @@ https://github.com/user-attachments/assets/03de406e-fdf6-4916-9fd9-ddea71463bde
 Just open Antigravity and tell it:
 
 ```text
-Install GitHub repo 19zbhy/antigravity-codex for me and run doctor to verify.
+Gemini, install GitHub repo 19zbhy/antigravity-codex for me.
 ```
 
-Once `Doctor passed` is printed, type **`/codex`** in any conversation to start.
+Once installed, type **`/codex`** in any conversation to start.
 
 <details>
 <summary>Manual terminal install (macOS / Linux / Windows), upgrade & rollback</summary>
