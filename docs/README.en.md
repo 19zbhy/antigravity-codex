@@ -37,55 +37,14 @@ https://github.com/user-attachments/assets/03de406e-fdf6-4916-9fd9-ddea71463bde
 
 ---
 
-## 1. Why Use Codex Inside Antigravity?
-
-Both **Google Antigravity** and **OpenAI Codex** are strong on their own — and even stronger when each owns what it does best:
-
-| Dimension | Google Antigravity | OpenAI Codex CLI | Together via `/codex` |
-| --- | --- | --- | --- |
-| **Core Strength** | Divergent brainstorming, plain-language alignment, native UI gates (`ask_question`, `implementation_plan.md` + `Proceed`), visual/UI review | Idiomatic multi-file engineering, autonomous build/lint/test self-verification loops | **Antigravity owns `Why & What` + Final Review; Codex owns `How` + Self-Test** |
-| **Day-to-Day Friction** | Switching back and forth between two apps and copy-pasting context breaks flow | No native Antigravity plan card or interactive approval UI | **Stay in one Antigravity window** — type `/codex` only when you want Codex |
-| **Bridge Overhead** | Heavy MCP bridges require background servers and often disable sandboxes | Standalone CLI doesn't share state automatically | **Zero MCP servers, zero reverse proxies, safe sandbox by default** |
-
----
-
-## 2. Core Features
-
-### On-Demand `/codex` & 1-Turn Instant Picker
-- **Zero intrusion on normal chats**: Regular messages stay 100% native Antigravity.
-- **1-turn localized picker**: A lightweight `/codex`-only `rules/AGENTS.md` preloads your local `~/.codex/models_cache.json` and project list so typing `/codex` opens a clean 4-question selector (**Codex Project / Model / Bilingual Reasoning Depth / Speed Tier**) in a single turn.
-- **Session lock per conversation**: Once selected, follow-up messages in the same chat automatically reuse your project, thread, and settings — no need to type `/codex` again. Say **`exit /codex`** anytime to return to native Antigravity.
-
-<p align="center">
-  <img src="../assets/codex-picker-preview.png" alt="/codex 1-Turn Instant Picker Preview" width="96%" />
-</p>
-
-### Seamless Codex Desktop Project & Thread Handoff
-- **Native project & sidebar thread discovery**: Reads `~/.codex/state_5.sqlite` strictly read-only (with automatic WAL `immutable=1` fallback) to list your exact Codex Desktop projects and sidebar thread titles, pre-syncing the top 6 recent threads per project into `SKILL.md`.
-- **True context continuation (`show-session` + `resume`)**: Extracts clean user/assistant turns from the selected Codex thread so Antigravity actually understands prior context, then continues in-place via `resume --session <id>`.
-- **Safe Desktop lock handling**: If Codex Desktop holds a write lock (`already has an active writer`), `run-codex` never kills your app silently — it asks whether to close Codex Desktop (`--quit-app-on-lock`) or non-destructively `fork`.
-- **Bidirectional shared workspace (`init-shared`)**: Generates `AGENTS.md`, `.agents/state.md`, and a `SessionStart` hook so both standalone Codex and Antigravity stay aware of recent changes (see [SHARED_WORKSPACE.md](./SHARED_WORKSPACE.md)).
-
-### Tiered Execution, Safe Sandbox & Red-Team Review
-- **Full Plan Gate vs. Fast Path**: Complex features and refactors go through interactive `implementation_plan.md` + **Proceed** approval; lightweight operational tasks (restart services, run tests, small tweaks) take the **Fast Path** with inline `--prompt` in one turn.
-- **Strict sandbox boundaries**: Write runs use `--approve-for-me` (`workspace-write`), never `--dangerously-bypass-approvals-and-sandbox`. Audits enforce `-s read-only`, with built-in **`--adversarial`** red-team mode and **`--base <branch>`** branch-diff review.
-- **Fail-closed worktree lifecycle**: `--worktree` refuses to fall back to the main directory when unsupported, paired with safe `cleanup-worktree` teardown.
-
-### Lightweight Isolation, Auto Telemetry & 3-Platform CI
-- **Whitelist isolation (`--ignore-user-config`)**: Skips heavy desktop plugins/MCPs while forwarding top-level `model`, `model_reasoning_effort`, `service_tier`, and `[features].respect_system_proxy` (auto-disables for custom `model_provider`).
-- **Quiet summary + telemetry**: Streams JSONL events (`*.events.jsonl`) and diagnostics (`*.log`) to disk, printing a compact summary with **elapsed duration, aggregated token usage, `git status --short`, and `git diff --stat`** (plus optional `--structured` 6-field JSON schema).
-- **One-command health check & CI**: Built-in `run-codex doctor` verifies CLI, login status, caches, and plugin sync; regression suites (`tests/test-run-codex.sh` & `tests/test-run-codex.ps1`) run continuously across **Ubuntu, macOS, and Windows**.
-
----
-
-## 3. One-Sentence Install
+## 1. One-Sentence Install
 
 > **Prerequisites**: **Google Antigravity** and **OpenAI Codex CLI** installed (`codex login` signed in).
 
 Just open Antigravity and tell it:
 
 ```text
-Install https://github.com/19zbhy/antigravity-codex for me and run doctor to verify the setup.
+Install GitHub repo 19zbhy/antigravity-codex for me and run doctor to verify.
 ```
 
 Once `Doctor passed` is printed, type **`/codex`** in any conversation to start.
@@ -118,6 +77,47 @@ pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\co
 > **Upgrade & Rollback**: Run `git pull && ./install.sh` (`.\install.ps1` on Windows) to upgrade — the installer stages, validates, and atomically replaces the plugin folder with zero stale files while leaving `~/.codex/config.toml` and workspace files untouched. To roll back, run `git checkout v1.0.0 && ./install.sh`. See [COMPATIBILITY.md](./COMPATIBILITY.md) for the platform verification & dependency matrix.
 
 </details>
+
+---
+
+## 2. Why Use Codex Inside Antigravity?
+
+Both **Google Antigravity** and **OpenAI Codex** are strong on their own — and even stronger when each owns what it does best:
+
+| Dimension | Google Antigravity | OpenAI Codex CLI | Together via `/codex` |
+| --- | --- | --- | --- |
+| **Core Strength** | Divergent brainstorming, plain-language alignment, native UI gates (`ask_question`, `implementation_plan.md` + `Proceed`), visual/UI review | Idiomatic multi-file engineering, autonomous build/lint/test self-verification loops | **Antigravity owns `Why & What` + Final Review; Codex owns `How` + Self-Test** |
+| **Day-to-Day Friction** | Switching back and forth between two apps and copy-pasting context breaks flow | No native Antigravity plan card or interactive approval UI | **Stay in one Antigravity window** — type `/codex` only when you want Codex |
+| **Bridge Overhead** | Heavy MCP bridges require background servers and often disable sandboxes | Standalone CLI doesn't share state automatically | **Zero MCP servers, zero reverse proxies, safe sandbox by default** |
+
+---
+
+## 3. Core Features
+
+### On-Demand `/codex` & 1-Turn Instant Picker
+- **Zero intrusion on normal chats**: Regular messages stay 100% native Antigravity.
+- **1-turn localized picker**: A lightweight `/codex`-only `rules/AGENTS.md` preloads your local `~/.codex/models_cache.json` and project list so typing `/codex` opens a clean 4-question selector (**Codex Project / Model / Bilingual Reasoning Depth / Speed Tier**) in a single turn.
+- **Session lock per conversation**: Once selected, follow-up messages in the same chat automatically reuse your project, thread, and settings — no need to type `/codex` again. Say **`exit /codex`** anytime to return to native Antigravity.
+
+<p align="center">
+  <img src="../assets/codex-picker-preview.png" alt="/codex 1-Turn Instant Picker Preview" width="96%" />
+</p>
+
+### Seamless Codex Desktop Project & Thread Handoff
+- **Native project & sidebar thread discovery**: Reads `~/.codex/state_5.sqlite` strictly read-only (with automatic WAL `immutable=1` fallback) to list your exact Codex Desktop projects and sidebar thread titles, pre-syncing the top 6 recent threads per project into `SKILL.md`.
+- **True context continuation (`show-session` + `resume`)**: Extracts clean user/assistant turns from the selected Codex thread so Antigravity actually understands prior context, then continues in-place via `resume --session <id>`.
+- **Safe Desktop lock handling**: If Codex Desktop holds a write lock (`already has an active writer`), `run-codex` never kills your app silently — it asks whether to close Codex Desktop (`--quit-app-on-lock`) or non-destructively `fork`.
+- **Bidirectional shared workspace (`init-shared`)**: Generates `AGENTS.md`, `.agents/state.md`, and a `SessionStart` hook so both standalone Codex and Antigravity stay aware of recent changes (see [SHARED_WORKSPACE.md](./SHARED_WORKSPACE.md)).
+
+### Tiered Execution, Safe Sandbox & Red-Team Review
+- **Full Plan Gate vs. Fast Path**: Complex features and refactors go through interactive `implementation_plan.md` + **Proceed** approval; lightweight operational tasks (restart services, run tests, small tweaks) take the **Fast Path** with inline `--prompt` in one turn.
+- **Strict sandbox boundaries**: Write runs use `--approve-for-me` (`workspace-write`), never `--dangerously-bypass-approvals-and-sandbox`. Audits enforce `-s read-only`, with built-in **`--adversarial`** red-team mode and **`--base <branch>`** branch-diff review.
+- **Fail-closed worktree lifecycle**: `--worktree` refuses to fall back to the main directory when unsupported, paired with safe `cleanup-worktree` teardown.
+
+### Lightweight Isolation, Auto Telemetry & 3-Platform CI
+- **Whitelist isolation (`--ignore-user-config`)**: Skips heavy desktop plugins/MCPs while forwarding top-level `model`, `model_reasoning_effort`, `service_tier`, and `[features].respect_system_proxy` (auto-disables for custom `model_provider`).
+- **Quiet summary + telemetry**: Streams JSONL events (`*.events.jsonl`) and diagnostics (`*.log`) to disk, printing a compact summary with **elapsed duration, aggregated token usage, `git status --short`, and `git diff --stat`** (plus optional `--structured` 6-field JSON schema).
+- **One-command health check & CI**: Built-in `run-codex doctor` verifies CLI, login status, caches, and plugin sync; regression suites (`tests/test-run-codex.sh` & `tests/test-run-codex.ps1`) run continuously across **Ubuntu, macOS, and Windows**.
 
 ---
 

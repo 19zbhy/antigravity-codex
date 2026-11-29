@@ -423,6 +423,75 @@
       </div>
     </section>
 
+    <section id="install">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-zh="一句话安装" data-en="One-Sentence Install">一句话安装</h2>
+          <p data-zh="不用手动开终端、不用挑系统命令——直接把下面这句话发给 Antigravity，它会自动完成安装与环境体检。"
+             data-en="No manual terminal needed — just send this one sentence to Antigravity and it will install and run doctor for you.">
+            不用手动开终端、不用挑系统命令——直接把下面这句话发给 Antigravity，它会自动完成安装与环境体检。
+          </p>
+        </div>
+        <div class="install-box">
+          <div class="prereq-bar"
+               data-zh="唯一前提：本机已安装 Google Antigravity 与 OpenAI Codex CLI（已跑过 codex login 登录）。"
+               data-en="Only prerequisite: Google Antigravity and OpenAI Codex CLI installed and signed in (codex login).">
+            唯一前提：本机已安装 Google Antigravity 与 OpenAI Codex CLI（已跑过 codex login 登录）。
+          </div>
+          <div class="step-label" data-zh="复制下面这句话发给 Antigravity，看到 Doctor passed 后输入 /codex 即可开用：" data-en="Send this to Antigravity, then type /codex once Doctor passed appears:">复制下面这句话发给 Antigravity，看到 Doctor passed 后输入 /codex 即可开用：</div>
+          <div class="code-wrap">
+            <button class="copy-btn" type="button" id="promptCopyBtn"
+              data-copy="帮我安装 GitHub 项目 19zbhy/antigravity-codex，装完跑一下 doctor 检查环境"
+              data-copy-zh="帮我安装 GitHub 项目 19zbhy/antigravity-codex，装完跑一下 doctor 检查环境"
+              data-copy-en="Install GitHub repo 19zbhy/antigravity-codex for me and run doctor to verify.">Copy</button>
+            <pre><code id="promptCode"
+              data-zh="帮我安装 GitHub 项目 19zbhy/antigravity-codex，装完跑一下 doctor 检查环境"
+              data-en="Install GitHub repo 19zbhy/antigravity-codex for me and run doctor to verify.">帮我安装 GitHub 项目 19zbhy/antigravity-codex，装完跑一下 doctor 检查环境</code></pre>
+          </div>
+
+          <details style="margin-top: 18px;">
+            <summary style="cursor: pointer; font-weight: 700; font-size: 0.92rem; color: var(--ink-soft);"
+                     data-zh="想自己开终端手动安装？展开 macOS / Linux / Windows 命令"
+                     data-en="Prefer manual terminal commands? Expand macOS / Linux / Windows steps">
+              想自己开终端手动安装？展开 macOS / Linux / Windows 命令
+            </summary>
+            <div style="margin-top: 14px;">
+              <div class="tabs">
+                <button class="tab-btn active" data-tab="unix" type="button">macOS / Linux</button>
+                <button class="tab-btn" data-tab="win" type="button">Windows (PowerShell 7+)</button>
+              </div>
+
+              <div class="tab-panel active" id="tab-unix">
+                <div class="step-label" data-zh="① 克隆并一键安装（可先加 --dry-run 预演，随时用 --uninstall 卸载）" data-en="1. Clone & install (add --dry-run to preview, or --uninstall anytime)">① 克隆并一键安装（可先加 --dry-run 预演，随时用 --uninstall 卸载）</div>
+                <div class="code-wrap">
+                  <button class="copy-btn" type="button" data-copy="git clone https://github.com/19zbhy/antigravity-codex.git && cd antigravity-codex && ./install.sh">Copy</button>
+                  <pre><code>git clone https://github.com/19zbhy/antigravity-codex.git && cd antigravity-codex && ./install.sh</code></pre>
+                </div>
+                <div class="step-label" data-zh="② 一键体检（确认 CLI、登录态与同步全绿后，在 Antigravity 输入 /codex 即可）" data-en="2. Run health check (once all green, type /codex inside Antigravity)">② 一键体检（确认 CLI、登录态与同步全绿后，在 Antigravity 输入 /codex 即可）</div>
+                <div class="code-wrap">
+                  <button class="copy-btn" type="button" data-copy="~/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh doctor">Copy</button>
+                  <pre><code>~/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh doctor</code></pre>
+                </div>
+              </div>
+
+              <div class="tab-panel" id="tab-win">
+                <div class="step-label" data-zh="① 克隆并一键安装（可先加 -DryRun 预演，随时用 -Uninstall 卸载）" data-en="1. Clone & install (add -DryRun to preview, or -Uninstall anytime)">① 克隆并一键安装（可先加 -DryRun 预演，随时用 -Uninstall 卸载）</div>
+                <div class="code-wrap">
+                  <button class="copy-btn" type="button" data-copy="git clone https://github.com/19zbhy/antigravity-codex.git && cd antigravity-codex && .\install.ps1">Copy</button>
+                  <pre><code>git clone https://github.com/19zbhy/antigravity-codex.git && cd antigravity-codex && .\install.ps1</code></pre>
+                </div>
+                <div class="step-label" data-zh="② 一键体检（确认 CLI、登录态与同步全绿后，在 Antigravity 输入 /codex 即可）" data-en="2. Run health check (once all green, type /codex inside Antigravity)">② 一键体检（确认 CLI、登录态与同步全绿后，在 Antigravity 输入 /codex 即可）</div>
+                <div class="code-wrap">
+                  <button class="copy-btn" type="button" data-copy='pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\codex\scripts\run-codex.ps1" doctor'>Copy</button>
+                  <pre><code>pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\codex\scripts\run-codex.ps1" doctor</code></pre>
+                </div>
+              </div>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
     <section id="demo">
       <div class="container">
         <div class="section-head">
@@ -516,75 +585,6 @@
         </div>
         <div class="preview-wrap">
           <img src="./assets/codex-picker-preview.png" alt="/codex 1-Turn Picker Preview" />
-        </div>
-      </div>
-    </section>
-
-    <section id="install">
-      <div class="container">
-        <div class="section-head">
-          <h2 data-zh="一句话安装" data-en="One-Sentence Install">一句话安装</h2>
-          <p data-zh="不用手动开终端、不用挑系统命令——直接把下面这句话发给 Antigravity，它会自动完成克隆、安装与环境体检。"
-             data-en="No manual terminal needed — just send this one sentence to Antigravity and it will clone, install, and run doctor for you.">
-            不用手动开终端、不用挑系统命令——直接把下面这句话发给 Antigravity，它会自动完成克隆、安装与环境体检。
-          </p>
-        </div>
-        <div class="install-box">
-          <div class="prereq-bar"
-               data-zh="唯一前提：本机已安装 Google Antigravity 与 OpenAI Codex CLI（已跑过 codex login 登录）。"
-               data-en="Only prerequisite: Google Antigravity and OpenAI Codex CLI installed and signed in (codex login).">
-            唯一前提：本机已安装 Google Antigravity 与 OpenAI Codex CLI（已跑过 codex login 登录）。
-          </div>
-          <div class="step-label" data-zh="复制下面这句话发给 Antigravity，看到 Doctor passed 后输入 /codex 即可开用：" data-en="Send this to Antigravity, then type /codex once Doctor passed appears:">复制下面这句话发给 Antigravity，看到 Doctor passed 后输入 /codex 即可开用：</div>
-          <div class="code-wrap">
-            <button class="copy-btn" type="button" id="promptCopyBtn"
-              data-copy="帮我安装 https://github.com/19zbhy/antigravity-codex ，装完帮我跑一下 doctor 检查环境"
-              data-copy-zh="帮我安装 https://github.com/19zbhy/antigravity-codex ，装完帮我跑一下 doctor 检查环境"
-              data-copy-en="Install https://github.com/19zbhy/antigravity-codex for me and run doctor to verify the setup.">Copy</button>
-            <pre><code id="promptCode"
-              data-zh="帮我安装 https://github.com/19zbhy/antigravity-codex ，装完帮我跑一下 doctor 检查环境"
-              data-en="Install https://github.com/19zbhy/antigravity-codex for me and run doctor to verify the setup.">帮我安装 https://github.com/19zbhy/antigravity-codex ，装完帮我跑一下 doctor 检查环境</code></pre>
-          </div>
-
-          <details style="margin-top: 18px;">
-            <summary style="cursor: pointer; font-weight: 700; font-size: 0.92rem; color: var(--ink-soft);"
-                     data-zh="想自己开终端手动安装？展开 macOS / Linux / Windows 命令"
-                     data-en="Prefer manual terminal commands? Expand macOS / Linux / Windows steps">
-              想自己开终端手动安装？展开 macOS / Linux / Windows 命令
-            </summary>
-            <div style="margin-top: 14px;">
-              <div class="tabs">
-                <button class="tab-btn active" data-tab="unix" type="button">macOS / Linux</button>
-                <button class="tab-btn" data-tab="win" type="button">Windows (PowerShell 7+)</button>
-              </div>
-
-              <div class="tab-panel active" id="tab-unix">
-                <div class="step-label" data-zh="① 克隆并一键安装（可先加 --dry-run 预演，随时用 --uninstall 卸载）" data-en="1. Clone & install (add --dry-run to preview, or --uninstall anytime)">① 克隆并一键安装（可先加 --dry-run 预演，随时用 --uninstall 卸载）</div>
-                <div class="code-wrap">
-                  <button class="copy-btn" type="button" data-copy="git clone https://github.com/19zbhy/antigravity-codex.git && cd antigravity-codex && ./install.sh">Copy</button>
-                  <pre><code>git clone https://github.com/19zbhy/antigravity-codex.git && cd antigravity-codex && ./install.sh</code></pre>
-                </div>
-                <div class="step-label" data-zh="② 一键体检（确认 CLI、登录态与同步全绿后，在 Antigravity 输入 /codex 即可）" data-en="2. Run health check (once all green, type /codex inside Antigravity)">② 一键体检（确认 CLI、登录态与同步全绿后，在 Antigravity 输入 /codex 即可）</div>
-                <div class="code-wrap">
-                  <button class="copy-btn" type="button" data-copy="~/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh doctor">Copy</button>
-                  <pre><code>~/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh doctor</code></pre>
-                </div>
-              </div>
-
-              <div class="tab-panel" id="tab-win">
-                <div class="step-label" data-zh="① 克隆并一键安装（可先加 -DryRun 预演，随时用 -Uninstall 卸载）" data-en="1. Clone & install (add -DryRun to preview, or -Uninstall anytime)">① 克隆并一键安装（可先加 -DryRun 预演，随时用 -Uninstall 卸载）</div>
-                <div class="code-wrap">
-                  <button class="copy-btn" type="button" data-copy="git clone https://github.com/19zbhy/antigravity-codex.git && cd antigravity-codex && .\install.ps1">Copy</button>
-                  <pre><code>git clone https://github.com/19zbhy/antigravity-codex.git && cd antigravity-codex && .\install.ps1</code></pre>
-                </div>
-                <div class="step-label" data-zh="② 一键体检（确认 CLI、登录态与同步全绿后，在 Antigravity 输入 /codex 即可）" data-en="2. Run health check (once all green, type /codex inside Antigravity)">② 一键体检（确认 CLI、登录态与同步全绿后，在 Antigravity 输入 /codex 即可）</div>
-                <div class="code-wrap">
-                  <button class="copy-btn" type="button" data-copy='pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\codex\scripts\run-codex.ps1" doctor'>Copy</button>
-                  <pre><code>pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\codex\scripts\run-codex.ps1" doctor</code></pre>
-                </div>
-              </div>
-            </div>
-          </details>
         </div>
       </div>
     </section>
