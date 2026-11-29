@@ -7,7 +7,7 @@
 <h3 align="center"><code>/codex</code> is all you need.</h3>
 
 <p align="center">
-  <strong>Google Antigravity × OpenAI Codex — 按需触发协同工作流</strong>
+  <strong>Gemini（Antigravity）聊需求、写方案、把关 × GPT（Codex）改代码、跑测试 —— 让 Codex 老用户在 Antigravity 无缝继续原来的项目与对话</strong>
 </p>
 
 <p align="center">
@@ -88,27 +88,23 @@ pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\co
 
 ---
 
-## 3. 核心功能
+## 3. 核心卖点
 
-### 1. 敲 `/codex` 1 轮选好，平时零打扰
-- 日常聊天照常由 Antigravity 原生完成；需要 Codex 出手时敲一句 `/codex`，直接弹出项目、模型、思考深度与速度选单。
-- 首次选完后本对话自动锁定，**后续直接发需求、不用再敲 `/codex`**；说一句 **`退出 /codex`** 随时切回。
+### 1. Gemini（Antigravity）× GPT（Codex）各司其职
+- **平时零打扰，按需召唤**：日常聊天照常由 Antigravity 原生完成；需要 Codex 出手时敲一句 `/codex`，1 轮选好项目、模型、思考深度与速度，同一对话自动锁定，**后续直接发需求免重复敲 `/codex`**（说 `退出 /codex` 随时切回）。
+- **说人话写方案 + 闷头干活 + 独立把关**：前期发散聊需求、用人话出方案卡片等你点 **Proceed**，全部交给 Antigravity（Gemini）；拍板后交给 Codex（GPT）自主改代码、跑编译与单测；交卷后由 Antigravity 拉取真实 `git diff` 独立复核并说人话汇报（纯本地安全沙箱运行，详见 [安全说明](./docs/SECURITY.md) 与 [兼容矩阵](./docs/COMPATIBILITY.md)）。
 
 <p align="center">
   <img src="./assets/codex-picker-preview.png" alt="/codex 1 轮秒弹点选卡片效果预览" width="96%" />
 </p>
 
-### 2. 直接接力 Codex 老对话 + 右侧实时监控
-- 可直接选择 Codex 桌面端已有的项目和历史对话原位续聊，不用把项目背景重新喂一遍。
-- 右侧自带轻量 **「Codex 控制台」**：上下滑动即可查看该对话的历史上下文、实时进度和改动摘要（命令细节默认收起，点开可查），不用来回切窗口。
+### 2. 让 Codex 老用户在 Antigravity 无缝继续原来的项目与对话
+- **直接带走老项目与老对话**：原生读取本机 Codex 桌面端已有的项目列表和历史对话，选好即可原位续聊（切回 Codex 桌面端也能看到新增回合），不用把项目背景和历史上下文重新喂一遍。
+- **右侧「Codex 控制台」实时监控**：不用来回切窗口打开 Codex，点开右侧面板即可像看聊天记录一样上下滑动查看该对话的历史上下文、实时进度与改动摘要（命令细节默认收起，点开可查）。
 
 <p align="center">
   <img src="./assets/codex-console-preview.png" alt="Codex 控制台与实时对话监控预览" width="96%" />
 </p>
-
-### 3. Antigravity 聊需求、说人话、把关；Codex 闷头干活、跑测试
-- **分工各展所长**：前期发散聊想法、用人话对齐方案、大改动先出方案卡片等你点 **Proceed**，全部由 Antigravity 负责；拍板后交给 Codex 自主改代码、跑编译与单测。
-- **跨模型独立终审**：Codex 交卷后，由 Antigravity 拉取真实 `git diff` 独立复核并说人话汇报（不让写代码的同一个模型自己批卷子），全程纯本地安全沙箱运行（详见 [安全说明](./docs/SECURITY.md) 与 [兼容矩阵](./docs/COMPATIBILITY.md)）。
 
 ---
 

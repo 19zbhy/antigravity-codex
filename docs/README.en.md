@@ -7,7 +7,7 @@
 <h3 align="center"><code>/codex</code> is all you need.</h3>
 
 <p align="center">
-  <strong>Google Antigravity × OpenAI Codex — On-Demand Dual-Agent Workflow</strong>
+  <strong>Gemini (Antigravity) plans &amp; reviews × GPT (Codex) codes &amp; tests — continue your existing Codex Desktop projects &amp; threads right inside Antigravity</strong>
 </p>
 
 <p align="center">
@@ -88,27 +88,23 @@ Both **Google Antigravity** and **OpenAI Codex** are strong on their own — and
 
 ---
 
-## 3. Core Features
+## 3. Core Highlights
 
-### 1. Type `/codex` Once, Stay Out of the Way
-- Normal chats stay 100% native Antigravity. Type `/codex` whenever you want Codex to step in and pick your project, model, reasoning depth, and speed in a single turn.
-- Settings lock for the rest of the conversation — **just send follow-ups normally without retyping `/codex`**, or say **`exit /codex`** anytime.
+### 1. Clear Division of Labor: Gemini (Antigravity) × GPT (Codex)
+- **Zero intrusion, on-demand `/codex`**: Regular chats stay 100% native Antigravity. Type `/codex` when you want Codex to step in, pick project/model/depth/speed in 1 turn, and settings stay locked for follow-up messages (say `exit /codex` anytime).
+- **Plan in plain language, build & test, review independently**: Antigravity (Gemini) handles brainstorming, plain-language specs, and `Proceed` approval cards; Codex (GPT) autonomously writes code and runs local builds/tests; Antigravity then independently reviews the real `git diff` before sign-off (pure local safe sandboxes — see [SECURITY.md](./SECURITY.md) & [COMPATIBILITY.md](./COMPATIBILITY.md)).
 
 <p align="center">
   <img src="../assets/codex-picker-preview.png" alt="/codex 1-Turn Instant Picker Preview" width="96%" />
 </p>
 
-### 2. Resume Codex Desktop Threads + Live Side Console
-- Pick any existing Codex Desktop project and thread to continue in-place with full history — no copy-pasting context.
-- Open the built-in **Codex Console** side panel to scroll through thread history, live execution progress, and diff summaries (command details stay neatly collapsed until clicked) without switching windows.
+### 2. Continue Existing Codex Projects & Threads Seamlessly
+- **Bring your Codex history with you**: Reads your local Codex Desktop projects and existing threads so you can resume in-place (new turns appear right back in Codex Desktop) without re-explaining context.
+- **Built-in Live Codex Console**: Scroll through full thread history, real-time execution progress, and diff summaries right in the side panel (command details stay collapsed until clicked) — no window switching needed.
 
 <p align="center">
   <img src="../assets/codex-console-preview.png" alt="Codex Console & Real-Time Conversation Monitor Preview" width="96%" />
 </p>
-
-### 3. Antigravity Plans in Plain Language & Reviews; Codex Builds & Tests
-- **Best of both worlds**: Antigravity handles brainstorming, plain-language requirement alignment, and approval plan cards (`Proceed`) for bigger changes; once approved, Codex autonomously edits files and runs builds/tests.
-- **Independent cross-model sign-off**: After Codex finishes, Antigravity independently inspects the real `git diff` and summarizes what changed in plain language — all running locally inside safe default sandboxes (see [SECURITY.md](./SECURITY.md) & [COMPATIBILITY.md](./COMPATIBILITY.md)).
 
 ---
 
