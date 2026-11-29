@@ -1045,8 +1045,12 @@ print(by_sid.get("sess-A"), by_sid.get("sess-B"))
 ' "${DUAL_HOME}/antigravity-codex-status.json")"
 assert_eq "exiting sess-A leaves sess-B intact in same repo" "exited ready" "$DUAL_EXIT_A_CHECK"
 
-# Stale session exit must not affect sess-B
+# Stale session exit must return exit 3 and NOT affect sess-B
+set +e
 CODEX_HOME="$DUAL_HOME" "$RUNNER" set-status --status exited --workspace "$DUAL_WS" --session "sess-NONEXISTENT" >/dev/null 2>&1
+STALE_SESS_RC=$?
+set -e
+assert_eq "exiting nonexistent session returns exit 3" "3" "$STALE_SESS_RC"
 DUAL_STALE_CHECK="$(python3 -c '
 import json, sys
 d = json.load(open(sys.argv[1]))
@@ -1054,6 +1058,26 @@ by_sid = {v.get("session_id"): v.get("status") for v in d.get("runs", {}).values
 print(by_sid.get("sess-A"), by_sid.get("sess-B"))
 ' "${DUAL_HOME}/antigravity-codex-status.json")"
 assert_eq "exiting nonexistent session leaves sess-B untouched" "exited ready" "$DUAL_STALE_CHECK"
+
+# Running task exit must return exit 4 and NOT mark it exited
+CODEX_HOME="$DUAL_HOME" "$RUNNER" set-status --status running --run-id "conv-running-1" --workspace "$DUAL_WS" --project "DualRepo" >/dev/null 2>&1
+set +e
+CODEX_HOME="$DUAL_HOME" "$RUNNER" set-status --status exited --run-id "conv-running-1" --workspace "$DUAL_WS" >/dev/null 2>&1
+RUNNING_EXIT_RC=$?
+set -e
+assert_eq "exiting still-running task returns exit 4" "4" "$RUNNING_EXIT_RC"
+
+# Two chats in same repo sharing the EXACT same Codex session_id: exiting conv-share-A must NOT touch conv-share-B
+CODEX_HOME="$DUAL_HOME" "$RUNNER" set-status --status ready --run-id "conv-share-A" --workspace "$DUAL_WS" --project "DualRepo" --session "shared-sid-1" >/dev/null 2>&1
+CODEX_HOME="$DUAL_HOME" "$RUNNER" set-status --status ready --run-id "conv-share-B" --workspace "$DUAL_WS" --project "DualRepo" --session "shared-sid-1" >/dev/null 2>&1
+CODEX_HOME="$DUAL_HOME" "$RUNNER" set-status --status exited --run-id "conv-share-A" --workspace "$DUAL_WS" --session "shared-sid-1" >/dev/null 2>&1
+DUAL_SHARED_CHECK="$(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+runs = d.get("runs", {})
+print(runs.get("conv-share-A", {}).get("status"), runs.get("conv-share-B", {}).get("status"))
+' "${DUAL_HOME}/antigravity-codex-status.json")"
+assert_eq "exiting conv-share-A leaves conv-share-B ready even when sharing same session_id" "exited ready" "$DUAL_SHARED_CHECK"
 
 # Two brand-new conversations without Codex session_id stay isolated via stable --run-id
 CODEX_HOME="$DUAL_HOME" "$RUNNER" set-status --status ready --run-id "conv-new-1" --workspace "$DUAL_WS" --project "DualRepo" >/dev/null 2>&1
@@ -1066,6 +1090,33 @@ runs = d.get("runs", {})
 print(runs.get("conv-new-1", {}).get("status"), runs.get("conv-new-2", {}).get("status"))
 ' "${DUAL_HOME}/antigravity-codex-status.json")"
 assert_eq "exiting new conversation conv-new-1 leaves conv-new-2 ready in same repo" "exited ready" "$DUAL_NEW_CHECK"
+
+# Sidecar conv scoping: chat A opening sidecar when chat B is newer in same repo still selects & exits conv-A only
+if command -v node >/dev/null 2>&1; then
+  CONV_PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
+  CODEX_HOME="$DUAL_HOME" CODEX_CONSOLE_STANDALONE=1 PORT="$CONV_PORT" \
+    node "${REPO_ROOT}/plugin/sidecars/codex-console/server.mjs" >/dev/null 2>&1 &
+  CONV_SC_PID=$!
+  for _ in $(seq 1 30); do
+    if curl -fsS "http://127.0.0.1:${CONV_PORT}/healthz" >/dev/null 2>&1; then break; fi
+    sleep 0.1
+  done
+  CODEX_HOME="$DUAL_HOME" "$RUNNER" set-status --status ready --run-id "conv-chat-A" --workspace "$DUAL_WS" --project "DualRepo" --session "sid-A" >/dev/null 2>&1
+  sleep 1
+  CODEX_HOME="$DUAL_HOME" "$RUNNER" set-status --status ready --run-id "conv-chat-B" --workspace "$DUAL_WS" --project "DualRepo" --session "sid-B" >/dev/null 2>&1
+  CONV_A_SEL="$(curl -fsS "http://127.0.0.1:${CONV_PORT}/api/status?workspace=${DUAL_WS}&conv=conv-chat-A" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("selectedKey"))')"
+  assert_eq "sidecar with conv=conv-chat-A selects conv-chat-A even when conv-chat-B is newer" "conv-chat-A" "$CONV_A_SEL"
+  curl -fsS -X POST "http://127.0.0.1:${CONV_PORT}/api/exit?key=${CONV_A_SEL}" >/dev/null 2>&1
+  CONV_AB_AFTER="$(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+r = d.get("runs", {})
+print(r.get("conv-chat-A", {}).get("status"), r.get("conv-chat-B", {}).get("status"))
+' "${DUAL_HOME}/antigravity-codex-status.json")"
+  assert_eq "exiting conv-chat-A via sidecar leaves newer conv-chat-B ready" "exited ready" "$CONV_AB_AFTER"
+  kill "$CONV_SC_PID" >/dev/null 2>&1 || true
+  wait "$CONV_SC_PID" >/dev/null 2>&1 || true
+fi
 
 echo "=== Test 17: Sidecar frontend event-order behavioral tests (switch-before-init, late init after timeout, exit rejection) ==="
 if command -v node >/dev/null 2>&1; then
@@ -1195,11 +1246,101 @@ function makeHarness({ exitResponse }) {
   await h3.getEl("exitBtn").dispatchClick();
   const stayedActive = h3.getEl("exitedView").style.display === "none" && h3.sentMessages.length === 0;
 
-  console.log([initialCount === 0, !leakedA, acceptedLateA, stayedActive].join(" "));
+  // Case 4: Switching A -> B while B response is pending clears A content immediately
+  let releaseBFetch = null;
+  let releaseAExit = null;
+  const h4 = (() => {
+    const els = new Map();
+    function getEl(id) {
+      if (!els.has(id)) {
+        const listeners = {};
+        els.set(id, {
+          id, style: {}, textContent: "", innerHTML: "", className: "", disabled: false,
+          scrollHeight: 0, scrollTop: 0, clientHeight: 100,
+          addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+          dispatchClick() { return Promise.all((listeners.click || []).map((fn) => fn({ currentTarget: this, target: this }))); },
+          closest() { return null; }
+        });
+      }
+      return els.get(id);
+    }
+    let onWsChangeCb = null;
+    const sentMessages = [];
+    const sandbox = {
+      console: { log() {}, error() {} },
+      encodeURIComponent, Date, Math, Array, String, Object, JSON, Promise,
+      setTimeout() { return 0; }, clearTimeout() {}, setInterval() { return 0; },
+      navigator: { clipboard: { async writeText() {} } },
+      document: { getElementById: getEl },
+      window: {
+        sidecar: {
+          conversationId: "chat-A",
+          getWorkspaceUris() { return Promise.resolve(["file:///ws/A"]); },
+          onWorkspaceChange(cb) { onWsChangeCb = cb; },
+          agent: { async sendMessage(msg) { sentMessages.push(msg); } },
+          fetch(url) {
+            if (url.startsWith("/api/exit")) {
+              return new Promise((res) => { releaseAExit = () => res({ ok: true, async json() { return { ok: true }; } }); });
+            }
+            if (url.includes("ws%2FB")) {
+              return new Promise((res) => {
+                releaseBFetch = () => res({
+                  ok: true,
+                  async json() {
+                    return {
+                      defaults: {},
+                      state: { status: "ready", workspace: "/ws/B", project_name: "B" },
+                      selectedKey: "conv-chat-B",
+                      matchScope: "workspace",
+                      workspaces: [],
+                      auth: { loggedIn: true },
+                      transcript: { items: [{ id: "b1", role: "assistant", text: "B_ONLY_TEXT" }], total: 1 }
+                    };
+                  }
+                });
+              });
+            }
+            return Promise.resolve({
+              ok: true,
+              async json() {
+                return {
+                  defaults: {},
+                  state: { status: "ready", workspace: "/ws/A", project_name: "A" },
+                  selectedKey: "conv-chat-A",
+                  matchScope: "workspace",
+                  workspaces: [],
+                  auth: { loggedIn: true },
+                  transcript: { items: [{ id: "a1", role: "assistant", text: "A_SECRET_TEXT" }], total: 1 }
+                };
+              }
+            });
+          }
+        }
+      }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(scriptCode, sandbox);
+    return { getEl, sentMessages, triggerWsChange: (u) => onWsChangeCb(u) };
+  })();
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  // Click exit on A (in-flight), then immediately switch to B while B fetch is still pending
+  const exitPromise = h4.getEl("exitBtn").dispatchClick();
+  h4.triggerWsChange(["file:///ws/B"]);
+  const clearedWhileLoadingB = h4.getEl("feed").innerHTML === "" && h4.getEl("activeView").style.display === "none";
+  // Let B finish rendering, then release late exit receipt from A
+  releaseBFetch();
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  releaseAExit();
+  await exitPromise;
+  const bProtectedFromLateAExit = h4.getEl("activeView").style.display === "flex" && h4.getEl("exitedView").style.display === "none" && h4.sentMessages.length === 0;
+
+  console.log([initialCount === 0, !leakedA, acceptedLateA, stayedActive, clearedWhileLoadingB, bProtectedFromLateAExit].join(" "));
 })();
 NODE
   )"
-  assert_eq "frontend handles zero-early-poll, switch-before-init, late-init-after-timeout, and exit-404" "true true true true" "$UI_BEHAVIOR_OUT"
+  assert_eq "frontend handles zero-early-poll, switch-before-init, late-init-after-timeout, exit-404, clear-on-switch, and late-exit-receipt" "true true true true true true" "$UI_BEHAVIOR_OUT"
 fi
 
 echo ""

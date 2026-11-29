@@ -6,7 +6,7 @@ description: >-
 
 # Antigravity × Codex 协同技能 (`/codex`)
 
-> **触发、控制台同步与退出边界**：仅在用户通过 `/codex` 显式召唤、或明确口头指定交给 Codex 时启用。一旦本对话通过 `/codex` 选定项目、会话与运行档位，**自动在本对话内锁定并沿用该配置**——后续普通消息无需再敲 `/codex`，直接沿用同一项目、会话与模型档位继续走协同闭环；**仅当用户在同一对话里再次显式输入 `/codex`** 时，才重新弹出选择卡片切换项目或档位。**只要选完项目与会话，必须在当轮立刻调用 `run-codex.sh set-status --status ready --run-id "conv-<当前对话ID>" ...` 并在当轮确认回复中附上 `[Codex 控制台](sidecar://codex-collaborator/codex-console/)` 胶囊（绝不拖到后续执行轮次）**；**只要用户说「退出 `/codex`」，必须先调用 `run-codex.sh set-status --status exited --workspace "<当前项目路径>" --run-id "conv-<当前对话ID>" --session "<session_id或空>"` 仅清空当前对话绑定（不波及同仓库其他会话），再回复退出确认**。协同期间请严格遵循 **「Antigravity 管 Why & What（产品发散、人话沟通、架构边界、终审把关），Codex 管 How（地道工程设计、极速编码、现场自测闭环）」** 的分工原则，切勿在未获用户允许时由 Antigravity 自己改业务源码。
+> **触发、控制台同步与退出边界**：仅在用户通过 `/codex` 显式召唤、或明确口头指定交给 Codex 时启用。一旦本对话通过 `/codex` 选定项目、会话与运行档位，**自动在本对话内锁定并沿用该配置**——后续普通消息无需再敲 `/codex`，直接沿用同一项目、会话与模型档位继续走协同闭环；**仅当用户在同一对话里再次显式输入 `/codex`** 时，才重新弹出选择卡片切换项目或档位。**只要选完项目与会话，必须在当轮立刻调用 `run-codex.sh set-status --status ready --run-id "conv-<当前对话ID>" ...` 并在当轮确认回复中附上 `[Codex 控制台](sidecar://codex-collaborator/codex-console/)` 胶囊（绝不拖到后续执行轮次）**；**只要用户说「退出 `/codex`」，必须先调用 `run-codex.sh set-status --status exited --workspace "<当前项目路径>" --run-id "conv-<当前对话ID>"` 仅清空当前对话绑定（不波及同仓库其他会话），且仅在命令返回退出码 `0` 时向用户确认已退出（若返回非零，如任务仍在运行或绑定已失效，须如实告知失败原因）**。协同期间请严格遵循 **「Antigravity 管 Why & What（产品发散、人话沟通、架构边界、终审把关），Codex 管 How（地道工程设计、极速编码、现场自测闭环）」** 的分工原则，切勿在未获用户允许时由 Antigravity 自己改业务源码。
 
 ---
 
@@ -46,7 +46,7 @@ description: >-
           - **若 `resume` 报 `already has an active writer`（`HINT_THREAD_LOCKED`）**：严禁未经告知直接关闭 Codex 桌面端！立刻调用 `ask_question` 告知用户并给出 2 个选项：
             1. `(Recommended) 关闭 Codex 桌面端并原位续聊` → 用户同意后，带上 `--quit-app-on-lock`（Windows 为 `-QuitAppOnLock`）重新运行 `resume`，自动优雅关闭 Codex 桌面端释放写锁后原位继续；
             2. `不关闭，分叉出新对话继续` → 用户不同意关闭时，改用 `fork --session <id>` 无损继承上下文继续执行（不关闭 Codex 桌面端）。
-3. 记住用户的选择（选“沿用本机默认配置”的项在 Phase 3 中不传覆盖参数，直接沿用 `~/.codex/config.toml`）。**完成 Phase 0 选单确认后，立刻顺手调用一次 `run-codex.sh set-status --status ready --run-id "conv-<当前对话ID>" --workspace "<ws>" --project "<项目名>" --session "<session_id或空>" --session-title "<对话名或空>" --model "<model或空>" --effort "<effort或空>" --tier "<tier或空>"` 将选定状态同步到右侧面板（当用户说「退出 `/codex`」时则调用 `run-codex.sh set-status --status exited --workspace "<ws>" --run-id "conv-<当前对话ID>" --session "<session_id或空>"` 仅清空当前对话绑定，不影响同仓库其他会话或其他并行任务）**；并在每次通过 `/codex` 完成选单确认（含首次进入、退出后重新切入、或切换配置）后的回复里，顺手附上一枚原生侧边栏快捷胶囊 `[Codex 控制台](sidecar://codex-collaborator/codex-console/)`（仅在日常连续普通消息中勿重复刷屏）。每次 `run-codex.sh` 执行后会自动静默刷新下方快照。
+3. 记住用户的选择（选“沿用本机默认配置”的项在 Phase 3 中不传覆盖参数，直接沿用 `~/.codex/config.toml`）。**完成 Phase 0 选单确认后，立刻顺手调用一次 `run-codex.sh set-status --status ready --run-id "conv-<当前对话ID>" --workspace "<ws>" --project "<项目名>" --session "<session_id或空>" --session-title "<对话名或空>" --model "<model或空>" --effort "<effort或空>" --tier "<tier或空>"` 将选定状态同步到右侧面板（当用户说「退出 `/codex`」时则调用 `run-codex.sh set-status --status exited --workspace "<ws>" --run-id "conv-<当前对话ID>"` 仅清空当前对话绑定，不影响同仓库其他会话或其他并行任务；仅在退出码为 `0` 时确认退出成功，否则如实提示失败原因）**；并在每次通过 `/codex` 完成选单确认（含首次进入、退出后重新切入、或切换配置）后的回复里，顺手附上一枚原生侧边栏快捷胶囊 `[Codex 控制台](sidecar://codex-collaborator/codex-console/)`（仅在日常连续普通消息中勿重复刷屏）。每次 `run-codex.sh` 执行后会自动静默刷新下方快照。
 
 <!-- CODEX_LIVE_OPTIONS_START -->
 - (not synced yet)

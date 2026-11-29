@@ -79,7 +79,7 @@ function readStatusStore() {
   }
 }
 
-function selectStateFromStore(store, requestedWs, pinnedKey) {
+function selectStateFromStore(store, requestedWs, pinnedKey, requestedConv) {
   const runs = store.runs || {};
   const entries = Object.entries(runs).filter(([, v]) => v && typeof v === "object");
   const workspaces = entries
@@ -107,6 +107,33 @@ function selectStateFromStore(store, requestedWs, pinnedKey) {
   }
 
   const normReq = normalizeWsKey(requestedWs);
+  const normConv = String(requestedConv || "").trim();
+
+  // Exact host conversation binding takes top priority so chat A never picks chat B in the same repo
+  if (normConv) {
+    if (runs[normConv] && typeof runs[normConv] === "object") {
+      const e = runs[normConv];
+      const eWs = e.ws_key ? normalizeWsKey(e.ws_key) : normalizeWsKey(e.workspace);
+      if (!normReq || !eWs || eWs === normReq) {
+        return { state: e, selectedKey: normConv, matchScope: "workspace", workspaces };
+      }
+    }
+    // If host conversation ID was provided but has no binding of its own, never auto-bind to another conv-* entry
+    if (normReq) {
+      const nonConvMatched = workspaces.filter((w) => {
+        if (w.key.startsWith("conv-")) return false;
+        const entry = runs[w.key];
+        const eWs = (entry && entry.ws_key) ? normalizeWsKey(entry.ws_key) : normalizeWsKey(w.workspace);
+        return eWs === normReq || normalizeWsKey(w.key) === normReq;
+      });
+      if (nonConvMatched.length > 0) {
+        const best = nonConvMatched[0];
+        return { state: runs[best.key], selectedKey: best.key, matchScope: "workspace", workspaces };
+      }
+    }
+    return { state: null, selectedKey: "", matchScope: "unmatched", workspaces };
+  }
+
   if (normReq) {
     const matched = workspaces.filter((w) => {
       const entry = runs[w.key];
@@ -521,25 +548,26 @@ function buildTranscript(state) {
 function extractQueryParams(req) {
   try {
     if (req && req.query && typeof req.query === "object") {
-      return { workspace: req.query.workspace || "", key: req.query.key || "" };
+      return { workspace: req.query.workspace || "", key: req.query.key || "", conv: req.query.conv || "" };
     }
     const rawUrl = (req && req.url) ? req.url : "/";
     const u = new URL(rawUrl, "http://127.0.0.1");
     return {
       workspace: u.searchParams.get("workspace") || "",
       key: u.searchParams.get("key") || "",
+      conv: u.searchParams.get("conv") || "",
     };
   } catch {
-    return { workspace: "", key: "" };
+    return { workspace: "", key: "", conv: "" };
   }
 }
 
 async function buildPayload(req) {
-  const { workspace, key } = extractQueryParams(req);
+  const { workspace, key, conv } = extractQueryParams(req);
   const auth = await checkCodexAuth();
   const defaults = readTomlDefaults();
   const store = readStatusStore();
-  const selected = selectStateFromStore(store, workspace, key);
+  const selected = selectStateFromStore(store, workspace, key, conv);
   const transcript = buildTranscript(selected.state);
   return {
     now: Math.floor(Date.now() / 1000),

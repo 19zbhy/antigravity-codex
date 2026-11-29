@@ -756,10 +756,11 @@ if [[ "$MODE" == "set-status" ]]; then
   PY_BIN="$(find_python 2>/dev/null || true)"
   if [[ -n "$PY_BIN" ]]; then
     mkdir -p "$CODEX_DIR" 2>/dev/null || true
+    set +e
     STATUS_PATH="$STATUS_PATH" ST_VAL="$ST_VAL" ST_WS="$ST_WS" ST_PROJ="$ST_PROJ" \
     ST_SID="$ST_SID" ST_TITLE="$ST_TITLE" ST_RUN_ID="$ST_RUN_ID" ST_M="$ST_M" ST_E="$ST_E" ST_T="$ST_T" \
-    "$PY_BIN" - <<'PY' >/dev/null 2>&1 || true
-import json, os, time
+    "$PY_BIN" - <<'PY'
+import json, os, sys, time
 try:
     import fcntl
 except Exception:
@@ -767,8 +768,13 @@ except Exception:
 
 p = os.environ["STATUS_PATH"]
 lock_p = p + ".lock"
-os.makedirs(os.path.dirname(p), exist_ok=True)
-lock_f = open(lock_p, "a+", encoding="utf-8")
+try:
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    lock_f = open(lock_p, "a+", encoding="utf-8")
+except Exception as e:
+    sys.stderr.write(f"ERROR: Failed to open status lock file: {e}\n")
+    sys.exit(1)
+
 if fcntl:
     try:
         fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
@@ -796,24 +802,30 @@ try:
     st_sid = os.environ.get("ST_SID", "")
     st_run_id = os.environ.get("ST_RUN_ID", "")
     mutated = False
+    found_running = False
 
     if st_val == "exited":
-        if st_run_id or st_sid:
-            if st_run_id:
-                v = runs.get(st_run_id)
-                if isinstance(v, dict) and v.get("status") != "running":
+        if st_run_id:
+            v = runs.get(st_run_id)
+            if isinstance(v, dict):
+                if v.get("status") == "running":
+                    found_running = True
+                else:
                     v["status"] = "exited"
                     v["updated_at"] = now
                     v["finished_at"] = now
                     mutated = True
-            if st_sid:
-                for k, v in list(runs.items()):
-                    if not isinstance(v, dict):
-                        continue
-                    v_ws = v.get("ws_key") or (os.path.realpath(v["workspace"]).rstrip("/") if v.get("workspace") else "")
-                    if ws_key and v_ws != ws_key:
-                        continue
-                    if v.get("session_id") == st_sid and v.get("status") != "running":
+        elif st_sid:
+            for k, v in list(runs.items()):
+                if not isinstance(v, dict):
+                    continue
+                v_ws = v.get("ws_key") or (os.path.realpath(v["workspace"]).rstrip("/") if v.get("workspace") else "")
+                if ws_key and v_ws != ws_key:
+                    continue
+                if v.get("session_id") == st_sid:
+                    if v.get("status") == "running":
+                        found_running = True
+                    else:
                         v["status"] = "exited"
                         v["updated_at"] = now
                         v["finished_at"] = now
@@ -823,26 +835,39 @@ try:
                 if not isinstance(v, dict):
                     continue
                 v_ws = v.get("ws_key") or (os.path.realpath(v["workspace"]).rstrip("/") if v.get("workspace") else "")
-                if v_ws == ws_key and v.get("status") != "running":
-                    v["status"] = "exited"
-                    v["updated_at"] = now
-                    v["finished_at"] = now
-                    mutated = True
+                if v_ws == ws_key:
+                    if v.get("status") == "running":
+                        found_running = True
+                    else:
+                        v["status"] = "exited"
+                        v["updated_at"] = now
+                        v["finished_at"] = now
+                        mutated = True
         else:
             target_key = store.get("active_key", "")
-            if target_key and target_key in runs and isinstance(runs[target_key], dict) and runs[target_key].get("status") != "running":
-                runs[target_key]["status"] = "exited"
-                runs[target_key]["updated_at"] = now
-                runs[target_key]["finished_at"] = now
-                mutated = True
+            if target_key and target_key in runs and isinstance(runs[target_key], dict):
+                if runs[target_key].get("status") == "running":
+                    found_running = True
+                else:
+                    runs[target_key]["status"] = "exited"
+                    runs[target_key]["updated_at"] = now
+                    runs[target_key]["finished_at"] = now
+                    mutated = True
+
+        if not mutated:
+            label = st_run_id or st_sid or ws_key
+            if found_running:
+                sys.stderr.write(f"ERROR: Target task is still running and cannot be exited: {label}\n")
+                sys.exit(4)
+            sys.stderr.write(f"ERROR: Target binding not found: {label}\n")
+            sys.exit(3)
+
         running_keys = [k for k, v in runs.items() if isinstance(v, dict) and v.get("status") == "running"]
         if running_keys:
             running_keys.sort(key=lambda k: runs[k].get("updated_at") or 0, reverse=True)
             active_key = running_keys[0]
         else:
             active_key = store.get("active_key", "")
-        if not mutated:
-            raise SystemExit(0)
     else:
         if st_run_id:
             key = st_run_id
@@ -884,9 +909,13 @@ try:
 
     out = {"schema_version": 2, "active_key": active_key, "updated_at": now, "runs": runs}
     tmp = p + ".tmp." + str(os.getpid())
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, p)
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(out, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, p)
+    except Exception as e:
+        sys.stderr.write(f"ERROR: Failed to persist status file: {e}\n")
+        sys.exit(1)
 finally:
     if fcntl:
         try:
@@ -895,6 +924,9 @@ finally:
             pass
     lock_f.close()
 PY
+    SET_ST_RC=$?
+    set -e
+    exit "$SET_ST_RC"
   elif [[ "$ST_VAL" == "exited" ]]; then
     rm -f "$STATUS_PATH"
   fi

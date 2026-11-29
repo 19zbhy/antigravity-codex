@@ -564,121 +564,151 @@ if ($Mode -eq "set-status") {
   if (-not [string]::IsNullOrWhiteSpace($WorkspaceDir) -and (Test-Path -LiteralPath $WorkspaceDir -PathType Container)) {
     $resolvedWs = (Resolve-Path -LiteralPath $WorkspaceDir).Path
   }
-  Invoke-WithStatusLock -StatusPath $statusPath -Action {
-    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-    $runs = [ordered]@{}
-    $activeKey = ""
-    if (Test-Path -LiteralPath $statusPath) {
-      try {
-        $raw = Get-Content -LiteralPath $statusPath -Raw -Encoding UTF8 | ConvertFrom-Json
-        if ($raw -and ($raw.schema_version -eq 2) -and $raw.runs) {
-          $activeKey = [string]$raw.active_key
-          foreach ($prop in $raw.runs.PSObject.Properties) { $runs[$prop.Name] = $prop.Value }
-        } elseif ($raw -and $raw.workspace) {
-          $k0 = ([string]$raw.workspace).TrimEnd('\', '/')
-          $runs[$k0] = $raw
-          $activeKey = $k0
-        }
-      } catch {}
-    }
-    $wsKey = if (-not [string]::IsNullOrWhiteSpace($resolvedWs)) { $resolvedWs.TrimEnd('\', '/') } else { "" }
-    $mutated = $false
-    if ($Status -eq "exited") {
-      if ((-not [string]::IsNullOrWhiteSpace($RunId)) -or (-not [string]::IsNullOrWhiteSpace($Session))) {
-        if (-not [string]::IsNullOrWhiteSpace($RunId)) {
-          if ($runs.Contains($RunId) -and ($runs[$RunId].status -ne "running")) {
-            $runs[$RunId].status = "exited"
-            $runs[$RunId].updated_at = $now
-            $runs[$RunId].finished_at = $now
-            $mutated = $true
+  $setStatusRc = 0
+  try {
+    Invoke-WithStatusLock -StatusPath $statusPath -Action {
+      $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+      $runs = [ordered]@{}
+      $activeKey = ""
+      if (Test-Path -LiteralPath $statusPath) {
+        try {
+          $raw = Get-Content -LiteralPath $statusPath -Raw -Encoding UTF8 | ConvertFrom-Json
+          if ($raw -and ($raw.schema_version -eq 2) -and $raw.runs) {
+            $activeKey = [string]$raw.active_key
+            foreach ($prop in $raw.runs.PSObject.Properties) { $runs[$prop.Name] = $prop.Value }
+          } elseif ($raw -and $raw.workspace) {
+            $k0 = ([string]$raw.workspace).TrimEnd('\', '/')
+            $runs[$k0] = $raw
+            $activeKey = $k0
           }
-        }
-        if (-not [string]::IsNullOrWhiteSpace($Session)) {
+        } catch {}
+      }
+      $wsKey = if (-not [string]::IsNullOrWhiteSpace($resolvedWs)) { $resolvedWs.TrimEnd('\', '/') } else { "" }
+      $mutated = $false
+      $foundRunning = $false
+      if ($Status -eq "exited") {
+        if (-not [string]::IsNullOrWhiteSpace($RunId)) {
+          if ($runs.Contains($RunId)) {
+            if ($runs[$RunId].status -eq "running") {
+              $foundRunning = $true
+            } else {
+              $runs[$RunId].status = "exited"
+              $runs[$RunId].updated_at = $now
+              $runs[$RunId].finished_at = $now
+              $mutated = $true
+            }
+          }
+        } elseif (-not [string]::IsNullOrWhiteSpace($Session)) {
           foreach ($k in @($runs.Keys)) {
             $v = $runs[$k]
             if (-not $v) { continue }
             $vWs = if ($v.ws_key) { ([string]$v.ws_key).TrimEnd('\', '/') } elseif ($v.workspace) { ([string]$v.workspace).TrimEnd('\', '/') } else { "" }
             if ($wsKey -and ($vWs -ne $wsKey)) { continue }
-            if (($v.session_id -eq $Session) -and ($v.status -ne "running")) {
-              $v.status = "exited"
-              $v.updated_at = $now
-              $v.finished_at = $now
+            if ($v.session_id -eq $Session) {
+              if ($v.status -eq "running") {
+                $foundRunning = $true
+              } else {
+                $v.status = "exited"
+                $v.updated_at = $now
+                $v.finished_at = $now
+                $mutated = $true
+              }
+            }
+          }
+        } elseif ($wsKey) {
+          foreach ($k in @($runs.Keys)) {
+            $v = $runs[$k]
+            if (-not $v) { continue }
+            $vWs = if ($v.ws_key) { ([string]$v.ws_key).TrimEnd('\', '/') } elseif ($v.workspace) { ([string]$v.workspace).TrimEnd('\', '/') } else { "" }
+            if ($vWs -eq $wsKey) {
+              if ($v.status -eq "running") {
+                $foundRunning = $true
+              } else {
+                $v.status = "exited"
+                $v.updated_at = $now
+                $v.finished_at = $now
+                $mutated = $true
+              }
+            }
+          }
+        } else {
+          if ($activeKey -and $runs.Contains($activeKey)) {
+            if ($runs[$activeKey].status -eq "running") {
+              $foundRunning = $true
+            } else {
+              $runs[$activeKey].status = "exited"
+              $runs[$activeKey].updated_at = $now
+              $runs[$activeKey].finished_at = $now
               $mutated = $true
             }
           }
         }
-      } elseif ($wsKey) {
-        foreach ($k in @($runs.Keys)) {
-          $v = $runs[$k]
-          if (-not $v) { continue }
-          $vWs = if ($v.ws_key) { ([string]$v.ws_key).TrimEnd('\', '/') } elseif ($v.workspace) { ([string]$v.workspace).TrimEnd('\', '/') } else { "" }
-          if (($vWs -eq $wsKey) -and ($v.status -ne "running")) {
-            $v.status = "exited"
-            $v.updated_at = $now
-            $v.finished_at = $now
-            $mutated = $true
+        if (-not $mutated) {
+          $label = if (-not [string]::IsNullOrWhiteSpace($RunId)) { $RunId } elseif (-not [string]::IsNullOrWhiteSpace($Session)) { $Session } else { $wsKey }
+          if ($foundRunning) {
+            [Console]::Error.WriteLine("ERROR: Target task is still running and cannot be exited: $label")
+            $script:setStatusRc = 4
+            return
           }
+          [Console]::Error.WriteLine("ERROR: Target binding not found: $label")
+          $script:setStatusRc = 3
+          return
         }
+        $runningKeys = @($runs.Keys | Where-Object { $runs[$_].status -eq "running" })
+        if ($runningKeys.Count -gt 0) { $activeKey = $runningKeys[0] }
       } else {
-        if ($activeKey -and $runs.Contains($activeKey) -and ($runs[$activeKey].status -ne "running")) {
-          $runs[$activeKey].status = "exited"
-          $runs[$activeKey].updated_at = $now
-          $runs[$activeKey].finished_at = $now
-          $mutated = $true
+        $key = if (-not [string]::IsNullOrWhiteSpace($RunId)) {
+          $RunId
+        } elseif ($wsKey -and (-not [string]::IsNullOrWhiteSpace($Session))) {
+          "lock-${wsKey}::${Session}"
+        } elseif ($wsKey) {
+          "lock-$wsKey"
+        } else {
+          "__default__"
         }
+        $projName = if (-not [string]::IsNullOrWhiteSpace($Project)) { $Project } elseif (-not [string]::IsNullOrWhiteSpace($resolvedWs)) { Split-Path -Leaf $resolvedWs } else { "" }
+        $runs[$key] = [ordered]@{
+          run_id          = $key
+          ws_key          = $wsKey
+          status          = $Status
+          mode            = "locked"
+          workspace       = $resolvedWs
+          project_name    = $projName
+          session_id      = $Session
+          session_title   = $SessionTitle
+          model           = $Model
+          effort          = $Effort
+          tier            = $Tier
+          started_at      = $null
+          finished_at     = $now
+          duration_s      = $null
+          exit_code       = $null
+          usage           = ""
+          git_status      = ""
+          git_diff_stat   = ""
+          summary_preview = ""
+          events_file     = ""
+          updated_at      = $now
+        }
+        $runningKeys = @($runs.Keys | Where-Object { $runs[$_].status -eq "running" })
+        $activeKey = if ($runningKeys.Count -gt 0) { $runningKeys[0] } else { $key }
       }
-      if (-not $mutated) { return }
-      $runningKeys = @($runs.Keys | Where-Object { $runs[$_].status -eq "running" })
-      if ($runningKeys.Count -gt 0) { $activeKey = $runningKeys[0] }
-    } else {
-      $key = if (-not [string]::IsNullOrWhiteSpace($RunId)) {
-        $RunId
-      } elseif ($wsKey -and (-not [string]::IsNullOrWhiteSpace($Session))) {
-        "lock-${wsKey}::${Session}"
-      } elseif ($wsKey) {
-        "lock-$wsKey"
-      } else {
-        "__default__"
+      if ($runs.Count -gt 16) {
+        $sortedKeys = @($runs.Keys | Sort-Object -Descending -Property @{ Expression = { if ($runs[$_].status -eq "running") { 1 } else { 0 } } }, @{ Expression = { if ($runs[$_].updated_at) { [long]$runs[$_].updated_at } else { 0 } } } | Select-Object -First 16)
+        $trimmed = [ordered]@{}
+        foreach ($k in $sortedKeys) { $trimmed[$k] = $runs[$k] }
+        $runs = $trimmed
       }
-      $projName = if (-not [string]::IsNullOrWhiteSpace($Project)) { $Project } elseif (-not [string]::IsNullOrWhiteSpace($resolvedWs)) { Split-Path -Leaf $resolvedWs } else { "" }
-      $runs[$key] = [ordered]@{
-        run_id          = $key
-        ws_key          = $wsKey
-        status          = $Status
-        mode            = "locked"
-        workspace       = $resolvedWs
-        project_name    = $projName
-        session_id      = $Session
-        session_title   = $SessionTitle
-        model           = $Model
-        effort          = $Effort
-        tier            = $Tier
-        started_at      = $null
-        finished_at     = $now
-        duration_s      = $null
-        exit_code       = $null
-        usage           = ""
-        git_status      = ""
-        git_diff_stat   = ""
-        summary_preview = ""
-        events_file     = ""
-        updated_at      = $now
-      }
-      $runningKeys = @($runs.Keys | Where-Object { $runs[$_].status -eq "running" })
-      $activeKey = if ($runningKeys.Count -gt 0) { $runningKeys[0] } else { $key }
+      $out = [ordered]@{ schema_version = 2; active_key = $activeKey; updated_at = $now; runs = $runs }
+      $tmpPath = "$statusPath.tmp.$PID"
+      [System.IO.File]::WriteAllText($tmpPath, ($out | ConvertTo-Json -Depth 6), [System.Text.UTF8Encoding]::new($false))
+      Move-Item -LiteralPath $tmpPath -Destination $statusPath -Force
     }
-    if ($runs.Count -gt 16) {
-      $sortedKeys = @($runs.Keys | Sort-Object -Descending -Property @{ Expression = { if ($runs[$_].status -eq "running") { 1 } else { 0 } } }, @{ Expression = { if ($runs[$_].updated_at) { [long]$runs[$_].updated_at } else { 0 } } } | Select-Object -First 16)
-      $trimmed = [ordered]@{}
-      foreach ($k in $sortedKeys) { $trimmed[$k] = $runs[$k] }
-      $runs = $trimmed
-    }
-    $out = [ordered]@{ schema_version = 2; active_key = $activeKey; updated_at = $now; runs = $runs }
-    $tmpPath = "$statusPath.tmp.$PID"
-    [System.IO.File]::WriteAllText($tmpPath, ($out | ConvertTo-Json -Depth 6), [System.Text.UTF8Encoding]::new($false))
-    Move-Item -LiteralPath $tmpPath -Destination $statusPath -Force
+  } catch {
+    [Console]::Error.WriteLine("ERROR: Failed to persist status file: $_")
+    exit 1
   }
-  exit 0
+  exit $script:setStatusRc
 }
 
 if ($Mode -eq "list-options") {

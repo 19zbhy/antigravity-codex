@@ -2,6 +2,13 @@
 
 All notable changes to `antigravity-codex` are documented in this file.
 
+## [1.2.3] - 2026-11-29
+
+### Fixed
+- **Conversation-Scoped Sidecar Selection**: `index.html` now sends `conv=conv-<conversationId>` to `/api/status` and `server.mjs` prioritizes exact conversation binding, preventing chat A's sidecar from accidentally selecting and exiting a newer chat B in the same repository.
+- **Strict `--run-id` Exit Isolation & Explicit Failure Codes**: `set-status --status exited` in both `run-codex.sh` and `run-codex.ps1` now strictly targets the specified `--run-id` without touching sibling conversations sharing the same Codex `session_id`, and returns non-zero exit codes (`3` not found, `4` still running, `1` write failure) instead of silently succeeding.
+- **Instant Clear-on-Switch & Stale Exit Receipt Guard**: `index.html` clears the transcript immediately on workspace switch (zero stale A content while B loads) and verifies `workspaceEpoch` + `conversationId` when an in-flight `/api/exit` resolves so a late receipt from A can never hide B or message B's chat.
+
 ## [1.2.2] - 2026-11-29
 
 ### Fixed

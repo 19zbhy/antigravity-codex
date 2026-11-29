@@ -412,6 +412,21 @@ respect_system_proxy = true
   Assert-Eq "exiting sess-A marks sess-A exited" "exited" "$($bySidExitA['sess-A'])"
   Assert-Eq "exiting sess-A leaves sess-B ready" "ready" "$($bySidExitA['sess-B'])"
 
+  # Shared session_id across two chats: -RunId must exit only conv-share-A
+  & pwsh -NoProfile -File $runner set-status -Status ready -RunId "conv-share-A" -WorkspaceDir $dualWs -Project "DualRepo" -Session "shared-sid" *> $null
+  & pwsh -NoProfile -File $runner set-status -Status ready -RunId "conv-share-B" -WorkspaceDir $dualWs -Project "DualRepo" -Session "shared-sid" *> $null
+  & pwsh -NoProfile -File $runner set-status -Status exited -RunId "conv-share-A" -WorkspaceDir $dualWs -Session "shared-sid" *> $null
+  $stShared = Get-Content -LiteralPath $statusFile -Raw -Encoding UTF8 | ConvertFrom-Json
+  Assert-Eq "exiting conv-share-A marks conv-share-A exited" "exited" "$($stShared.runs.'conv-share-A'.status)"
+  Assert-Eq "exiting conv-share-A leaves conv-share-B ready despite shared session_id" "ready" "$($stShared.runs.'conv-share-B'.status)"
+
+  # Nonexistent target returns exit 3; running target returns exit 4
+  & pwsh -NoProfile -File $runner set-status -Status exited -RunId "conv-missing" -WorkspaceDir $dualWs *> $null
+  Assert-Eq "exiting missing run-id returns exit 3" "3" "$LASTEXITCODE"
+  & pwsh -NoProfile -File $runner set-status -Status running -RunId "conv-run-1" -WorkspaceDir $dualWs -Project "DualRepo" *> $null
+  & pwsh -NoProfile -File $runner set-status -Status exited -RunId "conv-run-1" -WorkspaceDir $dualWs *> $null
+  Assert-Eq "exiting running task returns exit 4" "4" "$LASTEXITCODE"
+
   $env:Path = $origPath
   Write-Output ""
   Write-Output "Summary: $script:pass passed, $script:fail failed."

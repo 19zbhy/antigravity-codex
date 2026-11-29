@@ -902,6 +902,21 @@
     renderFeed(st, data.transcript);
   }
 
+  function getHostConvKey() {
+    return (window.sidecar && window.sidecar.conversationId) ? ("conv-" + window.sidecar.conversationId) : "";
+  }
+
+  function clearViewForSwitch() {
+    lastData = null;
+    lastFeedKey = "";
+    const feed = document.getElementById("feed");
+    if (feed) feed.innerHTML = "";
+    const activeView = document.getElementById("activeView");
+    if (activeView) activeView.style.display = "none";
+    const exitedView = document.getElementById("exitedView");
+    if (exitedView) exitedView.style.display = "none";
+  }
+
   async function poll() {
     if (!hostWorkspaceReady && !pinnedTaskKey) {
       return;
@@ -910,7 +925,9 @@
     try {
       const fetcher = (window.sidecar && window.sidecar.fetch) ? window.sidecar.fetch : fetch;
       const qs = [];
+      const convKey = getHostConvKey();
       if (hostWorkspaceUri) qs.push("workspace=" + encodeURIComponent(hostWorkspaceUri));
+      if (convKey) qs.push("conv=" + encodeURIComponent(convKey));
       if (pinnedTaskKey) qs.push("key=" + encodeURIComponent(pinnedTaskKey));
       const url = "/api/status" + (qs.length ? ("?" + qs.join("&")) : "");
       const r = await fetcher(url, { method: "GET", cache: "no-store" });
@@ -1007,7 +1024,7 @@
       hostWorkspaceUri = (Array.isArray(uris) && uris.length > 0) ? uris[0] : "";
       pinnedTaskKey = "";
       hostWorkspaceReady = true;
-      lastFeedKey = "";
+      clearViewForSwitch();
       pollSeq++;
       poll();
     });
@@ -1023,6 +1040,9 @@
   document.getElementById("exitBtn").addEventListener("click", async function(e) {
     const btn = e.currentTarget;
     const origText = btn.textContent;
+    const startEpoch = workspaceEpoch;
+    const startConv = getHostConvKey();
+    const targetKey = (lastData && lastData.selectedKey) ? lastData.selectedKey : startConv;
     btn.disabled = true;
     pollSeq++;
     let exitConfirmed = false;
@@ -1030,7 +1050,7 @@
     try {
       const fetcher = (window.sidecar && window.sidecar.fetch) ? window.sidecar.fetch : fetch;
       const qs = [];
-      if (lastData && lastData.selectedKey) qs.push("key=" + encodeURIComponent(lastData.selectedKey));
+      if (targetKey) qs.push("key=" + encodeURIComponent(targetKey));
       else if (hostWorkspaceUri) qs.push("workspace=" + encodeURIComponent(hostWorkspaceUri));
       const res = await fetcher("/api/exit" + (qs.length ? ("?" + qs.join("&")) : ""), { method: "POST" });
       let payload = null;
@@ -1044,6 +1064,12 @@
       }
     } catch (_) {
       errText = "网络异常";
+    }
+    // If the user switched workspace or conversation while exit was in-flight, never touch the new view or chat
+    if (workspaceEpoch !== startEpoch || getHostConvKey() !== startConv) {
+      btn.textContent = origText;
+      btn.disabled = false;
+      return;
     }
     if (!exitConfirmed) {
       btn.textContent = errText;
