@@ -4,10 +4,10 @@
 
 <h1 align="center">antigravity-codex</h1>
 
-<h3 align="center"><code>/codex</code> is all you need.</h3>
+<h2 align="center"><code>/codex</code> is all you need.</h2>
 
 <p align="center">
-  <strong>Gemini (Antigravity) plans &amp; reviews × GPT (Codex) codes &amp; tests — continue your existing Codex Desktop projects &amp; threads right inside Antigravity</strong>
+  <strong>Gemini (Antigravity) plans in plain language &amp; reviews<br />GPT (Codex) codes &amp; tests — seamlessly continue your existing Codex projects &amp; threads in Antigravity</strong>
 </p>
 
 <p align="center">

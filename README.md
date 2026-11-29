@@ -4,10 +4,10 @@
 
 <h1 align="center">antigravity-codex</h1>
 
-<h3 align="center"><code>/codex</code> is all you need.</h3>
+<h2 align="center"><code>/codex</code> is all you need.</h2>
 
 <p align="center">
-  <strong>Gemini（Antigravity）聊需求、写方案、把关 × GPT（Codex）改代码、跑测试 —— 让 Codex 老用户在 Antigravity 无缝继续原来的项目与对话</strong>
+  <strong>Gemini（Antigravity）聊需求、写方案、把关<br />GPT（Codex）改代码、跑测试 —— 让 Codex 老用户在 Antigravity 无缝衔接原来的项目与对话</strong>
 </p>
 
 <p align="center">
