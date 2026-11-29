@@ -15,15 +15,17 @@ def check(cond, msg):
         errors.append(msg)
 
 
-# 1. Version alignment between plugin/plugin.json and docs/CHANGELOG.md
+# 1. Version alignment between plugin/plugin.json, package.json, and docs/CHANGELOG.md
 pj = json.loads((ROOT / "plugin/plugin.json").read_text(encoding="utf-8"))
 plugin_ver = pj.get("version", "")
+pkg = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
+pkg_ver = pkg.get("version", "")
 changelog = (ROOT / "docs/CHANGELOG.md").read_text(encoding="utf-8")
 m_cl = re.search(r"^## \[([^\]]+)\]", changelog, re.M)
 changelog_ver = m_cl.group(1) if m_cl else ""
 check(
-    bool(plugin_ver) and plugin_ver == changelog_ver,
-    f"Version mismatch: plugin.json={plugin_ver!r} vs CHANGELOG.md top={changelog_ver!r}",
+    bool(plugin_ver) and plugin_ver == changelog_ver == pkg_ver,
+    f"Version mismatch: plugin.json={plugin_ver!r}, package.json={pkg_ver!r}, CHANGELOG.md={changelog_ver!r}",
 )
 
 # 2. Local relative links & images in README.md and docs/README.en.md
