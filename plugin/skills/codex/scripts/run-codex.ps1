@@ -584,24 +584,27 @@ if ($Mode -eq "set-status") {
     $wsKey = if (-not [string]::IsNullOrWhiteSpace($resolvedWs)) { $resolvedWs.TrimEnd('\', '/') } else { "" }
     $mutated = $false
     if ($Status -eq "exited") {
-      if (-not [string]::IsNullOrWhiteSpace($RunId)) {
-        if ($runs.Contains($RunId) -and ($runs[$RunId].status -ne "running")) {
-          $runs[$RunId].status = "exited"
-          $runs[$RunId].updated_at = $now
-          $runs[$RunId].finished_at = $now
-          $mutated = $true
-        }
-      } elseif (-not [string]::IsNullOrWhiteSpace($Session)) {
-        foreach ($k in @($runs.Keys)) {
-          $v = $runs[$k]
-          if (-not $v) { continue }
-          $vWs = if ($v.ws_key) { ([string]$v.ws_key).TrimEnd('\', '/') } elseif ($v.workspace) { ([string]$v.workspace).TrimEnd('\', '/') } else { "" }
-          if ($wsKey -and ($vWs -ne $wsKey)) { continue }
-          if (($v.session_id -eq $Session) -and ($v.status -ne "running")) {
-            $v.status = "exited"
-            $v.updated_at = $now
-            $v.finished_at = $now
+      if ((-not [string]::IsNullOrWhiteSpace($RunId)) -or (-not [string]::IsNullOrWhiteSpace($Session))) {
+        if (-not [string]::IsNullOrWhiteSpace($RunId)) {
+          if ($runs.Contains($RunId) -and ($runs[$RunId].status -ne "running")) {
+            $runs[$RunId].status = "exited"
+            $runs[$RunId].updated_at = $now
+            $runs[$RunId].finished_at = $now
             $mutated = $true
+          }
+        }
+        if (-not [string]::IsNullOrWhiteSpace($Session)) {
+          foreach ($k in @($runs.Keys)) {
+            $v = $runs[$k]
+            if (-not $v) { continue }
+            $vWs = if ($v.ws_key) { ([string]$v.ws_key).TrimEnd('\', '/') } elseif ($v.workspace) { ([string]$v.workspace).TrimEnd('\', '/') } else { "" }
+            if ($wsKey -and ($vWs -ne $wsKey)) { continue }
+            if (($v.session_id -eq $Session) -and ($v.status -ne "running")) {
+              $v.status = "exited"
+              $v.updated_at = $now
+              $v.finished_at = $now
+              $mutated = $true
+            }
           }
         }
       } elseif ($wsKey) {

@@ -1055,6 +1055,153 @@ print(by_sid.get("sess-A"), by_sid.get("sess-B"))
 ' "${DUAL_HOME}/antigravity-codex-status.json")"
 assert_eq "exiting nonexistent session leaves sess-B untouched" "exited ready" "$DUAL_STALE_CHECK"
 
+# Two brand-new conversations without Codex session_id stay isolated via stable --run-id
+CODEX_HOME="$DUAL_HOME" "$RUNNER" set-status --status ready --run-id "conv-new-1" --workspace "$DUAL_WS" --project "DualRepo" >/dev/null 2>&1
+CODEX_HOME="$DUAL_HOME" "$RUNNER" set-status --status ready --run-id "conv-new-2" --workspace "$DUAL_WS" --project "DualRepo" >/dev/null 2>&1
+CODEX_HOME="$DUAL_HOME" "$RUNNER" set-status --status exited --run-id "conv-new-1" --workspace "$DUAL_WS" >/dev/null 2>&1
+DUAL_NEW_CHECK="$(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+runs = d.get("runs", {})
+print(runs.get("conv-new-1", {}).get("status"), runs.get("conv-new-2", {}).get("status"))
+' "${DUAL_HOME}/antigravity-codex-status.json")"
+assert_eq "exiting new conversation conv-new-1 leaves conv-new-2 ready in same repo" "exited ready" "$DUAL_NEW_CHECK"
+
+echo "=== Test 17: Sidecar frontend event-order behavioral tests (switch-before-init, late init after timeout, exit rejection) ==="
+if command -v node >/dev/null 2>&1; then
+  UI_BEHAVIOR_OUT="$(node - "${REPO_ROOT}/plugin/sidecars/codex-console/index.html" <<'NODE'
+const fs = require("fs");
+const vm = require("vm");
+
+const html = fs.readFileSync(process.argv[2], "utf8");
+const m = html.match(/<script>([\s\S]*?)<\/script>/);
+if (!m) { console.error("no script tag"); process.exit(1); }
+const scriptCode = m[1];
+
+function makeHarness({ exitResponse }) {
+  const els = new Map();
+  function getEl(id) {
+    if (!els.has(id)) {
+      const listeners = {};
+      els.set(id, {
+        id,
+        style: {},
+        textContent: "",
+        innerHTML: "",
+        className: "",
+        disabled: false,
+        scrollHeight: 0,
+        scrollTop: 0,
+        clientHeight: 100,
+        addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+        async dispatchClick() {
+          for (const fn of (listeners.click || [])) await fn({ currentTarget: this, target: this });
+        },
+        closest() { return null; }
+      });
+    }
+    return els.get(id);
+  }
+
+  let resolveInitWs = null;
+  let onWsChangeCb = null;
+  const fetchedUrls = [];
+  const sentMessages = [];
+  const timers = [];
+
+  const sandbox = {
+    console: { log() {}, error() {} },
+    encodeURIComponent,
+    Date,
+    Math,
+    Array,
+    String,
+    Object,
+    JSON,
+    Promise,
+    setTimeout(fn, ms) { const t = { fn, ms, cleared: false }; timers.push(t); return t; },
+    clearTimeout(t) { if (t) t.cleared = true; },
+    setInterval() { return 0; },
+    navigator: { clipboard: { async writeText() {} } },
+    document: { getElementById: getEl },
+    window: {
+      sidecar: {
+        conversationId: "conv-test",
+        getWorkspaceUris() { return new Promise((res) => { resolveInitWs = res; }); },
+        onWorkspaceChange(cb) { onWsChangeCb = cb; },
+        agent: { async sendMessage(msg) { sentMessages.push(msg); } },
+        async fetch(url, opts) {
+          fetchedUrls.push({ url, method: (opts && opts.method) || "GET" });
+          if (url.startsWith("/api/exit")) {
+            return exitResponse;
+          }
+          return {
+            ok: true,
+            async json() {
+              return {
+                defaults: {},
+                state: { status: "ready", workspace: "/ws/B", project_name: "B" },
+                selectedKey: "key-B",
+                matchScope: "workspace",
+                workspaces: [],
+                auth: { loggedIn: true },
+                transcript: { items: [], total: 0 }
+              };
+            }
+          };
+        }
+      }
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(scriptCode, sandbox);
+  return {
+    getEl,
+    fetchedUrls,
+    sentMessages,
+    timers,
+    triggerWsChange: (uris) => onWsChangeCb(uris),
+    resolveInit: (uris) => resolveInitWs(uris),
+    fireFallbackTimer: () => { for (const t of timers) { if (!t.cleared && t.ms === 1500) t.fn(); } }
+  };
+}
+
+(async () => {
+  // Case 1: onWorkspaceChange(B) arrives before late getWorkspaceUris() -> A
+  const h1 = makeHarness({ exitResponse: { ok: true, async json() { return { ok: true }; } } });
+  const initialCount = h1.fetchedUrls.length;
+  h1.triggerWsChange(["file:///ws/B"]);
+  await new Promise((r) => setImmediate(r));
+  h1.resolveInit(["file:///ws/A"]);
+  await new Promise((r) => setImmediate(r));
+  const urls1 = h1.fetchedUrls.map((x) => x.url);
+  const leakedA = urls1.some((u) => u.includes("ws%2FA"));
+
+  // Case 2: 1.5s timeout fires first (empty scope), then late getWorkspaceUris() -> A arrives with no switch
+  const h2 = makeHarness({ exitResponse: { ok: true, async json() { return { ok: true }; } } });
+  h2.fireFallbackTimer();
+  await new Promise((r) => setImmediate(r));
+  h2.resolveInit(["file:///ws/A"]);
+  await new Promise((r) => setImmediate(r));
+  const urls2 = h2.fetchedUrls.map((x) => x.url);
+  const acceptedLateA = urls2.some((u) => u.includes("ws%2FA"));
+
+  // Case 3: exitBtn receives 404 rejection -> must NOT switch to exitedView or send chat message
+  const h3 = makeHarness({ exitResponse: { ok: false, status: 404, async json() { return { ok: false, notFound: true }; } } });
+  h3.triggerWsChange(["file:///ws/B"]);
+  await new Promise((r) => setImmediate(r));
+  h3.getEl("exitedView").style.display = "none";
+  h3.getEl("activeView").style.display = "flex";
+  await h3.getEl("exitBtn").dispatchClick();
+  const stayedActive = h3.getEl("exitedView").style.display === "none" && h3.sentMessages.length === 0;
+
+  console.log([initialCount === 0, !leakedA, acceptedLateA, stayedActive].join(" "));
+})();
+NODE
+  )"
+  assert_eq "frontend handles zero-early-poll, switch-before-init, late-init-after-timeout, and exit-404" "true true true true" "$UI_BEHAVIOR_OUT"
+fi
+
 echo ""
 echo "Summary: ${PASS_COUNT} passed, ${FAIL_COUNT} failed."
 if [[ "$FAIL_COUNT" -ne 0 ]]; then

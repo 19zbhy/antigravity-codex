@@ -2,6 +2,12 @@
 
 All notable changes to `antigravity-codex` are documented in this file.
 
+## [1.2.2] - 2026-11-29
+
+### Fixed
+- **Sidecar Workspace Switch & Late Init Race**: Added `workspaceEpoch` tracking in `plugin/sidecars/codex-console/index.html` so an `onWorkspaceChange(B)` event permanently invalidates any late-resolving initial `getWorkspaceUris() -> A` promise, while a 1.5s fallback timeout still accepts a late valid workspace if no switch occurred in the meantime.
+- **Strict Exit Confirmation & Consistent Per-Conversation Binding**: Sidecar's exit button now verifies `res.ok && payload.ok === true` before switching to the exited view or posting to chat (showing an inline error and refreshing state on rejection); unified `SKILL.md` top-level and Phase 0 `set-status` commands to always pass a stable per-conversation `--run-id` so even brand-new conversations without a Codex `session_id` stay isolated in the same repository.
+
 ## [1.2.1] - 2026-11-29
 
 ### Security & Reliability

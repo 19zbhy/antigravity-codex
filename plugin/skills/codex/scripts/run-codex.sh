@@ -798,25 +798,26 @@ try:
     mutated = False
 
     if st_val == "exited":
-        if st_run_id:
-            v = runs.get(st_run_id)
-            if isinstance(v, dict) and v.get("status") != "running":
-                v["status"] = "exited"
-                v["updated_at"] = now
-                v["finished_at"] = now
-                mutated = True
-        elif st_sid:
-            for k, v in list(runs.items()):
-                if not isinstance(v, dict):
-                    continue
-                v_ws = v.get("ws_key") or (os.path.realpath(v["workspace"]).rstrip("/") if v.get("workspace") else "")
-                if ws_key and v_ws != ws_key:
-                    continue
-                if v.get("session_id") == st_sid and v.get("status") != "running":
+        if st_run_id or st_sid:
+            if st_run_id:
+                v = runs.get(st_run_id)
+                if isinstance(v, dict) and v.get("status") != "running":
                     v["status"] = "exited"
                     v["updated_at"] = now
                     v["finished_at"] = now
                     mutated = True
+            if st_sid:
+                for k, v in list(runs.items()):
+                    if not isinstance(v, dict):
+                        continue
+                    v_ws = v.get("ws_key") or (os.path.realpath(v["workspace"]).rstrip("/") if v.get("workspace") else "")
+                    if ws_key and v_ws != ws_key:
+                        continue
+                    if v.get("session_id") == st_sid and v.get("status") != "running":
+                        v["status"] = "exited"
+                        v["updated_at"] = now
+                        v["finished_at"] = now
+                        mutated = True
         elif ws_key:
             for k, v in list(runs.items()):
                 if not isinstance(v, dict):

@@ -573,6 +573,7 @@
   let hostWorkspaceUri = "";
   let pinnedTaskKey = "";
   let pollSeq = 0;
+  let workspaceEpoch = 0;
   let hostWorkspaceReady = !(window.sidecar && typeof window.sidecar.getWorkspaceUris === "function");
 
   const EFFORT_MAP = {
@@ -976,26 +977,33 @@
   document.getElementById("exitedTaskTabs").addEventListener("click", onTaskTabClick);
 
   if (window.sidecar && typeof window.sidecar.getWorkspaceUris === "function") {
-    let settled = false;
-    const finishInit = function(uris) {
-      if (settled) return;
-      settled = true;
-      hostWorkspaceUri = (Array.isArray(uris) && uris.length > 0) ? uris[0] : "";
+    const initEpoch = workspaceEpoch;
+    const fallbackTimer = setTimeout(function() {
+      if (workspaceEpoch !== initEpoch || hostWorkspaceReady) return;
       hostWorkspaceReady = true;
       pollSeq++;
       poll();
-    };
-    const fallbackTimer = setTimeout(function() { finishInit([]); }, 1500);
+    }, 1500);
     window.sidecar.getWorkspaceUris().then(function(uris) {
       clearTimeout(fallbackTimer);
-      finishInit(uris);
+      if (workspaceEpoch !== initEpoch) return;
+      const nextUri = (Array.isArray(uris) && uris.length > 0) ? uris[0] : "";
+      if (hostWorkspaceReady && nextUri === hostWorkspaceUri) return;
+      hostWorkspaceUri = nextUri;
+      hostWorkspaceReady = true;
+      pollSeq++;
+      poll();
     }).catch(function() {
       clearTimeout(fallbackTimer);
-      finishInit([]);
+      if (workspaceEpoch !== initEpoch || hostWorkspaceReady) return;
+      hostWorkspaceReady = true;
+      pollSeq++;
+      poll();
     });
   }
   if (window.sidecar && typeof window.sidecar.onWorkspaceChange === "function") {
     window.sidecar.onWorkspaceChange(function(uris) {
+      workspaceEpoch++;
       hostWorkspaceUri = (Array.isArray(uris) && uris.length > 0) ? uris[0] : "";
       pinnedTaskKey = "";
       hostWorkspaceReady = true;
@@ -1014,14 +1022,39 @@
   });
   document.getElementById("exitBtn").addEventListener("click", async function(e) {
     const btn = e.currentTarget;
+    const origText = btn.textContent;
+    btn.disabled = true;
     pollSeq++;
+    let exitConfirmed = false;
+    let errText = "退出失败";
     try {
       const fetcher = (window.sidecar && window.sidecar.fetch) ? window.sidecar.fetch : fetch;
       const qs = [];
       if (lastData && lastData.selectedKey) qs.push("key=" + encodeURIComponent(lastData.selectedKey));
       else if (hostWorkspaceUri) qs.push("workspace=" + encodeURIComponent(hostWorkspaceUri));
-      await fetcher("/api/exit" + (qs.length ? ("?" + qs.join("&")) : ""), { method: "POST" });
-    } catch (_) {}
+      const res = await fetcher("/api/exit" + (qs.length ? ("?" + qs.join("&")) : ""), { method: "POST" });
+      let payload = null;
+      try { payload = await res.json(); } catch (_) {}
+      if (res && res.ok && payload && payload.ok === true) {
+        exitConfirmed = true;
+      } else if (payload && payload.notFound) {
+        errText = "任务已失效";
+      } else if (payload && payload.error) {
+        errText = "无法退出";
+      }
+    } catch (_) {
+      errText = "网络异常";
+    }
+    if (!exitConfirmed) {
+      btn.textContent = errText;
+      setTimeout(function() {
+        btn.textContent = origText;
+        btn.disabled = false;
+      }, 1500);
+      poll();
+      return;
+    }
+    btn.disabled = false;
     document.getElementById("exitedView").style.display = "flex";
     document.getElementById("activeView").style.display = "none";
     lastFeedKey = "";
