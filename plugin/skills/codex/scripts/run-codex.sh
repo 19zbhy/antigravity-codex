@@ -19,7 +19,7 @@ Usage:
   run-codex.sh sync-options [skill_md_path]
   run-codex.sh list-projects
   run-codex.sh init-shared      <workspace_dir> [--exclude-state]
-  run-codex.sh list-sessions    <workspace_dir> [--limit <N>]
+  run-codex.sh list-sessions    <workspace_dir> [--limit <N>] [--offset <N>]
   run-codex.sh show-session     <session_id> [--turns <N>]
   run-codex.sh cleanup-worktree <worktree_path> [--delete-branch] [--force]
   run-codex.sh execute <workspace_dir> [<plan_file> [output_last_message_file]] [--prompt <text>] [--output <file>] [--model <name>] [--effort <level>] [--tier <priority|default|flex|fast>] [--worktree] [--structured | --schema <file>] [--no-isolate] [--verbose]
@@ -335,17 +335,28 @@ JOIN project_roots pr ON p.id = pr.project_id
 {pr_where}
 {p_order}
 """).fetchall()
+model_filter = "AND COALESCE(model, '') != 'codex-auto-review'" if "model" in cols else ""
 lines = []
 for pname, ppath in projs:
     if not pname or not ppath:
         continue
     norm = os.path.realpath(ppath).rstrip("/")
+    total = cur.execute(
+        f"""
+        SELECT COUNT(*)
+        FROM threads
+        WHERE archived = 0
+          {model_filter}
+          AND (rtrim(cwd, '/') = ? OR rtrim(cwd, '/') = ?)
+        """,
+        (ppath.rstrip("/"), norm),
+    ).fetchone()[0]
     rows = cur.execute(
         f"""
         SELECT id, {ts_expr}, {title_expr}
         FROM threads
         WHERE archived = 0
-          AND COALESCE(model, '') != 'codex-auto-review'
+          {model_filter}
           AND (rtrim(cwd, '/') = ? OR rtrim(cwd, '/') = ?)
         ORDER BY {ts_expr} DESC
         LIMIT 6
@@ -358,6 +369,8 @@ for pname, ppath in projs:
             dt = datetime.datetime.fromtimestamp(ts).strftime("%m-%d %H:%M") if isinstance(ts, (int, float)) and ts > 0 else str(ts)
             clean_title = " ".join(str(title).split())[:60]
             lines.append(f"    - {sid} | {dt} | {clean_title}")
+        if total > len(rows):
+            lines.append(f"    - __more__: {total - len(rows)}")
 conn.close()
 if lines:
     print("\n".join(lines))
@@ -1096,6 +1109,7 @@ if [[ "$MODE" == "list-sessions" ]]; then
   TARGET_WS="$1"
   shift
   LIMIT="10"
+  OFFSET="0"
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --limit)
@@ -1103,11 +1117,20 @@ if [[ "$MODE" == "list-sessions" ]]; then
         LIMIT="$2"
         shift 2
         ;;
+      --offset)
+        [[ $# -ge 2 ]] || { echo "ERROR: --offset requires a non-negative integer" >&2; exit 2; }
+        OFFSET="$2"
+        shift 2
+        ;;
       *) echo "ERROR: Unknown option '$1' for list-sessions" >&2; usage ;;
     esac
   done
   if ! [[ "$LIMIT" =~ ^[1-9][0-9]*$ ]]; then
     echo "ERROR: --limit must be a positive integer, got '$LIMIT'" >&2
+    exit 2
+  fi
+  if ! [[ "$OFFSET" =~ ^[0-9]+$ ]]; then
+    echo "ERROR: --offset must be a non-negative integer, got '$OFFSET'" >&2
     exit 2
   fi
   if [[ ! -d "$TARGET_WS" ]]; then
@@ -1121,9 +1144,9 @@ if [[ "$MODE" == "list-sessions" ]]; then
     exit 0
   fi
   if command -v python3 >/dev/null 2>&1; then
-    python3 - "$STATE_DB" "$TARGET_WS" "$LIMIT" <<'PY'
+    python3 - "$STATE_DB" "$TARGET_WS" "$LIMIT" "$OFFSET" <<'PY'
 import datetime, os, sqlite3, sys
-db_path, cwd_target, limit = sys.argv[1], os.path.realpath(sys.argv[2]), int(sys.argv[3])
+db_path, cwd_target, limit, offset = sys.argv[1], os.path.realpath(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
 try:
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
@@ -1146,6 +1169,16 @@ title_expr = f"COALESCE({', '.join(title_parts)}, '')" if title_parts else "''"
 model_expr = "COALESCE(model, '')" if "model" in cols else "''"
 model_filter = "AND COALESCE(model, '') != 'codex-auto-review'" if "model" in cols else ""
 ts_expr = "COALESCE(NULLIF(recency_at, 0), updated_at)" if "recency_at" in cols else "updated_at"
+total = cur.execute(
+    f"""
+    SELECT COUNT(*)
+    FROM threads
+    WHERE archived = 0
+      {model_filter}
+      AND (cwd = ? OR rtrim(cwd, '/') = ?)
+    """,
+    (cwd_target, cwd_target.rstrip("/")),
+).fetchone()[0]
 cur.execute(
     f"""
     SELECT id, {ts_expr}, {model_expr}, {title_expr}
@@ -1154,9 +1187,9 @@ cur.execute(
       {model_filter}
       AND (cwd = ? OR rtrim(cwd, '/') = ?)
     ORDER BY {ts_expr} DESC
-    LIMIT ?
+    LIMIT ? OFFSET ?
     """,
-    (cwd_target, cwd_target.rstrip("/"), limit),
+    (cwd_target, cwd_target.rstrip("/"), limit, offset),
 )
 rows = cur.fetchall()
 conn.close()
@@ -1167,13 +1200,16 @@ else:
         dt = datetime.datetime.fromtimestamp(ts).strftime("%m-%d %H:%M") if isinstance(ts, (int, float)) and ts > 0 else str(ts)
         clean_title = " ".join(str(title).split())[:80]
         print(f"{sid} | {dt} | {model or 'default'} | {clean_title}")
+    remaining = total - offset - len(rows)
+    if remaining > 0:
+        print(f"... (more: {remaining}, next_offset: {offset + len(rows)}, total: {total})")
 PY
   elif command -v sqlite3 >/dev/null 2>&1; then
     ESCAPED_WS="${TARGET_WS//\'/\'\'}"
     sqlite3 -readonly -separator ' | ' "$STATE_DB" \
-      "SELECT id, strftime('%m-%d %H:%M', COALESCE(NULLIF(recency_at, 0), updated_at), 'unixepoch', 'localtime'), COALESCE(model, 'default'), replace(replace(substr(COALESCE(NULLIF(name, ''), NULLIF(title, ''), preview, ''), 1, 80), char(10), ' '), char(13), ' ') FROM threads WHERE archived = 0 AND COALESCE(model, '') != 'codex-auto-review' AND rtrim(cwd, '/') = '${ESCAPED_WS%/}' ORDER BY COALESCE(NULLIF(recency_at, 0), updated_at) DESC LIMIT ${LIMIT};" 2>/dev/null || \
+      "SELECT id, strftime('%m-%d %H:%M', COALESCE(NULLIF(recency_at, 0), updated_at), 'unixepoch', 'localtime'), COALESCE(model, 'default'), replace(replace(substr(COALESCE(NULLIF(name, ''), NULLIF(title, ''), preview, ''), 1, 80), char(10), ' '), char(13), ' ') FROM threads WHERE archived = 0 AND COALESCE(model, '') != 'codex-auto-review' AND rtrim(cwd, '/') = '${ESCAPED_WS%/}' ORDER BY COALESCE(NULLIF(recency_at, 0), updated_at) DESC LIMIT ${LIMIT} OFFSET ${OFFSET};" 2>/dev/null || \
     sqlite3 -readonly -separator ' | ' "$STATE_DB" \
-      "SELECT id, strftime('%m-%d %H:%M', updated_at, 'unixepoch', 'localtime'), COALESCE(model, 'default'), replace(replace(substr(COALESCE(NULLIF(title, ''), preview, ''), 1, 80), char(10), ' '), char(13), ' ') FROM threads WHERE archived = 0 AND COALESCE(model, '') != 'codex-auto-review' AND rtrim(cwd, '/') = '${ESCAPED_WS%/}' ORDER BY updated_at DESC LIMIT ${LIMIT};"
+      "SELECT id, strftime('%m-%d %H:%M', updated_at, 'unixepoch', 'localtime'), COALESCE(model, 'default'), replace(replace(substr(COALESCE(NULLIF(title, ''), preview, ''), 1, 80), char(10), ' '), char(13), ' ') FROM threads WHERE archived = 0 AND COALESCE(model, '') != 'codex-auto-review' AND rtrim(cwd, '/') = '${ESCAPED_WS%/}' ORDER BY updated_at DESC LIMIT ${LIMIT} OFFSET ${OFFSET};"
   else
     echo "ERROR: Neither python3 nor sqlite3 is available to read $STATE_DB" >&2
     exit 127

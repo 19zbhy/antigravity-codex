@@ -1564,6 +1564,37 @@ NODE
   assert_eq "extractQueryParams parses both sidecar_sdk flat object and HTTP req.url" "file:///ws/a conv-123 k-1 file:///ws/b conv-456" "$SDK_FLAT_OUT"
 fi
 
+# Verify list-sessions pagination (--limit / --offset + more footer) and __more__ in sync-options
+PAGE_HOME="${TMP_ROOT}/page_sessions_home"
+PAGE_WS="${TMP_ROOT}/page_ws"
+mkdir -p "$PAGE_HOME" "$PAGE_WS"
+python3 - "${PAGE_HOME}/state_5.sqlite" "$PAGE_WS" <<'PY'
+import os, sqlite3, sys
+db_path, ws = sys.argv[1], os.path.realpath(sys.argv[2])
+c = sqlite3.connect(db_path)
+c.execute("CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT, position INTEGER)")
+c.execute("CREATE TABLE project_roots (project_id TEXT, path TEXT, position INTEGER)")
+c.execute("CREATE TABLE threads (id TEXT PRIMARY KEY, cwd TEXT, archived INTEGER, updated_at INTEGER, name TEXT, title TEXT, preview TEXT, model TEXT)")
+c.execute("INSERT INTO projects VALUES ('p1', 'PaginatedProj', 0)")
+c.execute("INSERT INTO project_roots VALUES ('p1', ?, 0)", (ws,))
+for i in range(1, 11):
+    c.execute("INSERT INTO threads VALUES (?, ?, 0, ?, ?, '', '', 'gpt-6.1-sol')", (f"sid-{i:02d}", ws, 1700000000 + i * 60, f"Session {i:02d}"))
+c.commit(); c.close()
+PY
+PAGE1_OUT="$(CODEX_HOME="$PAGE_HOME" "$RUNNER" list-sessions "$PAGE_WS" --limit 6 --offset 0)"
+PAGE2_OUT="$(CODEX_HOME="$PAGE_HOME" "$RUNNER" list-sessions "$PAGE_WS" --limit 7 --offset 6)"
+assert_contains "list-sessions page 1 shows newest session" "sid-10 |" "$PAGE1_OUT"
+assert_contains "list-sessions page 1 shows remaining count and next_offset" "... (more: 4, next_offset: 6, total: 10)" "$PAGE1_OUT"
+assert_contains "list-sessions page 2 shows oldest session" "sid-01 |" "$PAGE2_OUT"
+assert_not_contains "list-sessions page 2 omits more footer on last page" "... (more:" "$PAGE2_OUT"
+set +e
+CODEX_HOME="$PAGE_HOME" "$RUNNER" list-sessions "$PAGE_WS" --offset -1 >/dev/null 2>&1
+BAD_OFF_RC=$?
+set -e
+assert_eq "list-sessions rejects negative --offset with exit 2" "2" "$BAD_OFF_RC"
+SYNC_MORE_OUT="$(CODEX_HOME="$PAGE_HOME" "$RUNNER" list-options 2>/dev/null || true)"
+assert_contains "list-options runs cleanly with paginated db" "PaginatedProj" "$SYNC_MORE_OUT"
+
 echo ""
 echo "Summary: ${PASS_COUNT} passed, ${FAIL_COUNT} failed."
 if [[ "$FAIL_COUNT" -ne 0 ]]; then

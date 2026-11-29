@@ -35,10 +35,12 @@ description: >-
 2. **若用户选择了某个 Codex 项目（1 轮极速弹出对话选择 + 自动共享状态）**：
    - 将该项目路径作为本次任务的 `<workspace_dir>`。
    - **优先直接使用下方快照里的 `- project_sessions:` 预同步列表（零额外命令轮次，省去一次 `list-sessions` 往返！）**：
-     - 若下方 `- project_sessions:` 中已有该项目的最近对话，**不要先跑 `list-sessions`**，直接在本轮并行读取 `<project_path>/.agents/state.md`（若存在）并调用 `ask_question` 弹出单选卡片（标题：`选择「<项目名>」中的对话`；选项简洁无重复前缀、无冗余括号）：
+     - 若下方 `- project_sessions:` 中已有该项目的最近对话，**不要先跑 `list-sessions`**，直接在本轮并行读取 `<project_path>/.agents/state.md`（若存在）并调用 `ask_question` 弹出单选卡片（标题：`选择「<项目名>」中的对话`；**严格控制在最多 9 个选项**，确保每项都有 `1`–`9` 快捷键序号，选项简洁无重复前缀、无冗余括号）：
        - `(Recommended) 新建对话`
-       - 逐条列出缓存的 `<对话名> · <时间>`（例如 `重构登录模块 · 11-27 21:38`，**不要**每条都重复写“继续老会话：”）
-       - `刷新对话列表`（仅当用户点此项，或快照中无该项目缓存时，才运行 `run-codex.sh list-sessions "<project_path>" --limit 8` 实时查库并重新弹窗）
+       - 逐条列出缓存的 `<对话名> · <时间>`（最多 6 条，例如 `重构登录模块 · 11-27 21:38`，**不要**每条都重复写“继续老会话：”）
+       - 若快照中该项目下存在 `- __more__: N`（表示还有更早的历史对话）：放 `更多对话（还有 N 条）`
+       - `刷新对话列表`（仅当用户点此项，或快照中无该项目缓存时，才运行 `run-codex.sh list-sessions "<project_path>" --limit 6` 实时查库并重新弹窗）
+     - **翻页查看任意历史对话**：当用户选中 `更多对话（还有 N 条）` 时，运行 `run-codex.sh list-sessions "<project_path>" --limit 7 --offset <next_offset>`（Windows 为 `-Limit 7 -Offset <next_offset>`，`toolSummary` 填 `加载更多历史对话`；首次翻页 `next_offset` 为 `6`，后续按输出尾行 `next_offset:` 递增），再弹出下一页单选卡片（每页最多 9 个选项：本页最多 7 条 `<对话名> · <时间>` + 若输出尾行仍有 `more: M` 则放 `更多对话（还有 M 条）` + `返回第 1 页`），支持一直翻到该项目下的任意一条历史对话！
      - **不默认自动 `init-shared`**：仅当项目已存在 `.agents/state.md` 时顺手读取；不要在普通任务里擅自运行 `init-shared` 创建 `.agents/` 目录（仅在用户明确要求「开启双端共享」时再执行）。
      - **选「使用当前工作区」且用户未提及接力老对话时**：直接进入 Phase 1，**不要**额外调用 `list-sessions` 浪费轮次。
    - 当用户选中某条老会话时：

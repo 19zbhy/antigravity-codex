@@ -60,6 +60,9 @@ param(
   [int]$Limit = 10,
 
   [Parameter(Mandatory = $false)]
+  [int]$Offset = 0,
+
+  [Parameter(Mandatory = $false)]
   [int]$Turns = 10,
 
   [Parameter(Mandatory = $false)]
@@ -226,8 +229,13 @@ try:
     for pname, ppath in projs:
         if not pname or not ppath: continue
         norm = os.path.realpath(ppath).rstrip("\\/")
+        model_filter = "AND COALESCE(model, '') != 'codex-auto-review'" if "model" in cols else ""
+        total = cur.execute(
+            f"SELECT COUNT(*) FROM threads WHERE archived = 0 {model_filter} AND (rtrim(rtrim(cwd, '/'), '\\') = ? OR rtrim(rtrim(cwd, '/'), '\\') = ?)",
+            (ppath.rstrip("\\/"), norm),
+        ).fetchone()[0]
         rows = cur.execute(
-            f"SELECT id, {ts_expr}, {title_expr} FROM threads WHERE archived = 0 AND COALESCE(model, '') != 'codex-auto-review' AND (rtrim(rtrim(cwd, '/'), '\\') = ? OR rtrim(rtrim(cwd, '/'), '\\') = ?) ORDER BY {ts_expr} DESC LIMIT 6",
+            f"SELECT id, {ts_expr}, {title_expr} FROM threads WHERE archived = 0 {model_filter} AND (rtrim(rtrim(cwd, '/'), '\\') = ? OR rtrim(rtrim(cwd, '/'), '\\') = ?) ORDER BY {ts_expr} DESC LIMIT 6",
             (ppath.rstrip("\\/"), norm),
         ).fetchall()
         if rows:
@@ -235,6 +243,8 @@ try:
             for sid, ts, title in rows:
                 dt = datetime.datetime.fromtimestamp(ts).strftime("%m-%d %H:%M") if isinstance(ts, (int, float)) and ts > 0 else str(ts)
                 print(f"    - {sid} | {dt} | {' '.join(str(title).split())[:60]}")
+            if total > len(rows):
+                print(f"    - __more__: {total - len(rows)}")
     conn.close()
 except Exception:
     pass
@@ -878,6 +888,10 @@ if ($Mode -eq "list-sessions") {
     Write-Error "ERROR: -Limit must be a positive integer."
     exit 2
   }
+  if ($Offset -lt 0) {
+    Write-Error "ERROR: -Offset must be a non-negative integer."
+    exit 2
+  }
   if ([string]::IsNullOrWhiteSpace($WorkspaceDir) -or -not (Test-Path -LiteralPath $WorkspaceDir -PathType Container)) {
     Write-Error "ERROR: Workspace directory does not exist: $WorkspaceDir"
     exit 2
@@ -893,7 +907,7 @@ if ($Mode -eq "list-sessions") {
   if ($pyCmd) {
     $pyCode = @'
 import datetime, os, sqlite3, sys
-db_path, cwd_target, limit = sys.argv[1], os.path.realpath(sys.argv[2]).rstrip("\\/"), int(sys.argv[3])
+db_path, cwd_target, limit, offset = sys.argv[1], os.path.realpath(sys.argv[2]).rstrip("\\/"), int(sys.argv[3]), int(sys.argv[4])
 try:
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
@@ -916,9 +930,13 @@ title_expr = f"COALESCE({', '.join(title_parts)}, '')" if title_parts else "''"
 model_expr = "COALESCE(model, '')" if "model" in cols else "''"
 model_filter = "AND COALESCE(model, '') != 'codex-auto-review'" if "model" in cols else ""
 ts_expr = "COALESCE(NULLIF(recency_at, 0), updated_at)" if "recency_at" in cols else "updated_at"
+total = cur.execute(
+    f"SELECT COUNT(*) FROM threads WHERE archived = 0 {model_filter} AND rtrim(rtrim(cwd, '/'), '\\') = ?",
+    (cwd_target,),
+).fetchone()[0]
 cur.execute(
-    f"SELECT id, {ts_expr}, {model_expr}, {title_expr} FROM threads WHERE archived = 0 {model_filter} AND rtrim(rtrim(cwd, '/'), '\\') = ? ORDER BY {ts_expr} DESC LIMIT ?",
-    (cwd_target, limit),
+    f"SELECT id, {ts_expr}, {model_expr}, {title_expr} FROM threads WHERE archived = 0 {model_filter} AND rtrim(rtrim(cwd, '/'), '\\') = ? ORDER BY {ts_expr} DESC LIMIT ? OFFSET ?",
+    (cwd_target, limit, offset),
 )
 rows = cur.fetchall()
 conn.close()
@@ -928,8 +946,11 @@ else:
     for sid, ts, model, title in rows:
         dt = datetime.datetime.fromtimestamp(ts).strftime("%m-%d %H:%M") if isinstance(ts, (int, float)) and ts > 0 else str(ts)
         print(f"{sid} | {dt} | {model or 'default'} | {' '.join(str(title).split())[:80]}")
+    remaining = total - offset - len(rows)
+    if remaining > 0:
+        print(f"... (more: {remaining}, next_offset: {offset + len(rows)}, total: {total})")
 '@
-    & $pyCmd.Source -c $pyCode $stateDb $targetWs $Limit
+    & $pyCmd.Source -c $pyCode $stateDb $targetWs $Limit $Offset
   } else {
     Write-Error "ERROR: python/python3 is required to query $stateDb on Windows."
     exit 127
