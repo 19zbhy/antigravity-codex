@@ -30,9 +30,7 @@
   <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg" alt="Platforms" />
 </p>
 
-### Live Demo: End-to-End `/codex` Thread Handoff & Real-Time Console
-
-https://github.com/user-attachments/assets/94c15762-28af-4f1e-bdff-c7f8d3db9740
+https://github.com/user-attachments/assets/f5c1a63c-cc3d-402e-a47c-b5ddc15b8832
 
 > [!NOTE]
 > Independent community project. Not affiliated with or endorsed by Google, Antigravity, or OpenAI. See [SECURITY.md](./SECURITY.md) and [CHANGELOG.md](./CHANGELOG.md).
@@ -181,24 +179,22 @@ Keeping `antigravity-codex` as a native plugin + shell/PowerShell runner means z
 antigravity-codex/
 ├── README.md                                  # Chinese documentation (default)
 ├── LICENSE                                    # MIT License
-├── install.sh                                 # macOS / Linux installer (--dry-run / --uninstall)
-├── install.ps1                                # Windows PowerShell installer (-DryRun / -Uninstall)
-├── assets/
-│   ├── logo.svg
-│   ├── workflow-preview-en.png                # English workflow banner
-│   ├── workflow-preview-zh.png                # Chinese workflow banner
-│   └── codex-picker-preview.png               # 1-turn picker UI preview
 ├── docs/
 │   ├── README.en.md                           # English documentation
+│   ├── COMPATIBILITY.md                       # Verification matrix, dependencies & rollback
 │   ├── SECURITY.md                            # Sandbox & security policy
 │   ├── CHANGELOG.md                           # Release history
 │   ├── INSTALL_WITH_ANTIGRAVITY.md            # Agent-native drag-and-drop install SOP
-│   └── SHARED_WORKSPACE.md                    # Bidirectional shared workspace guide
+│   ├── SHARED_WORKSPACE.md                    # Bidirectional shared workspace guide
+│   └── assets/                                # Logo, slogan & preview screenshots
 ├── plugin/                                    # Clean plugin template (zero personal paths)
+│   ├── install.sh                             # macOS / Linux installer (--dry-run / --uninstall)
+│   ├── install.ps1                            # Windows PowerShell installer (-DryRun / -Uninstall)
 │   ├── plugin.json
 │   ├── README.md
 │   ├── assets/logo.svg
 │   ├── rules/AGENTS.md                        # Lightweight /codex 1-turn picker preload
+│   ├── sidecars/codex-console/                # Side-pane Codex Console & live monitor
 │   └── skills/codex/
 │       ├── SKILL.md                           # /codex workflow skill definition
 │       ├── resources/
@@ -211,8 +207,9 @@ antigravity-codex/
 │           ├── run-codex.sh                   # macOS / Linux runner (Bash 3.2 safe)
 │           └── run-codex.ps1                  # Windows PowerShell runner
 └── tests/
-    ├── test-run-codex.sh                      # 111-assertion Bash regression suite
-    └── test-run-codex.ps1                     # Windows PowerShell regression suite
+    ├── test-run-codex.sh                      # 149-assertion Bash regression suite
+    ├── test-run-codex.ps1                     # Windows PowerShell regression suite
+    └── check-docs.py                          # Docs & version consistency checks
 ```
 </details>
 

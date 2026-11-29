@@ -30,9 +30,7 @@
   <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg" alt="Platforms" />
 </p>
 
-### 实拍演示：一镜到底体验 `/codex` 接力老对话与实时控制台
-
-https://github.com/user-attachments/assets/94c15762-28af-4f1e-bdff-c7f8d3db9740
+https://github.com/user-attachments/assets/f5c1a63c-cc3d-402e-a47c-b5ddc15b8832
 
 > [!NOTE]
 > 本项目为独立开源社区作品，与 Google、Antigravity 或 OpenAI 无官方关联或背书。安全边界与版本记录见 [SECURITY.md](./docs/SECURITY.md) 和 [CHANGELOG.md](./docs/CHANGELOG.md)。
@@ -181,24 +179,22 @@ Codex 桌面端运行期间会对最近打开过的线程持有独占写锁（`a
 antigravity-codex/
 ├── README.md                                  # 简体中文主文档
 ├── LICENSE                                    # MIT 开源协议
-├── install.sh                                 # macOS / Linux 安装器（支持 --dry-run / --uninstall）
-├── install.ps1                                # Windows PowerShell 安装器（支持 -DryRun / -Uninstall）
-├── assets/
-│   ├── logo.svg                               # 插件图标
-│   ├── workflow-preview-zh.png                # 中文工作流全景图
-│   ├── workflow-preview-en.png                # 英文工作流全景图
-│   └── codex-picker-preview.png               # /codex 1 轮选单效果预览图
 ├── docs/
 │   ├── README.en.md                           # English documentation
+│   ├── COMPATIBILITY.md                       # 平台实测矩阵、能力依赖与升级回滚
 │   ├── SECURITY.md                            # 沙箱与安全策略说明
 │   ├── CHANGELOG.md                           # 版本更新日志
 │   ├── INSTALL_WITH_ANTIGRAVITY.md            # 拖入 Antigravity 自动部署指南
-│   └── SHARED_WORKSPACE.md                    # 双端共享工作区详细说明
+│   ├── SHARED_WORKSPACE.md                    # 双端共享工作区详细说明
+│   └── assets/                                # Logo、Slogan 与预览截图
 ├── plugin/                                    # 干净的插件模板（无任何个人路径）
+│   ├── install.sh                             # macOS / Linux 安装器（支持 --dry-run / --uninstall）
+│   ├── install.ps1                            # Windows PowerShell 安装器（支持 -DryRun / -Uninstall）
 │   ├── plugin.json
 │   ├── README.md
 │   ├── assets/logo.svg
 │   ├── rules/AGENTS.md                        # 极轻量 /codex 1 轮选单预热规则
+│   ├── sidecars/codex-console/                # 右侧「Codex 控制台」与实时对话监控面板
 │   └── skills/codex/
 │       ├── SKILL.md                           # /codex 协同技能定义
 │       ├── resources/
@@ -211,8 +207,9 @@ antigravity-codex/
 │           ├── run-codex.sh                   # macOS / Linux 执行器（兼容 Bash 3.2）
 │           └── run-codex.ps1                  # Windows PowerShell 执行器
 └── tests/
-    ├── test-run-codex.sh                      # 111 项 Bash 回归测试套件
-    └── test-run-codex.ps1                     # Windows PowerShell 回归测试套件
+    ├── test-run-codex.sh                      # 149 项 Bash 回归测试套件
+    ├── test-run-codex.ps1                     # Windows PowerShell 回归测试套件
+    └── check-docs.py                          # 文档与版本号一致性校验
 ```
 </details>
 
