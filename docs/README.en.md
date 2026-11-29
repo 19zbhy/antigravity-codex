@@ -109,10 +109,12 @@ cd antigravity-codex
 # Clean uninstall anytime: .\install.ps1 -Uninstall
 ```
 
-Verify everything is green after installation:
+Verify everything is green after installation (prints installed plugin version and environment status):
 ```bash
 ~/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh doctor
 ```
+
+> **Upgrade & Rollback**: Run `git pull && ./install.sh` (`.\install.ps1` on Windows) to upgrade — only plugin files are replaced; `~/.codex/config.toml` and workspace files are untouched. To roll back, run `git checkout v1.0.0 && ./install.sh`. See [COMPATIBILITY.md](./COMPATIBILITY.md) for the platform verification & dependency matrix.
 
 ---
 

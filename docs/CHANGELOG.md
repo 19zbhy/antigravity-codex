@@ -2,6 +2,19 @@
 
 All notable changes to `antigravity-codex` are documented in this file.
 
+## [1.1.0] - 2026-11-29
+
+### Added
+- **Optional `Codex 控制台` Native Sidecar Panel**: Opt-in Antigravity auxiliary side pane (`plugin/sidecars/codex-console/`) using official `sidecar_sdk`, displaying live `/codex` mode & locked config, bound project & friendly thread title, real-time run timer / telemetry / `git diff --stat`, CLI & desktop lock status, and 1-click `退出 /codex` / `切换配置 (/codex)` actions.
+- **Immediate Status Sync (`set-status`)**: New lightweight `set-status` subcommand in `run-codex.sh` and `run-codex.ps1` syncs selected project, session title, and exit state to the console panel immediately after Phase 0 selection.
+- **Compatibility, Upgrade & Rollback Guide**: Added `docs/COMPATIBILITY.md` with honest real-device vs. CI verification matrix, capability dependencies, and upgrade/rollback steps.
+- **Docs Consistency CI Check**: Added automated CI verification (`tests/check-docs.py`) validating version alignment (`plugin.json` vs `CHANGELOG.md`), local links, and copy-button/code-block consistency on the landing page.
+
+### Improved
+- **`doctor` Version & Schema Diagnostics**: `run-codex doctor` now prints installed plugin version and platform, and inspects `state_5.sqlite` schema (`projects`, `project_roots`, `threads`) to clearly distinguish healthy, missing-helper, and schema-incompatible states.
+- **Graceful SQLite Schema Degradation**: `emit_projects` and `emit_project_sessions` verify expected tables/columns via `sqlite_master` and `PRAGMA table_info` before querying so future Codex schema changes degrade cleanly to current workspace mode.
+- **Faster Workflow Execution**: Broadened Fast Path for single-feature tweaks, removed automatic `init-shared` overhead on ordinary tasks, and streamlined Phase 4 final review.
+
 ## [1.0.0] - 2026-11-28
 
 ### Added

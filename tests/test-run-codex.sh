@@ -671,6 +671,23 @@ EOF
   assert_eq "ChatGPT.app + unknown app-server invokes osascript zero times" "0" "$(wc -l < "$OSA_LOG" | tr -d ' ')"
 fi
 
+# 11e. Incompatible state_5.sqlite schema degrades gracefully in doctor and list-projects
+BAD_DB_HOME="${TMP_ROOT}/bad_schema_home"
+mkdir -p "$BAD_DB_HOME"
+cp "${CODEX_HOME_1}/config.toml" "${BAD_DB_HOME}/config.toml"
+/usr/bin/python3 - "${BAD_DB_HOME}/state_5.sqlite" <<'PY'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute("CREATE TABLE unrelated_only (id TEXT)")
+c.commit()
+c.close()
+PY
+BAD_DOC_OUT="$(CODEX_HOME="$BAD_DB_HOME" "$RUNNER" doctor 2>&1)"
+assert_contains "doctor prints plugin version" "plugin: antigravity-codex v" "$BAD_DOC_OUT"
+assert_contains "doctor reports incompatible state_5.sqlite schema gracefully" "schema incompatible" "$BAD_DOC_OUT"
+BAD_PROJ_OUT="$(CODEX_HOME="$BAD_DB_HOME" "$RUNNER" list-projects 2>&1)"
+assert_contains "list-projects degrades gracefully on incompatible schema" "No Codex projects found" "$BAD_PROJ_OUT"
+
 echo ""
 echo "Summary: ${PASS_COUNT} passed, ${FAIL_COUNT} failed."
 if [[ "$FAIL_COUNT" -ne 0 ]]; then

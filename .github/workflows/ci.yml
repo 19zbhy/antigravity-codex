@@ -21,6 +21,8 @@ jobs:
           bash -n install.sh
           bash -n plugin/skills/codex/scripts/run-codex.sh
           bash -n tests/test-run-codex.sh
+      - name: Run docs consistency checks
+        run: python3 tests/check-docs.py
       - name: Run regression tests
         run: bash tests/test-run-codex.sh
 

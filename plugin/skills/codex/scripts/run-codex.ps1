@@ -305,6 +305,17 @@ if ($Mode -eq "doctor") {
   $ErrorActionPreference = "Continue"
   try {
     Write-Output "=== antigravity-codex doctor ==="
+    $scriptDirDoc = Split-Path -Parent $PSCommandPath
+    $pluginRootDoc = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $scriptDirDoc))
+    $pluginJsonDoc = Join-Path $pluginRootDoc "plugin.json"
+    $pluginVerDoc = "unknown"
+    if (Test-Path -LiteralPath $pluginJsonDoc) {
+      try {
+        $pj = Get-Content -LiteralPath $pluginJsonDoc -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($pj.version) { $pluginVerDoc = $pj.version }
+      } catch {}
+    }
+    Write-Output "  [OK]   plugin: antigravity-codex v$pluginVerDoc (Windows PowerShell $($PSVersionTable.PSVersion))"
     $codexBin = Get-Command codex -ErrorAction SilentlyContinue
     if ($codexBin) {
       $verLines = @(& codex --version 2>&1)
@@ -350,8 +361,14 @@ if ($Mode -eq "doctor") {
 
     $stateDb = Join-Path $codexDir "state_5.sqlite"
     if (Test-Path -LiteralPath $stateDb) {
-      $projCount = (Get-CodexProjectLines).Count
-      Write-Output "  [OK]   state_5.sqlite: found ($projCount Codex projects)"
+      $pyCmd = Get-Command python -ErrorAction SilentlyContinue
+      if (-not $pyCmd) { $pyCmd = Get-Command python3 -ErrorAction SilentlyContinue }
+      if ($pyCmd) {
+        $projCount = (Get-CodexProjectLines).Count
+        Write-Output "  [OK]   state_5.sqlite: found ($projCount Codex projects)"
+      } else {
+        Write-Output "  [WARN] state_5.sqlite: found, but python3 unavailable (project/session lookup degraded; core execute/review still works)"
+      }
     } else {
       Write-Output "  [WARN] state_5.sqlite: not found (Codex Desktop project/session lookup unavailable)"
     }

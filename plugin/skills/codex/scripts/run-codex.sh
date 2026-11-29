@@ -260,14 +260,23 @@ try:
 except sqlite3.OperationalError:
     conn = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro&immutable=1", uri=True)
 cur = conn.cursor()
-cur.execute("""
+tables = {r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+if not {"projects", "project_roots"}.issubset(tables):
+    conn.close()
+    sys.exit(0)
+p_cols = {r[1] for r in cur.execute("PRAGMA table_info(projects)").fetchall()}
+pr_cols = {r[1] for r in cur.execute("PRAGMA table_info(project_roots)").fetchall()}
+if not {"id", "name"}.issubset(p_cols) or not {"project_id", "path"}.issubset(pr_cols):
+    conn.close()
+    sys.exit(0)
+order_clause = "ORDER BY p.position ASC" if "position" in p_cols else "ORDER BY p.name ASC"
+where_clause = "WHERE pr.position = (SELECT MIN(pr2.position) FROM project_roots pr2 WHERE pr2.project_id = p.id)" if "position" in pr_cols else ""
+cur.execute(f"""
 SELECT p.name, pr.path
 FROM projects p
 JOIN project_roots pr ON p.id = pr.project_id
-WHERE pr.position = (
-  SELECT MIN(pr2.position) FROM project_roots pr2 WHERE pr2.project_id = p.id
-)
-ORDER BY p.position ASC
+{where_clause}
+{order_clause}
 """)
 for name, path in cur.fetchall():
     if name and path:
@@ -304,7 +313,14 @@ try:
 except sqlite3.OperationalError:
     conn = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro&immutable=1", uri=True)
 cur = conn.cursor()
+tables = {r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+if not {"projects", "project_roots", "threads"}.issubset(tables):
+    conn.close()
+    sys.exit(0)
 cols = {r[1] for r in cur.execute("PRAGMA table_info(threads)").fetchall()}
+if not {"id", "cwd", "archived"}.issubset(cols):
+    conn.close()
+    sys.exit(0)
 title_expr = "COALESCE(NULLIF(name, ''), NULLIF(title, ''), preview, '')" if "name" in cols else "COALESCE(NULLIF(title, ''), preview, '')"
 ts_expr = "COALESCE(NULLIF(recency_at, 0), updated_at)" if "recency_at" in cols else "updated_at"
 projs = cur.execute("""
@@ -476,6 +492,12 @@ shift
 if [[ "$MODE" == "doctor" ]]; then
   FAILURES=0
   echo "=== antigravity-codex doctor ==="
+  PLUGIN_JSON_PATH="$(cd "${SCRIPT_DIR}/../../.." 2>/dev/null && pwd)/plugin.json"
+  PLUGIN_VER="unknown"
+  if [[ -f "$PLUGIN_JSON_PATH" ]]; then
+    PLUGIN_VER="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$PLUGIN_JSON_PATH" | head -n 1)"
+  fi
+  echo "  [OK]   plugin: antigravity-codex v${PLUGIN_VER:-unknown} ($(uname -s 2>/dev/null || echo unknown)/$(uname -m 2>/dev/null || echo unknown))"
   if command -v codex >/dev/null 2>&1; then
     CODEX_BIN_PATH="$(command -v codex)"
     CODEX_VER="$(codex --version 2>&1 | head -n 1 || true)"
@@ -517,8 +539,44 @@ if [[ "$MODE" == "doctor" ]]; then
   fi
 
   if [[ -f "${CODEX_DIR}/state_5.sqlite" ]]; then
-    PROJ_COUNT="$(emit_projects | wc -l | tr -d '[:space:]')"
-    echo "  [OK]   state_5.sqlite: found (${PROJ_COUNT:-0} Codex projects)"
+    DOC_PY="$(for c in "$(command -v python3 2>/dev/null || true)" "/usr/bin/python3"; do if [[ -n "$c" && -x "$c" ]] && "$c" -c "import sqlite3" >/dev/null 2>&1; then printf '%s' "$c"; break; fi; done)"
+    if [[ -n "$DOC_PY" ]]; then
+      SCHEMA_CHECK="$("$DOC_PY" - "${CODEX_DIR}/state_5.sqlite" <<'PY' 2>/dev/null || echo "CORRUPT"
+import sqlite3, sys
+try:
+    conn = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
+    conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+except sqlite3.OperationalError:
+    conn = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro&immutable=1", uri=True)
+cur = conn.cursor()
+tables = {r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+missing = sorted({"projects", "project_roots", "threads"} - tables)
+if missing:
+    print("INCOMPATIBLE:missing tables " + ",".join(missing))
+else:
+    tcols = {r[1] for r in cur.execute("PRAGMA table_info(threads)").fetchall()}
+    mcols = sorted({"id", "cwd", "archived"} - tcols)
+    if mcols:
+        print("INCOMPATIBLE:missing thread columns " + ",".join(mcols))
+    else:
+        print("OK")
+conn.close()
+PY
+)"
+      if [[ "$SCHEMA_CHECK" == "OK" ]]; then
+        PROJ_COUNT="$(emit_projects | wc -l | tr -d '[:space:]')"
+        echo "  [OK]   state_5.sqlite: schema compatible (${PROJ_COUNT:-0} Codex projects)"
+      elif [[ "$SCHEMA_CHECK" == INCOMPATIBLE:* ]]; then
+        echo "  [WARN] state_5.sqlite: schema incompatible (${SCHEMA_CHECK#INCOMPATIBLE:}) — degraded to current workspace mode"
+      else
+        echo "  [WARN] state_5.sqlite: unreadable or corrupted — degraded to current workspace mode"
+      fi
+    elif command -v sqlite3 >/dev/null 2>&1; then
+      PROJ_COUNT="$(emit_projects | wc -l | tr -d '[:space:]')"
+      echo "  [OK]   state_5.sqlite: found via sqlite3 (${PROJ_COUNT:-0} Codex projects)"
+    else
+      echo "  [WARN] state_5.sqlite: found, but python3/sqlite3 unavailable (project/session lookup degraded; core execute/review still works)"
+    fi
   else
     echo "  [WARN] state_5.sqlite: not found (Codex Desktop project/session lookup unavailable)"
   fi

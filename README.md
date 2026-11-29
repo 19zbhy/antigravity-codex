@@ -109,10 +109,12 @@ cd antigravity-codex
 # 随时一键干净卸载：.\install.ps1 -Uninstall
 ```
 
-安装完成后可跑一句一键体检确认环境全绿：
+安装完成后可跑一句一键体检确认环境全绿（支持查看已安装插件版本与环境状态）：
 ```bash
 ~/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh doctor
 ```
+
+> **升级与回滚**：更新时进入仓库执行 `git pull && ./install.sh`（Windows 为 `.\install.ps1`），仅覆盖插件目录，绝不改动你的 `~/.codex/config.toml` 或项目源码；如需回滚旧版可 `git checkout v1.0.0 && ./install.sh`。各平台实测状态与依赖矩阵见 [docs/COMPATIBILITY.md](./docs/COMPATIBILITY.md)。
 
 ---
 
