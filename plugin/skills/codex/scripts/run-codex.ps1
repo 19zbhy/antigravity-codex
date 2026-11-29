@@ -63,6 +63,9 @@ param(
   [int]$Offset = 0,
 
   [Parameter(Mandatory = $false)]
+  [switch]$All,
+
+  [Parameter(Mandatory = $false)]
   [int]$Turns = 10,
 
   [Parameter(Mandatory = $false)]
@@ -216,20 +219,37 @@ try:
     except sqlite3.OperationalError:
         conn = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro&immutable=1", uri=True)
     cur = conn.cursor()
+    tables = {r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    if "threads" not in tables:
+        conn.close()
+        sys.exit(0)
     cols = {r[1] for r in cur.execute("PRAGMA table_info(threads)").fetchall()}
     title_expr = "COALESCE(NULLIF(name, ''), NULLIF(title, ''), preview, '')" if "name" in cols else "COALESCE(NULLIF(title, ''), preview, '')"
     ts_expr = "COALESCE(NULLIF(recency_at, 0), updated_at)" if "recency_at" in cols else "updated_at"
-    projs = cur.execute("""
-    SELECT p.name, pr.path
-    FROM projects p
-    JOIN project_roots pr ON p.id = pr.project_id
-    WHERE pr.position = (SELECT MIN(pr2.position) FROM project_roots pr2 WHERE pr2.project_id = p.id)
-    ORDER BY p.position ASC
-    """).fetchall()
+    model_filter = "AND COALESCE(model, '') != 'codex-auto-review'" if "model" in cols else ""
+    all_total = cur.execute(f"SELECT COUNT(*) FROM threads WHERE archived = 0 {model_filter}").fetchone()[0]
+    all_rows = cur.execute(
+        f"SELECT id, {ts_expr}, COALESCE(cwd, ''), {title_expr} FROM threads WHERE archived = 0 {model_filter} ORDER BY {ts_expr} DESC LIMIT 6"
+    ).fetchall()
+    if all_rows:
+        print("  - __all__:")
+        for sid, ts, cwd_val, title in all_rows:
+            dt = datetime.datetime.fromtimestamp(ts).strftime("%m-%d %H:%M") if isinstance(ts, (int, float)) and ts > 0 else str(ts)
+            print(f"    - {sid} | {dt} | {' '.join(str(cwd_val).split())} | {' '.join(str(title).split())[:60]}")
+        if all_total > len(all_rows):
+            print(f"    - __more__: {all_total - len(all_rows)}")
+    projs = []
+    if {"projects", "project_roots"}.issubset(tables):
+        projs = cur.execute("""
+        SELECT p.name, pr.path
+        FROM projects p
+        JOIN project_roots pr ON p.id = pr.project_id
+        WHERE pr.position = (SELECT MIN(pr2.position) FROM project_roots pr2 WHERE pr2.project_id = p.id)
+        ORDER BY p.position ASC
+        """).fetchall()
     for pname, ppath in projs:
         if not pname or not ppath: continue
         norm = os.path.realpath(ppath).rstrip("\\/")
-        model_filter = "AND COALESCE(model, '') != 'codex-auto-review'" if "model" in cols else ""
         total = cur.execute(
             f"SELECT COUNT(*) FROM threads WHERE archived = 0 {model_filter} AND (rtrim(rtrim(cwd, '/'), '\\') = ? OR rtrim(rtrim(cwd, '/'), '\\') = ?)",
             (ppath.rstrip("\\/"), norm),
@@ -892,11 +912,15 @@ if ($Mode -eq "list-sessions") {
     Write-Error "ERROR: -Offset must be a non-negative integer."
     exit 2
   }
-  if ([string]::IsNullOrWhiteSpace($WorkspaceDir) -or -not (Test-Path -LiteralPath $WorkspaceDir -PathType Container)) {
-    Write-Error "ERROR: Workspace directory does not exist: $WorkspaceDir"
-    exit 2
+  $allFlag = if ($All -or $WorkspaceDir -eq "--all") { "1" } else { "0" }
+  $targetWs = ""
+  if ($allFlag -ne "1") {
+    if ([string]::IsNullOrWhiteSpace($WorkspaceDir) -or -not (Test-Path -LiteralPath $WorkspaceDir -PathType Container)) {
+      Write-Error "ERROR: Workspace directory does not exist: $WorkspaceDir"
+      exit 2
+    }
+    $targetWs = (Resolve-Path -LiteralPath $WorkspaceDir).Path.TrimEnd('\', '/')
   }
-  $targetWs = (Resolve-Path -LiteralPath $WorkspaceDir).Path.TrimEnd('\', '/')
   $stateDb = Join-Path $codexDir "state_5.sqlite"
   if (-not (Test-Path -LiteralPath $stateDb)) {
     Write-Output "No Codex session database found at: $stateDb"
@@ -907,7 +931,8 @@ if ($Mode -eq "list-sessions") {
   if ($pyCmd) {
     $pyCode = @'
 import datetime, os, sqlite3, sys
-db_path, cwd_target, limit, offset = sys.argv[1], os.path.realpath(sys.argv[2]).rstrip("\\/"), int(sys.argv[3]), int(sys.argv[4])
+db_path, raw_target, limit, offset, all_mode = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5] == "1"
+cwd_target = "" if all_mode else os.path.realpath(raw_target).rstrip("\\/")
 try:
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
@@ -930,27 +955,45 @@ title_expr = f"COALESCE({', '.join(title_parts)}, '')" if title_parts else "''"
 model_expr = "COALESCE(model, '')" if "model" in cols else "''"
 model_filter = "AND COALESCE(model, '') != 'codex-auto-review'" if "model" in cols else ""
 ts_expr = "COALESCE(NULLIF(recency_at, 0), updated_at)" if "recency_at" in cols else "updated_at"
-total = cur.execute(
-    f"SELECT COUNT(*) FROM threads WHERE archived = 0 {model_filter} AND rtrim(rtrim(cwd, '/'), '\\') = ?",
-    (cwd_target,),
-).fetchone()[0]
-cur.execute(
-    f"SELECT id, {ts_expr}, {model_expr}, {title_expr} FROM threads WHERE archived = 0 {model_filter} AND rtrim(rtrim(cwd, '/'), '\\') = ? ORDER BY {ts_expr} DESC LIMIT ? OFFSET ?",
-    (cwd_target, limit, offset),
-)
-rows = cur.fetchall()
-conn.close()
-if not rows:
-    print(f"No active Codex sessions found for workspace: {cwd_target}")
+if all_mode:
+    total = cur.execute(f"SELECT COUNT(*) FROM threads WHERE archived = 0 {model_filter}").fetchone()[0]
+    cur.execute(
+        f"SELECT id, {ts_expr}, {model_expr}, COALESCE(cwd, ''), {title_expr} FROM threads WHERE archived = 0 {model_filter} ORDER BY {ts_expr} DESC LIMIT ? OFFSET ?",
+        (limit, offset),
+    )
+    rows = cur.fetchall()
+    conn.close()
+    if not rows:
+        print("No active Codex sessions found")
+    else:
+        for sid, ts, model, cwd_val, title in rows:
+            dt = datetime.datetime.fromtimestamp(ts).strftime("%m-%d %H:%M") if isinstance(ts, (int, float)) and ts > 0 else str(ts)
+            print(f"{sid} | {dt} | {model or 'default'} | {' '.join(str(cwd_val).split())} | {' '.join(str(title).split())[:80]}")
+        remaining = total - offset - len(rows)
+        if remaining > 0:
+            print(f"... (more: {remaining}, next_offset: {offset + len(rows)}, total: {total})")
 else:
-    for sid, ts, model, title in rows:
-        dt = datetime.datetime.fromtimestamp(ts).strftime("%m-%d %H:%M") if isinstance(ts, (int, float)) and ts > 0 else str(ts)
-        print(f"{sid} | {dt} | {model or 'default'} | {' '.join(str(title).split())[:80]}")
-    remaining = total - offset - len(rows)
-    if remaining > 0:
-        print(f"... (more: {remaining}, next_offset: {offset + len(rows)}, total: {total})")
+    total = cur.execute(
+        f"SELECT COUNT(*) FROM threads WHERE archived = 0 {model_filter} AND rtrim(rtrim(cwd, '/'), '\\') = ?",
+        (cwd_target,),
+    ).fetchone()[0]
+    cur.execute(
+        f"SELECT id, {ts_expr}, {model_expr}, {title_expr} FROM threads WHERE archived = 0 {model_filter} AND rtrim(rtrim(cwd, '/'), '\\') = ? ORDER BY {ts_expr} DESC LIMIT ? OFFSET ?",
+        (cwd_target, limit, offset),
+    )
+    rows = cur.fetchall()
+    conn.close()
+    if not rows:
+        print(f"No active Codex sessions found for workspace: {cwd_target}")
+    else:
+        for sid, ts, model, title in rows:
+            dt = datetime.datetime.fromtimestamp(ts).strftime("%m-%d %H:%M") if isinstance(ts, (int, float)) and ts > 0 else str(ts)
+            print(f"{sid} | {dt} | {model or 'default'} | {' '.join(str(title).split())[:80]}")
+        remaining = total - offset - len(rows)
+        if remaining > 0:
+            print(f"... (more: {remaining}, next_offset: {offset + len(rows)}, total: {total})")
 '@
-    & $pyCmd.Source -c $pyCode $stateDb $targetWs $Limit $Offset
+    & $pyCmd.Source -c $pyCode $stateDb $targetWs $Limit $Offset $allFlag
   } else {
     Write-Error "ERROR: python/python3 is required to query $stateDb on Windows."
     exit 127

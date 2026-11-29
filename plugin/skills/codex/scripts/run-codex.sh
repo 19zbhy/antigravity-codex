@@ -19,7 +19,7 @@ Usage:
   run-codex.sh sync-options [skill_md_path]
   run-codex.sh list-projects
   run-codex.sh init-shared      <workspace_dir> [--exclude-state]
-  run-codex.sh list-sessions    <workspace_dir> [--limit <N>] [--offset <N>]
+  run-codex.sh list-sessions    <workspace_dir|--all> [--limit <N>] [--offset <N>]
   run-codex.sh show-session     <session_id> [--turns <N>]
   run-codex.sh cleanup-worktree <worktree_path> [--delete-branch] [--force]
   run-codex.sh execute <workspace_dir> [<plan_file> [output_last_message_file]] [--prompt <text>] [--output <file>] [--model <name>] [--effort <level>] [--tier <priority|default|flex|fast>] [--worktree] [--structured | --schema <file>] [--no-isolate] [--verbose]
@@ -314,29 +314,54 @@ except sqlite3.OperationalError:
     conn = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro&immutable=1", uri=True)
 cur = conn.cursor()
 tables = {r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
-if not {"projects", "project_roots", "threads"}.issubset(tables):
+if "threads" not in tables:
     conn.close()
     sys.exit(0)
 cols = {r[1] for r in cur.execute("PRAGMA table_info(threads)").fetchall()}
-p_cols = {r[1] for r in cur.execute("PRAGMA table_info(projects)").fetchall()}
-pr_cols = {r[1] for r in cur.execute("PRAGMA table_info(project_roots)").fetchall()}
-if not {"id", "cwd", "archived", "updated_at"}.issubset(cols) or not {"id", "name"}.issubset(p_cols) or not {"project_id", "path"}.issubset(pr_cols):
+if not {"id", "cwd", "archived", "updated_at"}.issubset(cols):
     conn.close()
     sys.exit(0)
 title_parts = [f"NULLIF({c}, '')" for c in ("name", "title", "preview") if c in cols]
 title_expr = f"COALESCE({', '.join(title_parts)}, '')" if title_parts else "''"
 ts_expr = "COALESCE(NULLIF(recency_at, 0), updated_at)" if "recency_at" in cols else "updated_at"
-p_order = "ORDER BY p.position ASC" if "position" in p_cols else "ORDER BY p.name ASC"
-pr_where = "WHERE pr.position = (SELECT MIN(pr2.position) FROM project_roots pr2 WHERE pr2.project_id = p.id)" if "position" in pr_cols else ""
-projs = cur.execute(f"""
-SELECT p.name, pr.path
-FROM projects p
-JOIN project_roots pr ON p.id = pr.project_id
-{pr_where}
-{p_order}
-""").fetchall()
 model_filter = "AND COALESCE(model, '') != 'codex-auto-review'" if "model" in cols else ""
 lines = []
+all_total = cur.execute(
+    f"SELECT COUNT(*) FROM threads WHERE archived = 0 {model_filter}"
+).fetchone()[0]
+all_rows = cur.execute(
+    f"""
+    SELECT id, {ts_expr}, COALESCE(cwd, ''), {title_expr}
+    FROM threads
+    WHERE archived = 0
+      {model_filter}
+    ORDER BY {ts_expr} DESC
+    LIMIT 6
+    """
+).fetchall()
+if all_rows:
+    lines.append("  - __all__:")
+    for sid, ts, cwd_val, title in all_rows:
+        dt = datetime.datetime.fromtimestamp(ts).strftime("%m-%d %H:%M") if isinstance(ts, (int, float)) and ts > 0 else str(ts)
+        clean_title = " ".join(str(title).split())[:60]
+        clean_cwd = " ".join(str(cwd_val).split())
+        lines.append(f"    - {sid} | {dt} | {clean_cwd} | {clean_title}")
+    if all_total > len(all_rows):
+        lines.append(f"    - __more__: {all_total - len(all_rows)}")
+projs = []
+if {"projects", "project_roots"}.issubset(tables):
+    p_cols = {r[1] for r in cur.execute("PRAGMA table_info(projects)").fetchall()}
+    pr_cols = {r[1] for r in cur.execute("PRAGMA table_info(project_roots)").fetchall()}
+    if {"id", "name"}.issubset(p_cols) and {"project_id", "path"}.issubset(pr_cols):
+        p_order = "ORDER BY p.position ASC" if "position" in p_cols else "ORDER BY p.name ASC"
+        pr_where = "WHERE pr.position = (SELECT MIN(pr2.position) FROM project_roots pr2 WHERE pr2.project_id = p.id)" if "position" in pr_cols else ""
+        projs = cur.execute(f"""
+        SELECT p.name, pr.path
+        FROM projects p
+        JOIN project_roots pr ON p.id = pr.project_id
+        {pr_where}
+        {p_order}
+        """).fetchall()
 for pname, ppath in projs:
     if not pname or not ppath:
         continue
@@ -1106,12 +1131,23 @@ fi
 
 if [[ "$MODE" == "list-sessions" ]]; then
   [[ $# -ge 1 ]] || usage
-  TARGET_WS="$1"
-  shift
+  ALL_SESSIONS="0"
+  TARGET_WS=""
+  if [[ "$1" == "--all" ]]; then
+    ALL_SESSIONS="1"
+    shift
+  else
+    TARGET_WS="$1"
+    shift
+  fi
   LIMIT="10"
   OFFSET="0"
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      --all)
+        ALL_SESSIONS="1"
+        shift
+        ;;
       --limit)
         [[ $# -ge 2 ]] || { echo "ERROR: --limit requires a positive integer" >&2; exit 2; }
         LIMIT="$2"
@@ -1133,20 +1169,23 @@ if [[ "$MODE" == "list-sessions" ]]; then
     echo "ERROR: --offset must be a non-negative integer, got '$OFFSET'" >&2
     exit 2
   fi
-  if [[ ! -d "$TARGET_WS" ]]; then
-    echo "ERROR: Workspace directory does not exist: $TARGET_WS" >&2
-    exit 2
+  if [[ "$ALL_SESSIONS" != "1" ]]; then
+    if [[ ! -d "$TARGET_WS" ]]; then
+      echo "ERROR: Workspace directory does not exist: $TARGET_WS" >&2
+      exit 2
+    fi
+    TARGET_WS="$(cd "$TARGET_WS" && pwd -P)"
   fi
-  TARGET_WS="$(cd "$TARGET_WS" && pwd -P)"
   STATE_DB="${CODEX_DIR}/state_5.sqlite"
   if [[ ! -f "$STATE_DB" ]]; then
     echo "No Codex session database found at: $STATE_DB"
     exit 0
   fi
   if command -v python3 >/dev/null 2>&1; then
-    python3 - "$STATE_DB" "$TARGET_WS" "$LIMIT" "$OFFSET" <<'PY'
+    python3 - "$STATE_DB" "$TARGET_WS" "$LIMIT" "$OFFSET" "$ALL_SESSIONS" <<'PY'
 import datetime, os, sqlite3, sys
-db_path, cwd_target, limit, offset = sys.argv[1], os.path.realpath(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
+db_path, raw_target, limit, offset, all_mode = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5] == "1"
+cwd_target = "" if all_mode else os.path.realpath(raw_target)
 try:
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
@@ -1169,47 +1208,83 @@ title_expr = f"COALESCE({', '.join(title_parts)}, '')" if title_parts else "''"
 model_expr = "COALESCE(model, '')" if "model" in cols else "''"
 model_filter = "AND COALESCE(model, '') != 'codex-auto-review'" if "model" in cols else ""
 ts_expr = "COALESCE(NULLIF(recency_at, 0), updated_at)" if "recency_at" in cols else "updated_at"
-total = cur.execute(
-    f"""
-    SELECT COUNT(*)
-    FROM threads
-    WHERE archived = 0
-      {model_filter}
-      AND (cwd = ? OR rtrim(cwd, '/') = ?)
-    """,
-    (cwd_target, cwd_target.rstrip("/")),
-).fetchone()[0]
-cur.execute(
-    f"""
-    SELECT id, {ts_expr}, {model_expr}, {title_expr}
-    FROM threads
-    WHERE archived = 0
-      {model_filter}
-      AND (cwd = ? OR rtrim(cwd, '/') = ?)
-    ORDER BY {ts_expr} DESC
-    LIMIT ? OFFSET ?
-    """,
-    (cwd_target, cwd_target.rstrip("/"), limit, offset),
-)
-rows = cur.fetchall()
-conn.close()
-if not rows:
-    print(f"No active Codex sessions found for workspace: {cwd_target}")
+if all_mode:
+    total = cur.execute(
+        f"SELECT COUNT(*) FROM threads WHERE archived = 0 {model_filter}"
+    ).fetchone()[0]
+    cur.execute(
+        f"""
+        SELECT id, {ts_expr}, {model_expr}, COALESCE(cwd, ''), {title_expr}
+        FROM threads
+        WHERE archived = 0
+          {model_filter}
+        ORDER BY {ts_expr} DESC
+        LIMIT ? OFFSET ?
+        """,
+        (limit, offset),
+    )
+    rows = cur.fetchall()
+    conn.close()
+    if not rows:
+        print("No active Codex sessions found")
+    else:
+        for sid, ts, model, cwd_val, title in rows:
+            dt = datetime.datetime.fromtimestamp(ts).strftime("%m-%d %H:%M") if isinstance(ts, (int, float)) and ts > 0 else str(ts)
+            clean_title = " ".join(str(title).split())[:80]
+            clean_cwd = " ".join(str(cwd_val).split())
+            print(f"{sid} | {dt} | {model or 'default'} | {clean_cwd} | {clean_title}")
+        remaining = total - offset - len(rows)
+        if remaining > 0:
+            print(f"... (more: {remaining}, next_offset: {offset + len(rows)}, total: {total})")
 else:
-    for sid, ts, model, title in rows:
-        dt = datetime.datetime.fromtimestamp(ts).strftime("%m-%d %H:%M") if isinstance(ts, (int, float)) and ts > 0 else str(ts)
-        clean_title = " ".join(str(title).split())[:80]
-        print(f"{sid} | {dt} | {model or 'default'} | {clean_title}")
-    remaining = total - offset - len(rows)
-    if remaining > 0:
-        print(f"... (more: {remaining}, next_offset: {offset + len(rows)}, total: {total})")
+    total = cur.execute(
+        f"""
+        SELECT COUNT(*)
+        FROM threads
+        WHERE archived = 0
+          {model_filter}
+          AND (cwd = ? OR rtrim(cwd, '/') = ?)
+        """,
+        (cwd_target, cwd_target.rstrip("/")),
+    ).fetchone()[0]
+    cur.execute(
+        f"""
+        SELECT id, {ts_expr}, {model_expr}, {title_expr}
+        FROM threads
+        WHERE archived = 0
+          {model_filter}
+          AND (cwd = ? OR rtrim(cwd, '/') = ?)
+        ORDER BY {ts_expr} DESC
+        LIMIT ? OFFSET ?
+        """,
+        (cwd_target, cwd_target.rstrip("/"), limit, offset),
+    )
+    rows = cur.fetchall()
+    conn.close()
+    if not rows:
+        print(f"No active Codex sessions found for workspace: {cwd_target}")
+    else:
+        for sid, ts, model, title in rows:
+            dt = datetime.datetime.fromtimestamp(ts).strftime("%m-%d %H:%M") if isinstance(ts, (int, float)) and ts > 0 else str(ts)
+            clean_title = " ".join(str(title).split())[:80]
+            print(f"{sid} | {dt} | {model or 'default'} | {clean_title}")
+        remaining = total - offset - len(rows)
+        if remaining > 0:
+            print(f"... (more: {remaining}, next_offset: {offset + len(rows)}, total: {total})")
 PY
   elif command -v sqlite3 >/dev/null 2>&1; then
-    ESCAPED_WS="${TARGET_WS//\'/\'\'}"
-    sqlite3 -readonly -separator ' | ' "$STATE_DB" \
-      "SELECT id, strftime('%m-%d %H:%M', COALESCE(NULLIF(recency_at, 0), updated_at), 'unixepoch', 'localtime'), COALESCE(model, 'default'), replace(replace(substr(COALESCE(NULLIF(name, ''), NULLIF(title, ''), preview, ''), 1, 80), char(10), ' '), char(13), ' ') FROM threads WHERE archived = 0 AND COALESCE(model, '') != 'codex-auto-review' AND rtrim(cwd, '/') = '${ESCAPED_WS%/}' ORDER BY COALESCE(NULLIF(recency_at, 0), updated_at) DESC LIMIT ${LIMIT} OFFSET ${OFFSET};" 2>/dev/null || \
-    sqlite3 -readonly -separator ' | ' "$STATE_DB" \
-      "SELECT id, strftime('%m-%d %H:%M', updated_at, 'unixepoch', 'localtime'), COALESCE(model, 'default'), replace(replace(substr(COALESCE(NULLIF(title, ''), preview, ''), 1, 80), char(10), ' '), char(13), ' ') FROM threads WHERE archived = 0 AND COALESCE(model, '') != 'codex-auto-review' AND rtrim(cwd, '/') = '${ESCAPED_WS%/}' ORDER BY updated_at DESC LIMIT ${LIMIT} OFFSET ${OFFSET};"
+    if [[ "$ALL_SESSIONS" == "1" ]]; then
+      sqlite3 -readonly -separator ' | ' "$STATE_DB" \
+        "SELECT id, strftime('%m-%d %H:%M', COALESCE(NULLIF(recency_at, 0), updated_at), 'unixepoch', 'localtime'), COALESCE(model, 'default'), COALESCE(cwd, ''), replace(replace(substr(COALESCE(NULLIF(name, ''), NULLIF(title, ''), preview, ''), 1, 80), char(10), ' '), char(13), ' ') FROM threads WHERE archived = 0 AND COALESCE(model, '') != 'codex-auto-review' ORDER BY COALESCE(NULLIF(recency_at, 0), updated_at) DESC LIMIT ${LIMIT} OFFSET ${OFFSET};" 2>/dev/null || \
+      sqlite3 -readonly -separator ' | ' "$STATE_DB" \
+        "SELECT id, strftime('%m-%d %H:%M', updated_at, 'unixepoch', 'localtime'), COALESCE(model, 'default'), COALESCE(cwd, ''), replace(replace(substr(COALESCE(NULLIF(title, ''), preview, ''), 1, 80), char(10), ' '), char(13), ' ') FROM threads WHERE archived = 0 AND COALESCE(model, '') != 'codex-auto-review' ORDER BY updated_at DESC LIMIT ${LIMIT} OFFSET ${OFFSET};"
+    else
+      ESCAPED_WS="${TARGET_WS//\'/\'\'}"
+      sqlite3 -readonly -separator ' | ' "$STATE_DB" \
+        "SELECT id, strftime('%m-%d %H:%M', COALESCE(NULLIF(recency_at, 0), updated_at), 'unixepoch', 'localtime'), COALESCE(model, 'default'), replace(replace(substr(COALESCE(NULLIF(name, ''), NULLIF(title, ''), preview, ''), 1, 80), char(10), ' '), char(13), ' ') FROM threads WHERE archived = 0 AND COALESCE(model, '') != 'codex-auto-review' AND rtrim(cwd, '/') = '${ESCAPED_WS%/}' ORDER BY COALESCE(NULLIF(recency_at, 0), updated_at) DESC LIMIT ${LIMIT} OFFSET ${OFFSET};" 2>/dev/null || \
+      sqlite3 -readonly -separator ' | ' "$STATE_DB" \
+        "SELECT id, strftime('%m-%d %H:%M', updated_at, 'unixepoch', 'localtime'), COALESCE(model, 'default'), replace(replace(substr(COALESCE(NULLIF(title, ''), preview, ''), 1, 80), char(10), ' '), char(13), ' ') FROM threads WHERE archived = 0 AND COALESCE(model, '') != 'codex-auto-review' AND rtrim(cwd, '/') = '${ESCAPED_WS%/}' ORDER BY updated_at DESC LIMIT ${LIMIT} OFFSET ${OFFSET};"
+    fi
   else
     echo "ERROR: Neither python3 nor sqlite3 is available to read $STATE_DB" >&2
     exit 127

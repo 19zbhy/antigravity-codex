@@ -1579,14 +1579,19 @@ c.execute("INSERT INTO projects VALUES ('p1', 'PaginatedProj', 0)")
 c.execute("INSERT INTO project_roots VALUES ('p1', ?, 0)", (ws,))
 for i in range(1, 11):
     c.execute("INSERT INTO threads VALUES (?, ?, 0, ?, ?, '', '', 'gpt-6.1-sol')", (f"sid-{i:02d}", ws, 1700000000 + i * 60, f"Session {i:02d}"))
+c.execute("INSERT INTO threads VALUES ('sid-outside-1', '/tmp/unregistered_adhoc_dir', 0, 1700009999, 'Outside Project Chat', '', '', 'gpt-6.1-sol')")
 c.commit(); c.close()
 PY
 PAGE1_OUT="$(CODEX_HOME="$PAGE_HOME" "$RUNNER" list-sessions "$PAGE_WS" --limit 6 --offset 0)"
 PAGE2_OUT="$(CODEX_HOME="$PAGE_HOME" "$RUNNER" list-sessions "$PAGE_WS" --limit 7 --offset 6)"
+ALL1_OUT="$(CODEX_HOME="$PAGE_HOME" "$RUNNER" list-sessions --all --limit 6 --offset 0)"
 assert_contains "list-sessions page 1 shows newest session" "sid-10 |" "$PAGE1_OUT"
 assert_contains "list-sessions page 1 shows remaining count and next_offset" "... (more: 4, next_offset: 6, total: 10)" "$PAGE1_OUT"
 assert_contains "list-sessions page 2 shows oldest session" "sid-01 |" "$PAGE2_OUT"
 assert_not_contains "list-sessions page 2 omits more footer on last page" "... (more:" "$PAGE2_OUT"
+assert_contains "list-sessions --all includes outside-project thread with cwd" "sid-outside-1 |" "$ALL1_OUT"
+assert_contains "list-sessions --all includes outside-project cwd path" "/tmp/unregistered_adhoc_dir | Outside Project Chat" "$ALL1_OUT"
+assert_contains "list-sessions --all paginates across all 11 threads" "... (more: 5, next_offset: 6, total: 11)" "$ALL1_OUT"
 set +e
 CODEX_HOME="$PAGE_HOME" "$RUNNER" list-sessions "$PAGE_WS" --offset -1 >/dev/null 2>&1
 BAD_OFF_RC=$?
