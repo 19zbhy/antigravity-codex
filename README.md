@@ -15,8 +15,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/19zbhy/antigravity-codex/actions/workflows/ci.yml">
-    <img src="https://github.com/19zbhy/antigravity-codex/actions/workflows/ci.yml/badge.svg" alt="CI" />
+  <a href="https://github.com/agy-codex/antigravity-codex/actions/workflows/ci.yml">
+    <img src="https://github.com/agy-codex/antigravity-codex/actions/workflows/ci.yml/badge.svg" alt="CI" />
   </a>
   <a href="./LICENSE">
     <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" />
@@ -44,7 +44,7 @@ https://github.com/user-attachments/assets/94c15762-28af-4f1e-bdff-c7f8d3db9740
 直接打开 Antigravity，对它说这句话即可自动完成安装：
 
 ```text
-Gemini，帮我安装一下 github 项目 19zbhy/antigravity-codex
+Gemini，帮我安装一下 github 项目 agy-codex/antigravity-codex
 ```
 
 安装完成后，在任意对话里输入 **`/codex`** 即可开始使用。
@@ -54,7 +54,7 @@ Gemini，帮我安装一下 github 项目 19zbhy/antigravity-codex
 
 **macOS / Linux：**
 ```bash
-git clone https://github.com/19zbhy/antigravity-codex.git
+git clone https://github.com/agy-codex/antigravity-codex.git
 cd antigravity-codex
 ./install.sh --dry-run   # 可选：先预演将修改的文件路径
 ./install.sh
@@ -65,7 +65,7 @@ cd antigravity-codex
 
 **Windows (PowerShell 7+ / `pwsh`)：**
 ```powershell
-git clone https://github.com/19zbhy/antigravity-codex.git
+git clone https://github.com/agy-codex/antigravity-codex.git
 cd antigravity-codex
 .\install.ps1 -DryRun    # 可选：先预演将修改的文件路径
 .\install.ps1
@@ -262,7 +262,7 @@ antigravity-codex/
 
 ## 联系方式
 
-如果您对本项目有任何问题、建议或使用反馈，欢迎提交 [GitHub Issue](https://github.com/19zbhy/antigravity-codex/issues)，或直接通过 [wgq25@mails.tsinghua.edu.cn](mailto:wgq25@mails.tsinghua.edu.cn) 联系我。
+如果您对本项目有任何问题、建议或使用反馈，欢迎提交 [GitHub Issue](https://github.com/agy-codex/antigravity-codex/issues)，或直接通过 [wgq25@mails.tsinghua.edu.cn](mailto:wgq25@mails.tsinghua.edu.cn) 联系我。
 
 ## 开源协议
 

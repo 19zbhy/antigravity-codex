@@ -15,8 +15,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/19zbhy/antigravity-codex/actions/workflows/ci.yml">
-    <img src="https://github.com/19zbhy/antigravity-codex/actions/workflows/ci.yml/badge.svg" alt="CI" />
+  <a href="https://github.com/agy-codex/antigravity-codex/actions/workflows/ci.yml">
+    <img src="https://github.com/agy-codex/antigravity-codex/actions/workflows/ci.yml/badge.svg" alt="CI" />
   </a>
   <a href="../LICENSE">
     <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" />
@@ -44,7 +44,7 @@ https://github.com/user-attachments/assets/94c15762-28af-4f1e-bdff-c7f8d3db9740
 Just open Antigravity and tell it:
 
 ```text
-Gemini, install GitHub repo 19zbhy/antigravity-codex for me.
+Gemini, install GitHub repo agy-codex/antigravity-codex for me.
 ```
 
 Once installed, type **`/codex`** in any conversation to start.
@@ -54,7 +54,7 @@ Once installed, type **`/codex`** in any conversation to start.
 
 **macOS / Linux:**
 ```bash
-git clone https://github.com/19zbhy/antigravity-codex.git
+git clone https://github.com/agy-codex/antigravity-codex.git
 cd antigravity-codex
 ./install.sh --dry-run   # optional: preview planned changes first
 ./install.sh
@@ -65,7 +65,7 @@ cd antigravity-codex
 
 **Windows (PowerShell 7+ / `pwsh`):**
 ```powershell
-git clone https://github.com/19zbhy/antigravity-codex.git
+git clone https://github.com/agy-codex/antigravity-codex.git
 cd antigravity-codex
 .\install.ps1 -DryRun    # optional: preview planned changes first
 .\install.ps1
@@ -262,7 +262,7 @@ antigravity-codex/
 
 ## Contact
 
-If you have any questions, suggestions, or feedback, feel free to open a [GitHub Issue](https://github.com/19zbhy/antigravity-codex/issues) or reach out directly at [wgq25@mails.tsinghua.edu.cn](mailto:wgq25@mails.tsinghua.edu.cn).
+If you have any questions, suggestions, or feedback, feel free to open a [GitHub Issue](https://github.com/agy-codex/antigravity-codex/issues) or reach out directly at [wgq25@mails.tsinghua.edu.cn](mailto:wgq25@mails.tsinghua.edu.cn).
 
 ## License
 
