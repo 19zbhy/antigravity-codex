@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./assets/logo.svg" width="112" height="112" alt="antigravity-codex logo" />
+  <img src="./docs/assets/logo.svg" width="112" height="112" alt="antigravity-codex logo" />
 </p>
 
 <h1 align="center">antigravity-codex</h1>
@@ -95,7 +95,7 @@ pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\co
 - **说人话写方案 + 闷头干活 + 独立把关**：前期发散聊需求、用人话出方案卡片等你点 **Proceed**，全部交给 Antigravity（Gemini）；拍板后交给 Codex（GPT）自主改代码、跑编译与单测；交卷后由 Antigravity 拉取真实 `git diff` 独立复核并说人话汇报（纯本地安全沙箱运行，详见 [安全说明](./docs/SECURITY.md) 与 [兼容矩阵](./docs/COMPATIBILITY.md)）。
 
 <p align="center">
-  <img src="./assets/codex-picker-preview.png" alt="/codex 1 轮秒弹点选卡片效果预览" width="96%" />
+  <img src="./docs/assets/codex-picker-preview.png" alt="/codex 1 轮秒弹点选卡片效果预览" width="96%" />
 </p>
 
 ### 2. 让 Codex 老用户在 Antigravity 无缝继续原来的项目与对话
@@ -103,7 +103,7 @@ pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\co
 - **右侧「Codex 控制台」实时监控**：不用来回切窗口打开 Codex，点开右侧面板即可像看聊天记录一样上下滑动查看该对话的历史上下文、实时进度与改动摘要（命令细节默认收起，点开可查）。
 
 <p align="center">
-  <img src="./assets/codex-console-preview.png" alt="Codex 控制台与实时对话监控预览" width="96%" />
+  <img src="./docs/assets/codex-console-preview.png" alt="Codex 控制台与实时对话监控预览" width="96%" />
 </p>
 
 ---

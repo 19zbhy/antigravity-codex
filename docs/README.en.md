@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="../assets/logo.svg" width="112" height="112" alt="antigravity-codex logo" />
+  <img src="./assets/logo.svg" width="112" height="112" alt="antigravity-codex logo" />
 </p>
 
 <h1 align="center">antigravity-codex</h1>
@@ -95,7 +95,7 @@ Both **Google Antigravity** and **OpenAI Codex** are strong on their own — and
 - **Plan in plain language, build & test, review independently**: Antigravity (Gemini) handles brainstorming, plain-language specs, and `Proceed` approval cards; Codex (GPT) autonomously writes code and runs local builds/tests; Antigravity then independently reviews the real `git diff` before sign-off (pure local safe sandboxes — see [SECURITY.md](./SECURITY.md) & [COMPATIBILITY.md](./COMPATIBILITY.md)).
 
 <p align="center">
-  <img src="../assets/codex-picker-preview.png" alt="/codex 1-Turn Instant Picker Preview" width="96%" />
+  <img src="./assets/codex-picker-preview.png" alt="/codex 1-Turn Instant Picker Preview" width="96%" />
 </p>
 
 ### 2. Continue Existing Codex Projects & Threads Seamlessly
@@ -103,7 +103,7 @@ Both **Google Antigravity** and **OpenAI Codex** are strong on their own — and
 - **Built-in Live Codex Console**: Scroll through full thread history, real-time execution progress, and diff summaries right in the side panel (command details stay collapsed until clicked) — no window switching needed.
 
 <p align="center">
-  <img src="../assets/codex-console-preview.png" alt="Codex Console & Real-Time Conversation Monitor Preview" width="96%" />
+  <img src="./assets/codex-console-preview.png" alt="Codex Console & Real-Time Conversation Monitor Preview" width="96%" />
 </p>
 
 ---
