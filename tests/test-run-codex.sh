@@ -1676,6 +1676,21 @@ print(v.get("status"), v.get("session_id"), v.get("model"), v.get("session_title
 ' "${ONESHOT_HOME}/antigravity-codex-status.json")"
 assert_eq "show-session --sync-run-id writes ready status in one command" "ready sid-oneshot-1 antigravity-only Friendly Sidebar Name" "$ONESHOT_CHECK"
 
+# Verify extractQueryParams handles Antigravity sidecar_sdk flat data objects { workspace, key, conv }
+if command -v node >/dev/null 2>&1; then
+  SDK_FLAT_OUT="$(node - "${REPO_ROOT}/plugin/sidecars/codex-console/server.mjs" <<'NODE'
+const fs = require("fs");
+const src = fs.readFileSync(process.argv[2], "utf8");
+const m = src.match(/function extractQueryParams\(req\) \{[\s\S]*?\n\}/);
+const fn = new Function("URL", m[0] + "; return extractQueryParams;")(URL);
+const r1 = fn({ workspace: "file:///ws/a", conv: "conv-123", key: "k-1" });
+const r2 = fn({ url: "/api/status?workspace=file%3A%2F%2F%2Fws%2Fb&conv=conv-456" });
+console.log(r1.workspace, r1.conv, r1.key, r2.workspace, r2.conv);
+NODE
+  )"
+  assert_eq "extractQueryParams parses both sidecar_sdk flat object and HTTP req.url" "file:///ws/a conv-123 k-1 file:///ws/b conv-456" "$SDK_FLAT_OUT"
+fi
+
 echo ""
 echo "Summary: ${PASS_COUNT} passed, ${FAIL_COUNT} failed."
 if [[ "$FAIL_COUNT" -ne 0 ]]; then

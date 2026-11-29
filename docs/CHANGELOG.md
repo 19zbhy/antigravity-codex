@@ -2,6 +2,12 @@
 
 All notable changes to `antigravity-codex` are documented in this file.
 
+## [1.3.3] - 2026-11-29
+
+### Fixed
+- **Antigravity `sidecar_sdk` Flat-Params Parsing Bug (Critical)**: Fixed `extractQueryParams` in `plugin/sidecars/codex-console/server.mjs` to read the flat `{ workspace, key, conv }` object passed by Antigravity's `sidecar_sdk` `app.api()` handlers (previously it only inspected `req.query` and `req.url`, causing all real Sidecar requests to lose `workspace`/`conv`/`key` and stay stuck on the empty "尚未选定工作区或任务" view).
+- **Clean Sidecar Restart on Upgrade & `os error 2` Immunity**: `plugin/install.sh` and `plugin/install.ps1` now terminate stale `codex-console/server.mjs` processes on upgrade; `server.mjs` pins `execAsync` `cwd` to `os.homedir()`; duplicate project task buttons now include the session title; `show-session --sync-run-id` combines history loading and console sync into a single short command.
+
 ## [1.3.2] - 2026-11-29
 
 ### Fixed

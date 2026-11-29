@@ -547,16 +547,26 @@ function buildTranscript(state) {
 
 function extractQueryParams(req) {
   try {
-    if (req && req.query && typeof req.query === "object") {
-      return { workspace: req.query.workspace || "", key: req.query.key || "", conv: req.query.conv || "" };
+    if (req && typeof req === "object") {
+      if (req.query && typeof req.query === "object") {
+        return { workspace: req.query.workspace || "", key: req.query.key || "", conv: req.query.conv || "" };
+      }
+      if (typeof req.url === "string") {
+        const u = new URL(req.url, "http://127.0.0.1");
+        return {
+          workspace: u.searchParams.get("workspace") || "",
+          key: u.searchParams.get("key") || "",
+          conv: u.searchParams.get("conv") || "",
+        };
+      }
+      // Antigravity sidecar_sdk passes a flat object merged from URL searchParams & JSON body
+      return {
+        workspace: typeof req.workspace === "string" ? req.workspace : "",
+        key: typeof req.key === "string" ? req.key : "",
+        conv: typeof req.conv === "string" ? req.conv : "",
+      };
     }
-    const rawUrl = (req && req.url) ? req.url : "/";
-    const u = new URL(rawUrl, "http://127.0.0.1");
-    return {
-      workspace: u.searchParams.get("workspace") || "",
-      key: u.searchParams.get("key") || "",
-      conv: u.searchParams.get("conv") || "",
-    };
+    return { workspace: "", key: "", conv: "" };
   } catch {
     return { workspace: "", key: "", conv: "" };
   }
