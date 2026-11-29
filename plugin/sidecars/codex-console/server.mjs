@@ -121,17 +121,8 @@ function selectStateFromStore(store, requestedWs, pinnedKey) {
     return { state: null, selectedKey: "", matchScope: "unmatched", workspaces };
   }
 
-  const running = workspaces.find((w) => w.status === "running");
-  if (running && runs[running.key]) {
-    return { state: runs[running.key], selectedKey: running.key, matchScope: "running", workspaces };
-  }
-
-  if (store.active_key && runs[store.active_key]) {
-    return { state: runs[store.active_key], selectedKey: store.active_key, matchScope: "recent", workspaces };
-  }
-
-  const first = workspaces[0];
-  return { state: runs[first.key], selectedKey: first.key, matchScope: "recent", workspaces };
+  // Never leak another project's transcript when neither workspace nor pinned task key is specified
+  return { state: null, selectedKey: "", matchScope: "unscoped", workspaces };
 }
 
 async function checkCodexAuth() {
@@ -562,26 +553,50 @@ async function buildPayload(req) {
   };
 }
 
-function markWorkspaceExited(targetKey) {
+function markWorkspaceExited(targetKey, requestedWs) {
   try {
     const store = readStatusStore();
     const runs = store.runs || {};
     const now = Math.floor(Date.now() / 1000);
-    const key = targetKey || store.active_key || "";
-    if (key && runs[key]) {
-      runs[key].status = "exited";
-      runs[key].updated_at = now;
-      runs[key].finished_at = now;
-    } else {
+    const normKey = String(targetKey || "").trim();
+    const normWs = normalizeWsKey(requestedWs);
+    let mutated = false;
+
+    if (normKey) {
+      if (runs[normKey] && typeof runs[normKey] === "object") {
+        if (runs[normKey].status !== "running") {
+          runs[normKey].status = "exited";
+          runs[normKey].updated_at = now;
+          runs[normKey].finished_at = now;
+          mutated = true;
+        } else {
+          return { ok: false, error: "Task is still running" };
+        }
+      } else {
+        // Stale or unknown task key: never touch other projects' runs
+        return { ok: false, notFound: true, error: "Task key no longer exists" };
+      }
+    } else if (normWs) {
       for (const k of Object.keys(runs)) {
-        if (runs[k] && runs[k].status !== "running") {
-          runs[k].status = "exited";
-          runs[k].updated_at = now;
+        const entry = runs[k];
+        if (!entry || typeof entry !== "object") continue;
+        const eWs = entry.ws_key ? normalizeWsKey(entry.ws_key) : normalizeWsKey(entry.workspace);
+        if (eWs === normWs && entry.status !== "running") {
+          entry.status = "exited";
+          entry.updated_at = now;
+          entry.finished_at = now;
+          mutated = true;
         }
       }
+      if (!mutated) {
+        return { ok: false, notFound: true, error: "No matching non-running task for workspace" };
+      }
+    } else {
+      return { ok: false, notFound: true, error: "Missing target key or workspace" };
     }
+
     const runningKeys = Object.keys(runs).filter((k) => runs[k] && runs[k].status === "running");
-    const activeKey = runningKeys.length > 0 ? runningKeys[0] : key;
+    const activeKey = runningKeys.length > 0 ? runningKeys[0] : (normKey || store.active_key || "");
     const out = { schema_version: 2, active_key: activeKey, updated_at: now, runs };
     fs.mkdirSync(path.dirname(STATUS_FILE), { recursive: true });
     const tmp = STATUS_FILE + ".tmp." + process.pid;
@@ -601,7 +616,7 @@ async function start() {
     app.api("/api/status", async (req) => buildPayload(req), "GET");
     app.api("/api/exit", async (req) => {
       const { key, workspace } = extractQueryParams(req);
-      return markWorkspaceExited(key || normalizeWsKey(workspace));
+      return markWorkspaceExited(key, workspace);
     }, "POST");
     app.api("/healthz", () => ({ ok: true }), "GET");
     await app.run();
@@ -629,8 +644,8 @@ async function start() {
         return;
       }
       const { key, workspace } = extractQueryParams(req);
-      const out = markWorkspaceExited(key || normalizeWsKey(workspace));
-      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+      const out = markWorkspaceExited(key, workspace);
+      res.writeHead(out.notFound ? 404 : 200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
       res.end(JSON.stringify(out));
       return;
     }

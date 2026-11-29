@@ -352,6 +352,66 @@ respect_system_proxy = true
   Assert-Contains "cleanup-worktree -Force removes detached worktree" "Removed worktree" $detForceOut
   Assert-Eq "detached worktree directory removed with -Force" "False" "$(Test-Path -LiteralPath $wtDetached)"
 
+  Write-Output "=== Test 10: Review file hash preservation (existing report, sibling logs, temp path) & relative workspace ==="
+  $revGuardDir = Join-Path $tmpRoot "review_guard_ws"
+  New-Item -ItemType Directory -Path $revGuardDir -Force | Out-Null
+  $revRep = Join-Path $revGuardDir "existing_report.md"
+  $revLog = Join-Path $revGuardDir "existing_report.log"
+  $revSid = Join-Path $revGuardDir "existing_report.session_id"
+  Set-Content -LiteralPath $revRep -Value "ORIGINAL USER REPORT" -Encoding UTF8
+  Set-Content -LiteralPath $revLog -Value "ORIGINAL USER LOG" -Encoding UTF8
+  Set-Content -LiteralPath $revSid -Value "user-own-sid" -Encoding UTF8
+  $hRep0 = (Get-FileHash -LiteralPath $revRep -Algorithm SHA256).Hash
+  $hLog0 = (Get-FileHash -LiteralPath $revLog -Algorithm SHA256).Hash
+  $hSid0 = (Get-FileHash -LiteralPath $revSid -Algorithm SHA256).Hash
+
+  $revExistOut = (& pwsh -NoProfile -File $runner review $revGuardDir $planFile $revRep 2>&1) -join "`n"
+  $revExistRc = $LASTEXITCODE
+  Assert-Eq "review refuses existing output even when sibling .log/.session_id exist" "2" "$revExistRc"
+  Assert-Eq "existing report hash unchanged" $hRep0 (Get-FileHash -LiteralPath $revRep -Algorithm SHA256).Hash
+  Assert-Eq "existing sibling .log hash unchanged" $hLog0 (Get-FileHash -LiteralPath $revLog -Algorithm SHA256).Hash
+  Assert-Eq "existing sibling .session_id hash unchanged" $hSid0 (Get-FileHash -LiteralPath $revSid -Algorithm SHA256).Hash
+
+  $revFreshRep = Join-Path $revGuardDir "fresh_report.md"
+  $revFreshLog = Join-Path $revGuardDir "fresh_report.log"
+  Set-Content -LiteralPath $revFreshLog -Value "DO NOT TOUCH SIBLING LOG" -Encoding UTF8
+  $hFLog0 = (Get-FileHash -LiteralPath $revFreshLog -Algorithm SHA256).Hash
+  & pwsh -NoProfile -File $runner review $revGuardDir $planFile $revFreshRep *> $null
+  Assert-Eq "fresh review report created" "True" "$(Test-Path -LiteralPath $revFreshRep)"
+  Assert-Eq "sibling .log untouched when review writes new report" $hFLog0 (Get-FileHash -LiteralPath $revFreshLog -Algorithm SHA256).Hash
+
+  $revTmpExisting = Join-Path ([System.IO.Path]::GetTempPath()) ("codex-rev-guard-" + [guid]::NewGuid().ToString("N") + ".md")
+  try {
+    Set-Content -LiteralPath $revTmpExisting -Value "TEMP USER FILE" -Encoding UTF8
+    $hTmp0 = (Get-FileHash -LiteralPath $revTmpExisting -Algorithm SHA256).Hash
+    & pwsh -NoProfile -File $runner review $revGuardDir $planFile $revTmpExisting *> $null
+    $revTmpRc = $LASTEXITCODE
+    Assert-Eq "review refuses existing explicit output even inside system temp dir" "2" "$revTmpRc"
+    Assert-Eq "existing explicit temp file hash unchanged" $hTmp0 (Get-FileHash -LiteralPath $revTmpExisting -Algorithm SHA256).Hash
+  } finally {
+    if (Test-Path -LiteralPath $revTmpExisting) { Remove-Item -LiteralPath $revTmpExisting -Force -ErrorAction SilentlyContinue }
+  }
+
+  Write-Output "=== Test 11: Same-repo dual-session binding & isolated exit ==="
+  $dualWs = Join-Path $tmpRoot "dual_sess_ws"
+  New-Item -ItemType Directory -Path $dualWs -Force | Out-Null
+  $statusFile = Join-Path $codexHome "antigravity-codex-status.json"
+  if (Test-Path -LiteralPath $statusFile) { Remove-Item -LiteralPath $statusFile -Force }
+  & pwsh -NoProfile -File $runner set-status -Status ready -WorkspaceDir $dualWs -Project "DualRepo" -Session "sess-A" -SessionTitle "Session A" *> $null
+  & pwsh -NoProfile -File $runner set-status -Status ready -WorkspaceDir $dualWs -Project "DualRepo" -Session "sess-B" -SessionTitle "Session B" *> $null
+  $stAfterReady = Get-Content -LiteralPath $statusFile -Raw -Encoding UTF8 | ConvertFrom-Json
+  $bySidReady = @{}
+  foreach ($p in $stAfterReady.runs.PSObject.Properties) { $bySidReady[[string]$p.Value.session_id] = [string]$p.Value.status }
+  Assert-Eq "same-repo dual set-status preserves sess-A" "ready" "$($bySidReady['sess-A'])"
+  Assert-Eq "same-repo dual set-status preserves sess-B" "ready" "$($bySidReady['sess-B'])"
+
+  & pwsh -NoProfile -File $runner set-status -Status exited -WorkspaceDir $dualWs -Session "sess-A" *> $null
+  $stAfterExitA = Get-Content -LiteralPath $statusFile -Raw -Encoding UTF8 | ConvertFrom-Json
+  $bySidExitA = @{}
+  foreach ($p in $stAfterExitA.runs.PSObject.Properties) { $bySidExitA[[string]$p.Value.session_id] = [string]$p.Value.status }
+  Assert-Eq "exiting sess-A marks sess-A exited" "exited" "$($bySidExitA['sess-A'])"
+  Assert-Eq "exiting sess-A leaves sess-B ready" "ready" "$($bySidExitA['sess-B'])"
+
   $env:Path = $origPath
   Write-Output ""
   Write-Output "Summary: $script:pass passed, $script:fail failed."

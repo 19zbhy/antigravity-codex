@@ -2,6 +2,15 @@
 
 All notable changes to `antigravity-codex` are documented in this file.
 
+## [1.2.1] - 2026-11-29
+
+### Security & Reliability
+- **Unconditional `review` File Protection**: Both `run-codex.sh` and `run-codex.ps1` now isolate all internal `review` logs, event streams, and session IDs inside a per-run temporary directory and unconditionally refuse (`exit 2`) to overwrite any existing explicit `OUTPUT_FILE` (including inside system temp paths or alongside sibling `.log`/`.session_id` files), guaranteeing zero modification to pre-existing user files.
+- **Sidecar First-Paint Privacy & Race Guard**: `server.mjs` now returns an empty `unscoped` state with zero transcript data when neither a workspace nor an explicit pinned key is provided; `index.html` waits for host workspace resolution before initial fetch and discards out-of-order/stale poll responses via `pollSeq`.
+- **Stale `/api/exit` Zero-Impact**: `markWorkspaceExited` in `server.mjs` returns `404` / `{ ok: false, notFound: true }` with zero writes when a requested task key no longer exists, preventing evicted keys from affecting other projects.
+- **Same-Repo Multi-Session Ownership & Windows Lock**: `set-status` now keys bindings by workspace + session ID and scopes `exited` updates to `--run-id` or `--session` so exiting one conversation never clobbers another in the same repository; `run-codex.ps1` adds an exclusive `.lock` file guard around all status read-modify-write cycles.
+- **Relative `WORKSPACE_DIR` Normalization**: Both runners resolve relative `WORKSPACE_DIR` paths before changing directory so console status keys never duplicate directory names.
+
 ## [1.2.0] - 2026-11-29
 
 ### Added

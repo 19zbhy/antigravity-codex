@@ -44,6 +44,9 @@ param(
   [string]$SessionTitle = "",
 
   [Parameter(Mandatory = $false)]
+  [string]$RunId = "",
+
+  [Parameter(Mandatory = $false)]
   [string]$Effort = "",
 
   [Parameter(Mandatory = $false)]
@@ -525,71 +528,153 @@ if ($Mode -eq "cleanup-worktree") {
   exit 0
 }
 
+function Invoke-WithStatusLock {
+  param(
+    [string]$StatusPath,
+    [scriptblock]$Action
+  )
+  $lockPath = "$StatusPath.lock"
+  $dir = Split-Path -Parent $StatusPath
+  if ($dir -and -not (Test-Path -LiteralPath $dir)) {
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+  }
+  $lockStream = $null
+  for ($i = 0; $i -lt 80; $i++) {
+    try {
+      $lockStream = [System.IO.File]::Open($lockPath, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+      break
+    } catch {
+      Start-Sleep -Milliseconds 25
+    }
+  }
+  try {
+    & $Action
+  } finally {
+    if ($null -ne $lockStream) {
+      try { $lockStream.Close() } catch {}
+      try { $lockStream.Dispose() } catch {}
+    }
+  }
+}
+
 if ($Mode -eq "set-status") {
   $statusPath = Join-Path $codexDir "antigravity-codex-status.json"
   if (-not (Test-Path -LiteralPath $codexDir)) { New-Item -ItemType Directory -Path $codexDir -Force | Out-Null }
-  $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-  $runs = [ordered]@{}
-  $activeKey = ""
-  if (Test-Path -LiteralPath $statusPath) {
-    try {
-      $raw = Get-Content -LiteralPath $statusPath -Raw -Encoding UTF8 | ConvertFrom-Json
-      if ($raw -and ($raw.schema_version -eq 2) -and $raw.runs) {
-        $activeKey = [string]$raw.active_key
-        foreach ($prop in $raw.runs.PSObject.Properties) { $runs[$prop.Name] = $prop.Value }
-      } elseif ($raw -and $raw.workspace) {
-        $k0 = ([string]$raw.workspace).TrimEnd('\', '/')
-        $runs[$k0] = $raw
-        $activeKey = $k0
-      }
-    } catch {}
+  $resolvedWs = $WorkspaceDir
+  if (-not [string]::IsNullOrWhiteSpace($WorkspaceDir) -and (Test-Path -LiteralPath $WorkspaceDir -PathType Container)) {
+    $resolvedWs = (Resolve-Path -LiteralPath $WorkspaceDir).Path
   }
-  $wsKey = if (-not [string]::IsNullOrWhiteSpace($WorkspaceDir)) { $WorkspaceDir.TrimEnd('\', '/') } else { "" }
-  if ($Status -eq "exited") {
-    $targetKey = if ($wsKey) { $wsKey } else { $activeKey }
-    if ($targetKey -and $runs.Contains($targetKey)) {
-      $runs[$targetKey].status = "exited"
-      $runs[$targetKey].updated_at = $now
-      $runs[$targetKey].finished_at = $now
-    } elseif (-not $targetKey) {
-      foreach ($k in @($runs.Keys)) {
-        if ($runs[$k].status -ne "running") {
-          $runs[$k].status = "exited"
-          $runs[$k].updated_at = $now
+  Invoke-WithStatusLock -StatusPath $statusPath -Action {
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $runs = [ordered]@{}
+    $activeKey = ""
+    if (Test-Path -LiteralPath $statusPath) {
+      try {
+        $raw = Get-Content -LiteralPath $statusPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($raw -and ($raw.schema_version -eq 2) -and $raw.runs) {
+          $activeKey = [string]$raw.active_key
+          foreach ($prop in $raw.runs.PSObject.Properties) { $runs[$prop.Name] = $prop.Value }
+        } elseif ($raw -and $raw.workspace) {
+          $k0 = ([string]$raw.workspace).TrimEnd('\', '/')
+          $runs[$k0] = $raw
+          $activeKey = $k0
+        }
+      } catch {}
+    }
+    $wsKey = if (-not [string]::IsNullOrWhiteSpace($resolvedWs)) { $resolvedWs.TrimEnd('\', '/') } else { "" }
+    $mutated = $false
+    if ($Status -eq "exited") {
+      if (-not [string]::IsNullOrWhiteSpace($RunId)) {
+        if ($runs.Contains($RunId) -and ($runs[$RunId].status -ne "running")) {
+          $runs[$RunId].status = "exited"
+          $runs[$RunId].updated_at = $now
+          $runs[$RunId].finished_at = $now
+          $mutated = $true
+        }
+      } elseif (-not [string]::IsNullOrWhiteSpace($Session)) {
+        foreach ($k in @($runs.Keys)) {
+          $v = $runs[$k]
+          if (-not $v) { continue }
+          $vWs = if ($v.ws_key) { ([string]$v.ws_key).TrimEnd('\', '/') } elseif ($v.workspace) { ([string]$v.workspace).TrimEnd('\', '/') } else { "" }
+          if ($wsKey -and ($vWs -ne $wsKey)) { continue }
+          if (($v.session_id -eq $Session) -and ($v.status -ne "running")) {
+            $v.status = "exited"
+            $v.updated_at = $now
+            $v.finished_at = $now
+            $mutated = $true
+          }
+        }
+      } elseif ($wsKey) {
+        foreach ($k in @($runs.Keys)) {
+          $v = $runs[$k]
+          if (-not $v) { continue }
+          $vWs = if ($v.ws_key) { ([string]$v.ws_key).TrimEnd('\', '/') } elseif ($v.workspace) { ([string]$v.workspace).TrimEnd('\', '/') } else { "" }
+          if (($vWs -eq $wsKey) -and ($v.status -ne "running")) {
+            $v.status = "exited"
+            $v.updated_at = $now
+            $v.finished_at = $now
+            $mutated = $true
+          }
+        }
+      } else {
+        if ($activeKey -and $runs.Contains($activeKey) -and ($runs[$activeKey].status -ne "running")) {
+          $runs[$activeKey].status = "exited"
+          $runs[$activeKey].updated_at = $now
+          $runs[$activeKey].finished_at = $now
+          $mutated = $true
         }
       }
+      if (-not $mutated) { return }
+      $runningKeys = @($runs.Keys | Where-Object { $runs[$_].status -eq "running" })
+      if ($runningKeys.Count -gt 0) { $activeKey = $runningKeys[0] }
+    } else {
+      $key = if (-not [string]::IsNullOrWhiteSpace($RunId)) {
+        $RunId
+      } elseif ($wsKey -and (-not [string]::IsNullOrWhiteSpace($Session))) {
+        "lock-${wsKey}::${Session}"
+      } elseif ($wsKey) {
+        "lock-$wsKey"
+      } else {
+        "__default__"
+      }
+      $projName = if (-not [string]::IsNullOrWhiteSpace($Project)) { $Project } elseif (-not [string]::IsNullOrWhiteSpace($resolvedWs)) { Split-Path -Leaf $resolvedWs } else { "" }
+      $runs[$key] = [ordered]@{
+        run_id          = $key
+        ws_key          = $wsKey
+        status          = $Status
+        mode            = "locked"
+        workspace       = $resolvedWs
+        project_name    = $projName
+        session_id      = $Session
+        session_title   = $SessionTitle
+        model           = $Model
+        effort          = $Effort
+        tier            = $Tier
+        started_at      = $null
+        finished_at     = $now
+        duration_s      = $null
+        exit_code       = $null
+        usage           = ""
+        git_status      = ""
+        git_diff_stat   = ""
+        summary_preview = ""
+        events_file     = ""
+        updated_at      = $now
+      }
+      $runningKeys = @($runs.Keys | Where-Object { $runs[$_].status -eq "running" })
+      $activeKey = if ($runningKeys.Count -gt 0) { $runningKeys[0] } else { $key }
     }
-    $runningKeys = @($runs.Keys | Where-Object { $runs[$_].status -eq "running" })
-    $activeKey = if ($runningKeys.Count -gt 0) { $runningKeys[0] } else { $targetKey }
-  } else {
-    $key = if ($wsKey) { $wsKey } else { "__default__" }
-    $projName = if (-not [string]::IsNullOrWhiteSpace($Project)) { $Project } elseif (-not [string]::IsNullOrWhiteSpace($WorkspaceDir)) { Split-Path -Leaf $WorkspaceDir } else { "" }
-    $runs[$key] = [ordered]@{
-      run_id          = "lock-$now-$PID"
-      status          = $Status
-      mode            = "locked"
-      workspace       = $WorkspaceDir
-      project_name    = $projName
-      session_id      = $Session
-      session_title   = $SessionTitle
-      model           = $Model
-      effort          = $Effort
-      tier            = $Tier
-      started_at      = $null
-      finished_at     = $now
-      duration_s      = $null
-      exit_code       = $null
-      usage           = ""
-      git_status      = ""
-      git_diff_stat   = ""
-      summary_preview = ""
-      events_file     = ""
-      updated_at      = $now
+    if ($runs.Count -gt 16) {
+      $sortedKeys = @($runs.Keys | Sort-Object -Descending -Property @{ Expression = { if ($runs[$_].status -eq "running") { 1 } else { 0 } } }, @{ Expression = { if ($runs[$_].updated_at) { [long]$runs[$_].updated_at } else { 0 } } } | Select-Object -First 16)
+      $trimmed = [ordered]@{}
+      foreach ($k in $sortedKeys) { $trimmed[$k] = $runs[$k] }
+      $runs = $trimmed
     }
-    $activeKey = $key
+    $out = [ordered]@{ schema_version = 2; active_key = $activeKey; updated_at = $now; runs = $runs }
+    $tmpPath = "$statusPath.tmp.$PID"
+    [System.IO.File]::WriteAllText($tmpPath, ($out | ConvertTo-Json -Depth 6), [System.Text.UTF8Encoding]::new($false))
+    Move-Item -LiteralPath $tmpPath -Destination $statusPath -Force
   }
-  $out = [ordered]@{ schema_version = 2; active_key = $activeKey; updated_at = $now; runs = $runs }
-  [System.IO.File]::WriteAllText($statusPath, ($out | ConvertTo-Json -Depth 6), [System.Text.UTF8Encoding]::new($false))
   exit 0
 }
 
@@ -924,15 +1009,32 @@ if ([string]::IsNullOrWhiteSpace($InputFile) -or -not (Test-Path -LiteralPath $I
   exit 2
 }
 
+# Resolve relative WorkspaceDir / InputFile / OutputFile paths before changing directory
+$WorkspaceDir = (Resolve-Path -LiteralPath $WorkspaceDir).Path
+$InputFile = (Resolve-Path -LiteralPath $InputFile).Path
+
 $tmpRunDir = ""
 if (-not [string]::IsNullOrWhiteSpace($OutputFile)) {
+  $OutputFile = [System.IO.Path]::GetFullPath($OutputFile)
   $outDir = Split-Path -Parent $OutputFile
   if ($outDir -and -not (Test-Path -LiteralPath $outDir)) {
     New-Item -ItemType Directory -Path $outDir -Force | Out-Null
   }
-  $logFile = [System.IO.Path]::ChangeExtension($OutputFile, ".log")
-  $eventsFile = [System.IO.Path]::ChangeExtension($OutputFile, ".events.jsonl")
-  $sessionFile = [System.IO.Path]::ChangeExtension($OutputFile, ".session_id")
+  if ($Mode -eq "review") {
+    if (Test-Path -LiteralPath $OutputFile) {
+      [Console]::Error.WriteLine("ERROR: Refusing to overwrite existing file in read-only review mode: $OutputFile (choose a new output path or omit it to use a temporary directory).")
+      exit 2
+    }
+    $tmpRunDir = Join-Path ([System.IO.Path]::GetTempPath()) ("codex-review-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $tmpRunDir -Force | Out-Null
+    $logFile = Join-Path $tmpRunDir "last_message.log"
+    $eventsFile = Join-Path $tmpRunDir "last_message.events.jsonl"
+    $sessionFile = Join-Path $tmpRunDir "last_message.session_id"
+  } else {
+    $logFile = [System.IO.Path]::ChangeExtension($OutputFile, ".log")
+    $eventsFile = [System.IO.Path]::ChangeExtension($OutputFile, ".events.jsonl")
+    $sessionFile = [System.IO.Path]::ChangeExtension($OutputFile, ".session_id")
+  }
 } else {
   $tmpRunDir = Join-Path ([System.IO.Path]::GetTempPath()) ("codex-run-" + [guid]::NewGuid().ToString("N"))
   New-Item -ItemType Directory -Path $tmpRunDir -Force | Out-Null
@@ -1085,14 +1187,8 @@ try {
     Write-Output "==> [Codex Engineer] Spec file: $InputFile"
     $argsList = @("exec") + $approvalFlags + @("--color", "never") + $jsonFlags + $isolateFlags + $worktreeFlags + $schemaFlags + $overrideFlags + $gitFlags + $outFlags + @($promptHeader)
   } elseif ($Mode -eq "review") {
-    $hasPluginSibling = (Test-Path -LiteralPath $logFile) -or (Test-Path -LiteralPath $eventsFile) -or (Test-Path -LiteralPath $sessionFile)
-    if ((-not [string]::IsNullOrWhiteSpace($OutputFile)) -and (-not $OutputFile.StartsWith([System.IO.Path]::GetTempPath())) -and (Test-Path -LiteralPath $OutputFile) -and (-not $hasPluginSibling)) {
-      [Console]::Error.WriteLine("ERROR: Refusing to overwrite existing non-plugin file in read-only review mode: $OutputFile (choose a new output path or omit it to use a temporary directory).")
-      exit 2
-    }
-    foreach ($f in @($OutputFile, $sessionFile, $eventsFile)) {
-      if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
-    }
+    # OutputFile existence was already checked fail-closed before Push-Location,
+    # and logFile / eventsFile / sessionFile live in an isolated plugin temp directory.
     $cwd = (Get-Location).Path
     if ($Adversarial) {
       $promptHeader = "You are a Red-Team Adversarial Code & Design Auditor in a Google Antigravity + OpenAI Codex workflow. You are running in strict read-only mode inside $cwd - do not modify any files. Do NOT praise the code; actively try to break it. Hunt for flawed assumptions, edge-case crashes, race conditions, locking/state bugs, security/permission boundary gaps, and silent failure modes.$baseDiffContext Inspect files or diffs concisely (never dump full large files to stdout) and report concrete findings grouped by severity (P0 Critical / P1 High / P2 Medium / P3 Low) with exact file:line references, minimal reproduction paths, and direct fixes."
@@ -1223,61 +1319,69 @@ try {
         if ($rawOut) { $summaryPreview = $rawOut.Substring(0, [Math]::Min(600, $rawOut.Length)).Trim() }
       }
       $statusPath = Join-Path $codexDir "antigravity-codex-status.json"
-      $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-      $runs = [ordered]@{}
-      if (Test-Path -LiteralPath $statusPath) {
-        try {
-          $raw = Get-Content -LiteralPath $statusPath -Raw -Encoding UTF8 | ConvertFrom-Json
-          if ($raw -and ($raw.schema_version -eq 2) -and $raw.runs) {
-            foreach ($prop in $raw.runs.PSObject.Properties) { $runs[$prop.Name] = $prop.Value }
-          } elseif ($raw -and $raw.workspace) {
-            $k0 = ([string]$raw.workspace).TrimEnd('\', '/')
-            $runs[$k0] = $raw
-          }
-        } catch {}
-      }
-      $wsKey = $WorkspaceDir.TrimEnd('\', '/')
-      $runKey = "run-$StartedAt-$PID"
-      $projName = Split-Path -Leaf $WorkspaceDir
-      $sessTitle = ""
-      foreach ($v in $runs.Values) {
-        if (-not $v) { continue }
-        $vWs = if ($v.ws_key) { [string]$v.ws_key } elseif ($v.workspace) { ([string]$v.workspace).TrimEnd('\', '/') } else { "" }
-        if ($vWs -eq $wsKey) {
-          if (-not [string]::IsNullOrWhiteSpace($v.project_name)) { $projName = [string]$v.project_name }
-          if ((-not [string]::IsNullOrWhiteSpace($Sid)) -and ($v.session_id -eq $Sid) -and $v.session_title) { $sessTitle = [string]$v.session_title }
+      Invoke-WithStatusLock -StatusPath $statusPath -Action {
+        $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        $runs = [ordered]@{}
+        if (Test-Path -LiteralPath $statusPath) {
+          try {
+            $raw = Get-Content -LiteralPath $statusPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($raw -and ($raw.schema_version -eq 2) -and $raw.runs) {
+              foreach ($prop in $raw.runs.PSObject.Properties) { $runs[$prop.Name] = $prop.Value }
+            } elseif ($raw -and $raw.workspace) {
+              $k0 = ([string]$raw.workspace).TrimEnd('\', '/')
+              $runs[$k0] = $raw
+            }
+          } catch {}
         }
+        $wsKey = $WorkspaceDir.TrimEnd('\', '/')
+        $runKey = "run-$StartedAt-$PID"
+        $projName = Split-Path -Leaf $WorkspaceDir
+        $sessTitle = ""
+        foreach ($v in $runs.Values) {
+          if (-not $v) { continue }
+          $vWs = if ($v.ws_key) { [string]$v.ws_key } elseif ($v.workspace) { ([string]$v.workspace).TrimEnd('\', '/') } else { "" }
+          if ($vWs -eq $wsKey) {
+            if (-not [string]::IsNullOrWhiteSpace($v.project_name)) { $projName = [string]$v.project_name }
+            if ((-not [string]::IsNullOrWhiteSpace($Sid)) -and ($v.session_id -eq $Sid) -and $v.session_title) { $sessTitle = [string]$v.session_title }
+          }
+        }
+        $entry = [ordered]@{
+          run_id          = $runKey
+          ws_key          = $wsKey
+          status          = $Status
+          mode            = $Mode
+          workspace       = $WorkspaceDir
+          project_name    = $projName
+          session_id      = $Sid
+          session_title   = $sessTitle
+          model           = $Model
+          effort          = $Effort
+          tier            = $Tier
+          started_at      = $StartedAt
+          finished_at     = if ($Status -eq "running") { $null } else { $now }
+          duration_s      = $DurationS
+          exit_code       = $ExitCodeVal
+          usage           = $UsageStr
+          git_status      = $GitStatusStr
+          git_diff_stat   = $GitDiffStr
+          summary_preview = $summaryPreview
+          events_file     = $EventsFile
+          updated_at      = $now
+        }
+        $runs[$runKey] = $entry
+        $otherRunning = @($runs.Keys | Where-Object { ($_ -ne $runKey) -and ($runs[$_].status -eq "running") })
+        $activeKey = if ($Status -eq "running") { $runKey } elseif ($otherRunning.Count -gt 0) { $otherRunning[0] } else { $runKey }
+        if ($runs.Count -gt 16) {
+          $sortedKeys = @($runs.Keys | Sort-Object -Descending -Property @{ Expression = { if ($runs[$_].status -eq "running") { 1 } else { 0 } } }, @{ Expression = { if ($runs[$_].updated_at) { [long]$runs[$_].updated_at } else { 0 } } } | Select-Object -First 16)
+          $trimmed = [ordered]@{}
+          foreach ($k in $sortedKeys) { $trimmed[$k] = $runs[$k] }
+          $runs = $trimmed
+        }
+        $out = [ordered]@{ schema_version = 2; active_key = $activeKey; updated_at = $now; runs = $runs }
+        $tmpPath = "$statusPath.tmp.$PID"
+        [System.IO.File]::WriteAllText($tmpPath, ($out | ConvertTo-Json -Depth 6), [System.Text.UTF8Encoding]::new($false))
+        Move-Item -LiteralPath $tmpPath -Destination $statusPath -Force
       }
-      $entry = [ordered]@{
-        run_id          = $runKey
-        ws_key          = $wsKey
-        status          = $Status
-        mode            = $Mode
-        workspace       = $WorkspaceDir
-        project_name    = $projName
-        session_id      = $Sid
-        session_title   = $sessTitle
-        model           = $Model
-        effort          = $Effort
-        tier            = $Tier
-        started_at      = $StartedAt
-        finished_at     = if ($Status -eq "running") { $null } else { $now }
-        duration_s      = $DurationS
-        exit_code       = $ExitCodeVal
-        usage           = $UsageStr
-        git_status      = $GitStatusStr
-        git_diff_stat   = $GitDiffStr
-        summary_preview = $summaryPreview
-        events_file     = $EventsFile
-        updated_at      = $now
-      }
-      $runs[$runKey] = $entry
-      $otherRunning = @($runs.Keys | Where-Object { ($_ -ne $runKey) -and ($runs[$_].status -eq "running") })
-      $activeKey = if ($Status -eq "running") { $runKey } elseif ($otherRunning.Count -gt 0) { $otherRunning[0] } else { $runKey }
-      $out = [ordered]@{ schema_version = 2; active_key = $activeKey; updated_at = $now; runs = $runs }
-      $tmpPath = "$statusPath.tmp.$PID"
-      [System.IO.File]::WriteAllText($tmpPath, ($out | ConvertTo-Json -Depth 6), [System.Text.UTF8Encoding]::new($false))
-      Move-Item -LiteralPath $tmpPath -Destination $statusPath -Force
     } catch {}
   }
 

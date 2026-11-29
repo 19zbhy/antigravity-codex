@@ -734,6 +734,7 @@ if [[ "$MODE" == "set-status" ]]; then
   ST_M=""
   ST_E=""
   ST_T=""
+  ST_RUN_ID=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --status) ST_VAL="${2:-ready}"; shift 2 ;;
@@ -741,6 +742,7 @@ if [[ "$MODE" == "set-status" ]]; then
       --project) ST_PROJ="${2:-}"; shift 2 ;;
       --session) ST_SID="${2:-}"; shift 2 ;;
       --session-title) ST_TITLE="${2:-}"; shift 2 ;;
+      --run-id) ST_RUN_ID="${2:-}"; shift 2 ;;
       --model) ST_M="${2:-}"; shift 2 ;;
       --effort) ST_E="${2:-}"; shift 2 ;;
       --tier) ST_T="${2:-}"; shift 2 ;;
@@ -755,7 +757,7 @@ if [[ "$MODE" == "set-status" ]]; then
   if [[ -n "$PY_BIN" ]]; then
     mkdir -p "$CODEX_DIR" 2>/dev/null || true
     STATUS_PATH="$STATUS_PATH" ST_VAL="$ST_VAL" ST_WS="$ST_WS" ST_PROJ="$ST_PROJ" \
-    ST_SID="$ST_SID" ST_TITLE="$ST_TITLE" ST_M="$ST_M" ST_E="$ST_E" ST_T="$ST_T" \
+    ST_SID="$ST_SID" ST_TITLE="$ST_TITLE" ST_RUN_ID="$ST_RUN_ID" ST_M="$ST_M" ST_E="$ST_E" ST_T="$ST_T" \
     "$PY_BIN" - <<'PY' >/dev/null 2>&1 || true
 import json, os, time
 try:
@@ -791,9 +793,31 @@ try:
     raw_ws = os.environ.get("ST_WS", "")
     ws_key = (os.path.realpath(raw_ws).rstrip("/") or raw_ws) if raw_ws else ""
     st_val = os.environ["ST_VAL"]
+    st_sid = os.environ.get("ST_SID", "")
+    st_run_id = os.environ.get("ST_RUN_ID", "")
+    mutated = False
 
     if st_val == "exited":
-        if ws_key:
+        if st_run_id:
+            v = runs.get(st_run_id)
+            if isinstance(v, dict) and v.get("status") != "running":
+                v["status"] = "exited"
+                v["updated_at"] = now
+                v["finished_at"] = now
+                mutated = True
+        elif st_sid:
+            for k, v in list(runs.items()):
+                if not isinstance(v, dict):
+                    continue
+                v_ws = v.get("ws_key") or (os.path.realpath(v["workspace"]).rstrip("/") if v.get("workspace") else "")
+                if ws_key and v_ws != ws_key:
+                    continue
+                if v.get("session_id") == st_sid and v.get("status") != "running":
+                    v["status"] = "exited"
+                    v["updated_at"] = now
+                    v["finished_at"] = now
+                    mutated = True
+        elif ws_key:
             for k, v in list(runs.items()):
                 if not isinstance(v, dict):
                     continue
@@ -802,25 +826,31 @@ try:
                     v["status"] = "exited"
                     v["updated_at"] = now
                     v["finished_at"] = now
+                    mutated = True
         else:
             target_key = store.get("active_key", "")
-            if target_key and target_key in runs and runs[target_key].get("status") != "running":
+            if target_key and target_key in runs and isinstance(runs[target_key], dict) and runs[target_key].get("status") != "running":
                 runs[target_key]["status"] = "exited"
                 runs[target_key]["updated_at"] = now
                 runs[target_key]["finished_at"] = now
-            else:
-                for k, v in list(runs.items()):
-                    if isinstance(v, dict) and v.get("status") != "running":
-                        v["status"] = "exited"
-                        v["updated_at"] = now
+                mutated = True
         running_keys = [k for k, v in runs.items() if isinstance(v, dict) and v.get("status") == "running"]
         if running_keys:
             running_keys.sort(key=lambda k: runs[k].get("updated_at") or 0, reverse=True)
             active_key = running_keys[0]
         else:
             active_key = store.get("active_key", "")
+        if not mutated:
+            raise SystemExit(0)
     else:
-        key = f"lock-{ws_key}" if ws_key else "__default__"
+        if st_run_id:
+            key = st_run_id
+        elif ws_key and st_sid:
+            key = f"lock-{ws_key}::{st_sid}"
+        elif ws_key:
+            key = f"lock-{ws_key}"
+        else:
+            key = "__default__"
         runs[key] = {
             "run_id": key,
             "ws_key": ws_key,
@@ -828,7 +858,7 @@ try:
             "mode": "locked",
             "workspace": raw_ws,
             "project_name": os.environ.get("ST_PROJ", ""),
-            "session_id": os.environ.get("ST_SID", ""),
+            "session_id": st_sid,
             "session_title": os.environ.get("ST_TITLE", ""),
             "model": os.environ.get("ST_M", ""),
             "effort": os.environ.get("ST_E", ""),
@@ -847,8 +877,8 @@ try:
         running_keys = [k for k, v in runs.items() if isinstance(v, dict) and v.get("status") == "running"]
         active_key = running_keys[0] if running_keys else key
 
-    if len(runs) > 12:
-        keep = sorted(runs.keys(), key=lambda k: (1 if runs[k].get("status") == "running" else 0, runs[k].get("updated_at") or 0), reverse=True)[:12]
+    if len(runs) > 16:
+        keep = sorted(runs.keys(), key=lambda k: (1 if runs[k].get("status") == "running" else 0, runs[k].get("updated_at") or 0), reverse=True)[:16]
         runs = {k: runs[k] for k in keep}
 
     out = {"schema_version": 2, "active_key": active_key, "updated_at": now, "runs": runs}
@@ -1374,23 +1404,34 @@ if [[ -z "$INPUT_FILE" ]] || [[ ! -f "$INPUT_FILE" ]] || [[ ! -s "$INPUT_FILE" ]
   exit 2
 fi
 
-# Resolve relative INPUT_FILE / OUTPUT_FILE paths before changing directory to WORKSPACE_DIR
+# Resolve relative WORKSPACE_DIR / INPUT_FILE / OUTPUT_FILE paths before changing directory
+WORKSPACE_DIR="$(cd "$WORKSPACE_DIR" && pwd)"
 if [[ "$INPUT_FILE" != /* ]]; then
   INPUT_FILE="$(cd "$(dirname "$INPUT_FILE")" && pwd)/$(basename "$INPUT_FILE")"
 fi
 
-# Portable BSD (macOS) & GNU (Linux) unique temp directory when OUTPUT_FILE is omitted.
-# Uses the exact same sibling naming convention (<stem>.md / <stem>.log / <stem>.session_id)
-# and stays on disk after completion so printed paths remain valid for inspection or resume.
+# Portable BSD (macOS) & GNU (Linux) unique temp directory when OUTPUT_FILE is omitted
+# (and always for internal review logs/events/session files so review never touches sibling user files).
 TMP_RUN_DIR=""
 if [[ -n "$OUTPUT_FILE" ]]; then
   mkdir -p "$(dirname "$OUTPUT_FILE")"
   if [[ "$OUTPUT_FILE" != /* ]]; then
     OUTPUT_FILE="$(cd "$(dirname "$OUTPUT_FILE")" && pwd)/$(basename "$OUTPUT_FILE")"
   fi
-  LOG_FILE="${OUTPUT_FILE%.*}.log"
-  EVENTS_FILE="${OUTPUT_FILE%.*}.events.jsonl"
-  SESSION_FILE="${OUTPUT_FILE%.*}.session_id"
+  if [[ "$MODE" == "review" ]]; then
+    if [[ -e "$OUTPUT_FILE" ]]; then
+      echo "ERROR: Refusing to overwrite existing file in read-only review mode: $OUTPUT_FILE (choose a new output path or omit it to use a temporary directory)." >&2
+      exit 2
+    fi
+    TMP_RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/codex-review.XXXXXX")"
+    LOG_FILE="${TMP_RUN_DIR}/last_message.log"
+    EVENTS_FILE="${TMP_RUN_DIR}/last_message.events.jsonl"
+    SESSION_FILE="${TMP_RUN_DIR}/last_message.session_id"
+  else
+    LOG_FILE="${OUTPUT_FILE%.*}.log"
+    EVENTS_FILE="${OUTPUT_FILE%.*}.events.jsonl"
+    SESSION_FILE="${OUTPUT_FILE%.*}.session_id"
+  fi
 else
   TMP_RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/codex-run.XXXXXX")"
   OUTPUT_FILE="${TMP_RUN_DIR}/last_message.md"
@@ -1917,13 +1958,8 @@ case "$MODE" in
     ;;
 
   review)
-    # Fail closed if an explicit OUTPUT_FILE already exists and does not belong to a previous plugin run
-    if [[ -z "$TMP_RUN_DIR" ]] && [[ -e "$OUTPUT_FILE" ]] && [[ ! -f "$LOG_FILE" ]] && [[ ! -f "$EVENTS_FILE" ]] && [[ ! -f "$SESSION_FILE" ]]; then
-      echo "ERROR: Refusing to overwrite existing non-plugin file in read-only review mode: $OUTPUT_FILE (choose a new output path or omit it to use a temporary directory)." >&2
-      exit 2
-    fi
-    # Reset stale artifacts from previous plugin runs
-    rm -f "$OUTPUT_FILE" "$SESSION_FILE" "$EVENTS_FILE"
+    # OUTPUT_FILE existence was already checked fail-closed before entering WORKSPACE_DIR,
+    # and LOG_FILE / EVENTS_FILE / SESSION_FILE live in an isolated plugin temp directory.
     if [[ "$ADVERSARIAL" == "1" ]]; then
       PROMPT_HEADER="You are a Red-Team Adversarial Code & Design Auditor in a Google Antigravity + OpenAI Codex workflow. You are running in strict read-only mode inside $(pwd) — do not modify any files. Do NOT praise the code; actively try to break it. Hunt for flawed assumptions, edge-case crashes, race conditions, locking/state bugs, security/permission boundary gaps, and silent failure modes.${BASE_DIFF_CONTEXT} Inspect files or diffs concisely (never dump full large files to stdout) and report concrete findings grouped by severity (P0 Critical / P1 High / P2 Medium / P3 Low) with exact file:line references, minimal reproduction paths, and direct fixes."
       echo "==> [Codex Reviewer] Starting adversarial read-only audit in: $WORKSPACE_DIR"

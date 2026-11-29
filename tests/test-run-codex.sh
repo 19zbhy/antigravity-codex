@@ -789,7 +789,7 @@ REV_GUARD_OUT="$(CODEX_HOME="$CODEX_HOME_1" "$RUNNER" review "$SHARED_WS" "$PLAN
 REV_GUARD_RC=$?
 set -e
 assert_eq "review refuses overwriting existing non-plugin file" "2" "$REV_GUARD_RC"
-assert_contains "review overwrite refusal prints clear error" "Refusing to overwrite existing non-plugin file" "$REV_GUARD_OUT"
+assert_contains "review overwrite refusal prints clear error" "Refusing to overwrite existing file" "$REV_GUARD_OUT"
 assert_eq "existing user file remains completely untouched" "DO NOT DELETE MY DATA" "$(cat "$USER_FILE")"
 
 # 13b. Same-workspace parallel runs do NOT clobber each other (keyed by run_id)
@@ -892,6 +892,168 @@ if command -v node >/dev/null 2>&1; then
   assert_eq "sidecar server refuses unauthenticated standalone mode without explicit opt-in" "1" "$NO_SDK_RC"
   assert_contains "sidecar server prints opt-in diagnostic" "CODEX_CONSOLE_STANDALONE=1" "$NO_SDK_OUT"
 fi
+
+echo "=== Test 14: Review file hash preservation (existing report, sibling logs, temp path) & relative workspace ==="
+REV_GUARD_DIR="${TMP_ROOT}/review_guard_ws"
+mkdir -p "$REV_GUARD_DIR"
+REV_REPORT="${REV_GUARD_DIR}/existing_report.md"
+REV_SIBLING_LOG="${REV_GUARD_DIR}/existing_report.log"
+REV_SIBLING_SID="${REV_GUARD_DIR}/existing_report.session_id"
+printf 'ORIGINAL USER REPORT\n' > "$REV_REPORT"
+printf 'ORIGINAL USER LOG\n' > "$REV_SIBLING_LOG"
+printf 'user-own-sid\n' > "$REV_SIBLING_SID"
+H_REP_BEFORE="$(shasum -a 256 "$REV_REPORT" | awk '{print $1}')"
+H_LOG_BEFORE="$(shasum -a 256 "$REV_SIBLING_LOG" | awk '{print $1}')"
+H_SID_BEFORE="$(shasum -a 256 "$REV_SIBLING_SID" | awk '{print $1}')"
+
+set +e
+CODEX_HOME="$CODEX_HOME_1" "$RUNNER" review "$REV_GUARD_DIR" "$PLAN_FILE" "$REV_REPORT" >/dev/null 2>&1
+REV_EXIST_RC=$?
+set -e
+assert_eq "review refuses existing output even when sibling .log/.session_id exist" "2" "$REV_EXIST_RC"
+assert_eq "existing report hash unchanged" "$H_REP_BEFORE" "$(shasum -a 256 "$REV_REPORT" | awk '{print $1}')"
+assert_eq "existing sibling .log hash unchanged" "$H_LOG_BEFORE" "$(shasum -a 256 "$REV_SIBLING_LOG" | awk '{print $1}')"
+assert_eq "existing sibling .session_id hash unchanged" "$H_SID_BEFORE" "$(shasum -a 256 "$REV_SIBLING_SID" | awk '{print $1}')"
+
+# Non-existent report path whose sibling .log/.session_id already exist: review succeeds without touching sibling files
+REV_NEW_REPORT="${REV_GUARD_DIR}/fresh_report.md"
+REV_NEW_SIB_LOG="${REV_GUARD_DIR}/fresh_report.log"
+REV_NEW_SIB_SID="${REV_GUARD_DIR}/fresh_report.session_id"
+printf 'DO NOT TOUCH SIBLING LOG\n' > "$REV_NEW_SIB_LOG"
+printf 'DO NOT TOUCH SIBLING SID\n' > "$REV_NEW_SIB_SID"
+H_NLOG_BEFORE="$(shasum -a 256 "$REV_NEW_SIB_LOG" | awk '{print $1}')"
+H_NSID_BEFORE="$(shasum -a 256 "$REV_NEW_SIB_SID" | awk '{print $1}')"
+CODEX_HOME="$CODEX_HOME_1" "$RUNNER" review "$REV_GUARD_DIR" "$PLAN_FILE" "$REV_NEW_REPORT" >/dev/null 2>&1
+assert_eq "fresh review report created" "1" "$( [[ -f "$REV_NEW_REPORT" ]] && echo 1 || echo 0 )"
+assert_eq "sibling .log untouched when review writes new report" "$H_NLOG_BEFORE" "$(shasum -a 256 "$REV_NEW_SIB_LOG" | awk '{print $1}')"
+assert_eq "sibling .session_id untouched when review writes new report" "$H_NSID_BEFORE" "$(shasum -a 256 "$REV_NEW_SIB_SID" | awk '{print $1}')"
+
+# Explicit path inside system temp dir that already exists must also be refused
+REV_TMP_EXISTING="${TMP_ROOT}/explicit_tmp_existing.md"
+printf 'TEMP USER FILE\n' > "$REV_TMP_EXISTING"
+H_TMP_BEFORE="$(shasum -a 256 "$REV_TMP_EXISTING" | awk '{print $1}')"
+set +e
+CODEX_HOME="$CODEX_HOME_1" "$RUNNER" review "$REV_GUARD_DIR" "$PLAN_FILE" "$REV_TMP_EXISTING" >/dev/null 2>&1
+REV_TMP_RC=$?
+set -e
+assert_eq "review refuses existing explicit output even inside temp dir" "2" "$REV_TMP_RC"
+assert_eq "existing explicit temp file hash unchanged" "$H_TMP_BEFORE" "$(shasum -a 256 "$REV_TMP_EXISTING" | awk '{print $1}')"
+
+# Relative WORKSPACE_DIR from parent directory must not double-append directory name in status file
+REL_HOME="${TMP_ROOT}/rel_ws_home"
+mkdir -p "$REL_HOME"
+(cd "$TMP_ROOT" && CODEX_HOME="$REL_HOME" "$RUNNER" review "review_guard_ws" "$PLAN_FILE" >/dev/null 2>&1)
+REL_WS_KEY="$(python3 -c '
+import json, os, sys
+d = json.load(open(sys.argv[1]))
+ws = [v.get("ws_key", "") for v in d.get("runs", {}).values()]
+print(ws[0] if ws else "")
+' "${REL_HOME}/antigravity-codex-status.json")"
+EXPECTED_REV_REAL="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$REV_GUARD_DIR")"
+assert_eq "relative workspace path resolves once without duplication" "$EXPECTED_REV_REAL" "$REL_WS_KEY"
+
+echo "=== Test 15: Sidecar首屏 privacy, unscoped empty state, stale exit zero-impact & UI race guard ==="
+SIDECAR_HTML="$(cat "${REPO_ROOT}/plugin/sidecars/codex-console/index.html")"
+assert_contains "sidecar UI waits for hostWorkspaceReady" "hostWorkspaceReady" "$SIDECAR_HTML"
+assert_contains "sidecar UI guards against stale out-of-order responses with pollSeq" "seq !== pollSeq" "$SIDECAR_HTML"
+
+if command -v node >/dev/null 2>&1; then
+  PRIV_HOME="${TMP_ROOT}/priv_sidecar_home"
+  mkdir -p "${PRIV_HOME}/sessions/2026/11/29"
+  WS_PA="${TMP_ROOT}/proj_alpha"
+  WS_PB="${TMP_ROOT}/proj_beta"
+  mkdir -p "$WS_PA" "$WS_PB"
+  cat > "${PRIV_HOME}/sessions/2026/11/29/rollout-2026-11-29T10-00-00-sess-alpha.jsonl" <<'EOF'
+{"timestamp":"2026-11-29T10:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"ALPHA SECRET PROMPT"}]}}
+{"timestamp":"2026-11-29T10:00:02Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ALPHA SECRET REPLY"}]}}
+EOF
+  cat > "${PRIV_HOME}/sessions/2026/11/29/rollout-2026-11-29T10-00-05-sess-beta.jsonl" <<'EOF'
+{"timestamp":"2026-11-29T10:00:06Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"BETA SECRET PROMPT"}]}}
+{"timestamp":"2026-11-29T10:00:07Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"BETA SECRET REPLY"}]}}
+EOF
+  CODEX_HOME="$PRIV_HOME" "$RUNNER" set-status --status ready --workspace "$WS_PA" --project "Alpha" --session "sess-alpha" >/dev/null 2>&1
+  CODEX_HOME="$PRIV_HOME" "$RUNNER" set-status --status ready --workspace "$WS_PB" --project "Beta" --session "sess-beta" >/dev/null 2>&1
+
+  TEST_PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
+  CODEX_HOME="$PRIV_HOME" CODEX_CONSOLE_STANDALONE=1 PORT="$TEST_PORT" \
+    node "${REPO_ROOT}/plugin/sidecars/codex-console/server.mjs" >/dev/null 2>&1 &
+  SC_PID=$!
+  for _ in $(seq 1 30); do
+    if curl -fsS "http://127.0.0.1:${TEST_PORT}/healthz" >/dev/null 2>&1; then break; fi
+    sleep 0.1
+  done
+
+  UNSCOPED_JSON="$(curl -fsS "http://127.0.0.1:${TEST_PORT}/api/status")"
+  UNSCOPED_CHECK="$(python3 -c '
+import json, sys
+d = json.loads(sys.argv[1])
+tr = d.get("transcript") or {}
+print(d.get("matchScope"), d.get("state") is None, len(tr.get("items") or []) == 0, "SECRET" in sys.argv[1])
+' "$UNSCOPED_JSON")"
+  assert_eq "unscoped /api/status returns empty state with zero transcript leak" "unscoped True True False" "$UNSCOPED_CHECK"
+
+  UNMATCHED_JSON="$(curl -fsS "http://127.0.0.1:${TEST_PORT}/api/status?workspace=/nonexistent/other/repo")"
+  UNMATCHED_CHECK="$(python3 -c '
+import json, sys
+d = json.loads(sys.argv[1])
+tr = d.get("transcript") or {}
+print(d.get("matchScope"), d.get("state") is None, len(tr.get("items") or []) == 0, "SECRET" in sys.argv[1])
+' "$UNMATCHED_JSON")"
+  assert_eq "unmatched workspace /api/status returns empty state with zero transcript leak" "unmatched True True False" "$UNMATCHED_CHECK"
+
+  MATCH_A_JSON="$(curl -fsS "http://127.0.0.1:${TEST_PORT}/api/status?workspace=${WS_PA}")"
+  assert_contains "matched workspace A returns Alpha transcript" "ALPHA SECRET REPLY" "$MATCH_A_JSON"
+  assert_not_contains "matched workspace A never leaks Beta transcript" "BETA SECRET" "$MATCH_A_JSON"
+
+  STALE_EXIT_HTTP="$(curl -s -o /dev/null -w "%{http_code}" -X POST "http://127.0.0.1:${TEST_PORT}/api/exit?key=stale-evicted-key")"
+  assert_eq "stale /api/exit returns 404" "404" "$STALE_EXIT_HTTP"
+
+  STALE_AFTER="$(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+sts = sorted(v.get("status") for v in d.get("runs", {}).values())
+print(",".join(sts))
+' "${PRIV_HOME}/antigravity-codex-status.json")"
+  assert_eq "stale /api/exit leaves all other tasks untouched (ready,ready)" "ready,ready" "$STALE_AFTER"
+
+  kill "$SC_PID" >/dev/null 2>&1 || true
+  wait "$SC_PID" >/dev/null 2>&1 || true
+fi
+
+echo "=== Test 16: Same-repo dual-session binding, isolated exit & interleaved execution ==="
+DUAL_HOME="${TMP_ROOT}/dual_sess_home"
+DUAL_WS="${TMP_ROOT}/dual_sess_ws"
+mkdir -p "$DUAL_HOME" "$DUAL_WS"
+CODEX_HOME="$DUAL_HOME" "$RUNNER" set-status --status ready --workspace "$DUAL_WS" --project "DualRepo" --session "sess-A" --session-title "Session A" >/dev/null 2>&1
+CODEX_HOME="$DUAL_HOME" "$RUNNER" set-status --status ready --workspace "$DUAL_WS" --project "DualRepo" --session "sess-B" --session-title "Session B" >/dev/null 2>&1
+
+DUAL_READY_CHECK="$(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+by_sid = {v.get("session_id"): v.get("status") for v in d.get("runs", {}).values()}
+print(by_sid.get("sess-A"), by_sid.get("sess-B"))
+' "${DUAL_HOME}/antigravity-codex-status.json")"
+assert_eq "same-repo dual set-status preserves both sess-A and sess-B bindings" "ready ready" "$DUAL_READY_CHECK"
+
+# Exit only sess-A; sess-B must stay ready
+CODEX_HOME="$DUAL_HOME" "$RUNNER" set-status --status exited --workspace "$DUAL_WS" --session "sess-A" >/dev/null 2>&1
+DUAL_EXIT_A_CHECK="$(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+by_sid = {v.get("session_id"): v.get("status") for v in d.get("runs", {}).values()}
+print(by_sid.get("sess-A"), by_sid.get("sess-B"))
+' "${DUAL_HOME}/antigravity-codex-status.json")"
+assert_eq "exiting sess-A leaves sess-B intact in same repo" "exited ready" "$DUAL_EXIT_A_CHECK"
+
+# Stale session exit must not affect sess-B
+CODEX_HOME="$DUAL_HOME" "$RUNNER" set-status --status exited --workspace "$DUAL_WS" --session "sess-NONEXISTENT" >/dev/null 2>&1
+DUAL_STALE_CHECK="$(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+by_sid = {v.get("session_id"): v.get("status") for v in d.get("runs", {}).values()}
+print(by_sid.get("sess-A"), by_sid.get("sess-B"))
+' "${DUAL_HOME}/antigravity-codex-status.json")"
+assert_eq "exiting nonexistent session leaves sess-B untouched" "exited ready" "$DUAL_STALE_CHECK"
 
 echo ""
 echo "Summary: ${PASS_COUNT} passed, ${FAIL_COUNT} failed."
