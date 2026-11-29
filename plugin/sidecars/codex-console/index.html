@@ -14,9 +14,9 @@
     --ink: var(--foreground, #1e2722);
     --ink-soft: #5b6860;
     --accent: #b85328;
-    --user-bg: #eef2ff;
-    --user-border: #d7e0ff;
-    --user-ink: #1e2a5a;
+    --user-bg: #dbeafe;
+    --user-border: #bfdbfe;
+    --user-ink: #1e3a8a;
     --green-bg: #e5f3ea;
     --green-ink: #157342;
     --amber-bg: #fef3c7;
@@ -35,9 +35,9 @@
       --ink: var(--foreground, #eef2f6);
       --ink-soft: #9aa7b4;
       --accent: #e07a52;
-      --user-bg: #1e293b;
-      --user-border: #334155;
-      --user-ink: #e2e8f0;
+      --user-bg: #1e3a5f;
+      --user-border: #2b4c7e;
+      --user-ink: #e0f2fe;
       --green-bg: #123322;
       --green-ink: #4ade80;
       --amber-bg: #3b2a10;
@@ -363,8 +363,9 @@
     max-width: 90%;
   }
   .msg.user {
-    background: var(--accent);
-    color: #fff;
+    background: var(--user-bg);
+    border: 1px solid var(--user-border);
+    color: var(--user-ink);
     border-bottom-right-radius: 4px;
   }
   .msg.assistant {
