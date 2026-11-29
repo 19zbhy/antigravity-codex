@@ -47,11 +47,11 @@ description: >-
           - **若 `resume` 报 `already has an active writer`（`HINT_THREAD_LOCKED`）**：严禁未经告知直接关闭 Codex 桌面端！立刻调用 `ask_question` 告知用户并给出 2 个选项：
             1. `(Recommended) 关闭 Codex 桌面端并原位续聊` → 用户同意后，带上 `--quit-app-on-lock`（Windows 为 `-QuitAppOnLock`）重新运行 `resume`，自动优雅关闭 Codex 桌面端释放写锁后原位继续；
             2. `不关闭，分叉出新对话继续` → 用户不同意关闭时，改用 `fork --session <id>` 无损继承上下文继续执行（不关闭 Codex 桌面端）。
-3. **「仅继承上下文 · 纯 Antigravity」全局执行边界（覆盖当前工作区、新建对话、已有历史全部入口）**：
-   - 只要用户在第 2 题选了 `仅继承上下文 · 纯 Antigravity`（或口头明确要求“只继承 Codex 项目/对话，由 Antigravity 直接干活”），**无论选择了“使用当前工作区”“新建对话”还是“已有老会话”**：
-     - 同步状态：`run-codex.sh set-status --status ready --run-id "conv-<当前对话ID>" --workspace "<ws>" --project "<项目名>" --session "<session_id或空>" --session-title "<对话名或空>" --model "antigravity-only"`；
-     - **解除“不改业务源码”限制，且严禁再调用 `run-codex.sh execute / review / resume / fork`**（运行器本身也会在检测到 `antigravity-only` 时以退出码 `5` 硬拦截，彻底保障零 Codex 额度消耗）；本对话后续全部需求均由 Antigravity 在 `<ws>` 目录内独立完成，直至用户再次显式输入 `/codex` 切换回 Codex 模型。
-4. 记住用户的选择（选“沿用本机默认配置”的项在 Phase 3 中不传覆盖参数，直接沿用 `~/.codex/config.toml`）。**完成 Phase 0 选单确认后，立刻顺手调用一次 `run-codex.sh set-status --status ready --run-id "conv-<当前对话ID>" --workspace "<ws>" --project "<项目名>" --session "<session_id或空>" --session-title "<对话名或空>" --model "<model或空>" --effort "<effort或空>" --tier "<tier或空>"` 将选定状态同步到右侧面板（当用户说「退出 `/codex`」时则调用 `run-codex.sh set-status --status exited --workspace "<ws>" --run-id "conv-<当前对话ID>"` 仅清空当前对话绑定，不影响同仓库其他会话或其他并行任务；仅在退出码为 `0` 时确认退出成功，否则如实提示失败原因）**；并在每次通过 `/codex` 完成选单确认（含首次进入、退出后重新切入、或切换配置）后的回复里，顺手附上一枚原生侧边栏快捷胶囊 `[Codex 控制台](sidecar://codex-collaborator/codex-console/)`（仅在日常连续普通消息中勿重复刷屏）。每次 `run-codex.sh` 执行后会自动静默刷新下方快照。
+3. **Phase 0 结束动作：单次同步状态（严禁重复写入）**：
+   - 完成选单确认后，**仅调用一次** `run-codex.sh set-status --status ready --run-id "conv-<当前对话ID>" ...` 将状态同步到右侧面板，并在本轮确认回复中附上一枚原生侧边栏快捷胶囊 `[Codex 控制台](sidecar://codex-collaborator/codex-console/)`（日常连续普通消息中勿重复刷屏）：
+     - **若选了 `仅继承上下文 · 纯 Antigravity`（或口头要求由 Antigravity 直接干活）**（无论选择了「使用当前工作区」「新建对话」还是「已有老会话」）：传 `--model "antigravity-only"`（不传 effort/tier）完成这**唯一一次** `set-status` 后**立即结束 Phase 0**（严禁再执行第二次通用 `set-status` 覆盖 `antigravity-only`）；同时解除“不改业务源码”限制，**后续所有需求均由 Antigravity 独立完成，严禁调用 `run-codex.sh execute / review / resume / fork`**（运行器本身也会以 `exit 5` 硬拦截，保障零 Codex 额度消耗），直至用户再次显式输入 `/codex` 切换回 Codex 模型。
+     - **若选了 Codex 模型（标准协同模式）**：传 `--workspace "<ws>" --project "<项目名>" --session "<session_id或空>" --session-title "<对话名或空>" --model "<model或空>" --effort "<effort或空>" --tier "<tier或空>"`（选“沿用默认”的项传空或省略，Phase 3 沿用 `~/.codex/config.toml`）。
+   - **退出命令**：当用户说「退出 `/codex`」时，调用 `run-codex.sh set-status --status exited --workspace "<ws>" --run-id "conv-<当前对话ID>"` 仅清空当前对话绑定（不影响同仓库其他会话或其他并行任务；仅在退出码为 `0` 时确认退出成功，否则如实提示失败原因）。每次 `run-codex.sh` 执行后会自动静默刷新下方快照。
 
 <!-- CODEX_LIVE_OPTIONS_START -->
 - (not synced yet)

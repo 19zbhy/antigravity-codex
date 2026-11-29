@@ -1549,6 +1549,7 @@ RULES_TPL_CONTENT="$(cat "${REPO_ROOT}/plugin/rules/AGENTS.md")"
 assert_contains "rules/AGENTS.md includes Context-Only Antigravity option" "仅继承上下文 · 纯 Antigravity" "$RULES_TPL_CONTENT"
 assert_contains "SKILL.md includes Context-Only Antigravity option" "仅继承上下文 · 纯 Antigravity" "$SKILL_TPL_CONTENT"
 assert_contains "SKILL.md records antigravity-only model marker" '--model "antigravity-only"' "$SKILL_TPL_CONTENT"
+assert_contains "SKILL.md enforces single set-status write in Phase 0" "严禁再执行第二次通用" "$SKILL_TPL_CONTENT"
 assert_contains "Sidecar UI recognizes antigravity-only mode" 'antigravity-only' "$SIDECAR_HTML"
 
 CODEX_HOME="$LIVE_HOME" "$RUNNER" set-status --status ready --run-id "conv-agy-only" --workspace "$LIVE_WS" --project "LiveRepo" --session "live-sid-A" --model "antigravity-only" >/dev/null 2>&1
@@ -1578,7 +1579,7 @@ assert_eq "Codex CLI invoked once after switching back to collaboration" "1" "$A
 CODEX_HOME="$LIVE_HOME" "$RUNNER" set-status --status exited --run-id "conv-agy-only" --workspace "$LIVE_WS" >/dev/null 2>&1
 assert_eq "exiting antigravity-only binding succeeds cleanly" "0" "$?"
 
-# Sidecar UI shows honest count: 0 messages -> 未导入历史, 2 messages -> 已导入 2 条历史
+# Sidecar UI counts only user/assistant messages (ignoring tool events) and caps at 15 turns
 if command -v node >/dev/null 2>&1; then
   AGY_UI_OUT="$(node - "${REPO_ROOT}/plugin/sidecars/codex-console/index.html" <<'NODE'
 const fs = require("fs");
@@ -1586,7 +1587,7 @@ const vm = require("vm");
 const html = fs.readFileSync(process.argv[2], "utf8");
 const scriptCode = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 
-async function renderModePill(transcriptTotal) {
+async function renderModePill(items) {
   const els = new Map();
   function getEl(id) {
     if (!els.has(id)) {
@@ -1620,7 +1621,7 @@ async function renderModePill(transcriptTotal) {
                 matchScope: "workspace",
                 workspaces: [],
                 auth: { loggedIn: true },
-                transcript: { items: [], total: transcriptTotal }
+                transcript: { items, total: items.length }
               };
             }
           };
@@ -1636,13 +1637,22 @@ async function renderModePill(transcriptTotal) {
 }
 
 (async () => {
-  const zeroHtml = await renderModePill(0);
-  const twoHtml = await renderModePill(2);
-  console.log([zeroHtml.includes("未导入历史"), twoHtml.includes("已导入 2 条历史")].join(" "));
+  const toolOnlyHtml = await renderModePill([{ id: "t1", role: "tool", text: "ls -la" }]);
+  const twoMsgHtml = await renderModePill([
+    { id: "m1", role: "user", text: "hi" },
+    { id: "m2", role: "assistant", text: "hello" }
+  ]);
+  const thirtyItems = Array.from({ length: 30 }, (_, i) => ({ id: "m" + i, role: i % 2 === 0 ? "user" : "assistant", text: "msg " + i }));
+  const thirtyMsgHtml = await renderModePill(thirtyItems);
+  console.log([
+    toolOnlyHtml.includes("未导入历史"),
+    twoMsgHtml.includes("已导入 2 条历史"),
+    thirtyMsgHtml.includes("已导入 15 条历史")
+  ].join(" "));
 })();
 NODE
   )"
-  assert_eq "Sidecar UI distinguishes missing history (0) vs imported history (2) in antigravity-only mode" "true true" "$AGY_UI_OUT"
+  assert_eq "Sidecar UI shows 未导入历史 for tool-only, 2 for 2 msgs, and 15 for 30 msgs" "true true true" "$AGY_UI_OUT"
 fi
 
 echo ""

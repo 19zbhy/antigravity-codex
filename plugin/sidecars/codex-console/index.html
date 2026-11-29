@@ -830,10 +830,12 @@
     }
 
     const isAgyOnly = (st.model === "antigravity-only");
-    const trTotal = (data.transcript && typeof data.transcript.total === "number")
-      ? data.transcript.total
-      : ((data.transcript && Array.isArray(data.transcript.items)) ? data.transcript.items.length : 0);
-    const agyMissingHistory = isAgyOnly && Boolean(st.session_id) && trTotal === 0;
+    const trItems = (data.transcript && Array.isArray(data.transcript.items)) ? data.transcript.items : [];
+    const trMsgCount = trItems.filter(function(it) {
+      return it && (it.role === "user" || it.role === "assistant");
+    }).length;
+    const importedMsgCount = Math.min(trMsgCount, 15);
+    const agyMissingHistory = isAgyOnly && Boolean(st.session_id) && importedMsgCount === 0;
     const modePill = document.getElementById("modePill");
     if (st.status === "running") {
       const elapsed = Math.max(0, Math.floor(Date.now() / 1000) - (st.started_at || Math.floor(Date.now() / 1000)));
@@ -847,9 +849,9 @@
         if (agyMissingHistory) {
           modePill.className = "pill amber";
           modePill.innerHTML = '<span class="dot"></span>未导入历史 · 纯 Antigravity';
-        } else if (st.session_id && trTotal > 0) {
+        } else if (st.session_id && importedMsgCount > 0) {
           modePill.className = "pill green";
-          modePill.innerHTML = '<span class="dot"></span>已导入 ' + trTotal + ' 条历史 · 纯 Antigravity';
+          modePill.innerHTML = '<span class="dot"></span>已导入 ' + importedMsgCount + ' 条历史 · 纯 Antigravity';
         } else {
           modePill.className = "pill green";
           modePill.innerHTML = '<span class="dot"></span>已接手项目 · 纯 Antigravity';

@@ -2,6 +2,12 @@
 
 All notable changes to `antigravity-codex` are documented in this file.
 
+## [1.3.2] - 2026-11-29
+
+### Fixed
+- **Single-Write Phase 0 Status Sync**: Merged `SKILL.md` Phase 0 steps 3 & 4 into a single `set-status` call so selecting `antigravity-only` finishes Phase 0 immediately and can never be overwritten by a redundant follow-up `set-status`.
+- **Accurate Conversation-Message Counting in Sidecar**: `index.html` now counts only `user`/`assistant` messages (excluding tool/command events) and caps the imported badge at `Math.min(msgCount, 15)` to match `show-session --turns 15`.
+
 ## [1.3.1] - 2026-11-29
 
 ### Fixed

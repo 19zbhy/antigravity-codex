@@ -2,7 +2,7 @@
   "name": "codex-collaborator",
   "displayName": "Antigravity × Codex 协同 (/codex)",
   "description": "按需触发的 Antigravity × Codex 协同工作流：平时默认由 Antigravity 独立工作；输入 /codex 时，由 Antigravity 负责发散探路、用人话对齐需求边界与终审把关，由 Codex CLI 负责自主工程实现与现场自测闭环。",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "/codex 我想做一个新功能，先帮我发散几个思路，拍板后交给 Codex 落地",
