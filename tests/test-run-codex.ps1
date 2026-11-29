@@ -395,7 +395,7 @@ respect_system_proxy = true
   Write-Output "=== Test 11: Same-repo dual-session binding & isolated exit ==="
   $dualWs = Join-Path $tmpRoot "dual_sess_ws"
   New-Item -ItemType Directory -Path $dualWs -Force | Out-Null
-  $statusFile = Join-Path $codexHome "antigravity-codex-status.json"
+  $statusFile = Join-Path $env:CODEX_HOME "antigravity-codex-status.json"
   if (Test-Path -LiteralPath $statusFile) { Remove-Item -LiteralPath $statusFile -Force }
   & pwsh -NoProfile -File $runner set-status -Status ready -WorkspaceDir $dualWs -Project "DualRepo" -Session "sess-A" -SessionTitle "Session A" *> $null
   & pwsh -NoProfile -File $runner set-status -Status ready -WorkspaceDir $dualWs -Project "DualRepo" -Session "sess-B" -SessionTitle "Session B" *> $null

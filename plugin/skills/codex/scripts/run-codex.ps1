@@ -1015,7 +1015,7 @@ $InputFile = (Resolve-Path -LiteralPath $InputFile).Path
 
 $tmpRunDir = ""
 if (-not [string]::IsNullOrWhiteSpace($OutputFile)) {
-  $OutputFile = [System.IO.Path]::GetFullPath($OutputFile)
+  $OutputFile = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputFile)
   $outDir = Split-Path -Parent $OutputFile
   if ($outDir -and -not (Test-Path -LiteralPath $outDir)) {
     New-Item -ItemType Directory -Path $outDir -Force | Out-Null
