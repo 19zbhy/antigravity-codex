@@ -6,7 +6,7 @@ description: >-
 
 # Antigravity × Codex 协同技能 (`/codex`)
 
-> **触发、控制台同步与退出边界**：仅在用户通过 `/codex` 显式召唤、或明确口头指定交给 Codex 时启用。一旦本对话通过 `/codex` 选定项目、会话与运行档位，**自动在本对话内锁定并沿用该配置**——后续普通消息无需再敲 `/codex`，直接沿用同一项目、会话与模型档位继续走协同闭环；**仅当用户在同一对话里再次显式输入 `/codex`** 时，才重新弹出选择卡片切换项目或档位。**只要选完项目与会话，必须在当轮立刻调用 `run-codex.sh set-status --status ready --run-id "conv-<当前对话ID>" ...` 并在当轮确认回复中附上 `[Codex 控制台](sidecar://codex-collaborator/codex-console/)` 胶囊（绝不拖到后续执行轮次）**；**只要用户说「退出 `/codex`」，必须先调用 `run-codex.sh set-status --status exited --workspace "<当前项目路径>" --run-id "conv-<当前对话ID>"` 仅清空当前对话绑定（不波及同仓库其他会话），且仅在命令返回退出码 `0` 时向用户确认已退出（若返回非零，如任务仍在运行或绑定已失效，须如实告知失败原因）**。协同期间请严格遵循 **「Antigravity 管 Why & What（产品发散、人话沟通、架构边界、终审把关），Codex 管 How（地道工程设计、极速编码、现场自测闭环）」** 的分工原则，切勿在未获用户允许时由 Antigravity 自己改业务源码。
+> **触发、控制台同步与退出边界**：仅在用户通过 `/codex` 显式召唤、或明确口头指定交给 Codex 时启用。一旦本对话通过 `/codex` 选定项目、会话与运行档位，**自动在本对话内锁定并沿用该配置**——后续普通消息无需再敲 `/codex`，直接沿用同一项目、会话与模型档位继续走协同闭环；**仅当用户在同一对话里再次显式输入 `/codex`** 时，才重新弹出选择卡片切换项目或档位。**只要选完项目与会话，必须在当轮立刻调用 `run-codex.sh set-status --status ready --run-id "conv-<Conversation ID>" ...`（其中 `<Conversation ID>` 必须原样填入系统 `<user_information>` 提供的精确 `Conversation ID` UUID，严禁省略、保留占位符或自造名称，否则无工作区的对话无法让右侧控制台自动展开！）并在当轮确认回复中附上 `[Codex 控制台](sidecar://codex-collaborator/codex-console/)` 胶囊（绝不拖到后续执行轮次）**；**只要用户说「退出 `/codex`」，必须先调用 `run-codex.sh set-status --status exited --workspace "<当前项目路径>" --run-id "conv-<当前对话ID>"` 仅清空当前对话绑定（不波及同仓库其他会话），且仅在命令返回退出码 `0` 时向用户确认已退出（若返回非零，如任务仍在运行或绑定已失效，须如实告知失败原因）**。协同期间请严格遵循 **「Antigravity 管 Why & What（产品发散、人话沟通、架构边界、终审把关），Codex 管 How（地道工程设计、极速编码、现场自测闭环）」** 的分工原则，切勿在未获用户允许时由 Antigravity 自己改业务源码。
 
 ---
 
@@ -48,7 +48,7 @@ description: >-
             1. `(Recommended) 关闭 Codex 桌面端并原位续聊` → 用户同意后，带上 `--quit-app-on-lock`（Windows 为 `-QuitAppOnLock`）重新运行 `resume`，自动优雅关闭 Codex 桌面端释放写锁后原位继续；
             2. `不关闭，分叉出新对话继续` → 用户不同意关闭时，改用 `fork --session <id>` 无损继承上下文继续执行（不关闭 Codex 桌面端）。
 3. **Phase 0 结束动作：单次同步状态（严禁重复写入）**：
-   - 完成选单确认后，**仅调用一次** `run-codex.sh set-status --status ready --run-id "conv-<当前对话ID>" ...` 将状态同步到右侧面板，并在本轮确认回复中附上一枚原生侧边栏快捷胶囊 `[Codex 控制台](sidecar://codex-collaborator/codex-console/)`（日常连续普通消息中勿重复刷屏）：
+   - 完成选单确认后，**仅调用一次** `run-codex.sh set-status --status ready --run-id "conv-<Conversation ID>" ...` 将状态同步到右侧面板（**`<Conversation ID>` 必须原样填入系统 `<user_information>` 中的精确 `Conversation ID` UUID，例如 `conv-6f49dadd-aeeb-4823-8d96-495f547d9808`，严禁省略或自编名字**，以确保无本地工作区的对话也能自动展开右侧控制台），并在本轮确认回复中附上一枚原生侧边栏快捷胶囊 `[Codex 控制台](sidecar://codex-collaborator/codex-console/)`（日常连续普通消息中勿重复刷屏）：
      - **若选了 `仅继承上下文 · 纯 Antigravity`（或口头要求由 Antigravity 直接干活）**（无论选择了「使用当前工作区」「新建对话」还是「已有老会话」）：传 `--model "antigravity-only"`（不传 effort/tier）完成这**唯一一次** `set-status` 后**立即结束 Phase 0**（严禁再执行第二次通用 `set-status` 覆盖 `antigravity-only`）；同时解除“不改业务源码”限制，**后续所有需求均由 Antigravity 独立完成，严禁调用 `run-codex.sh execute / review / resume / fork`**（运行器本身也会以 `exit 5` 硬拦截，保障零 Codex 额度消耗），直至用户再次显式输入 `/codex` 切换回 Codex 模型。
      - **若选了 Codex 模型（标准协同模式）**：传 `--workspace "<ws>" --project "<项目名>" --session "<session_id或空>" --session-title "<对话名或空>" --model "<model或空>" --effort "<effort或空>" --tier "<tier或空>"`（选“沿用默认”的项传空或省略，Phase 3 沿用 `~/.codex/config.toml`）。
    - **退出命令**：当用户说「退出 `/codex`」时，调用 `run-codex.sh set-status --status exited --workspace "<ws>" --run-id "conv-<当前对话ID>"` 仅清空当前对话绑定（不影响同仓库其他会话或其他并行任务；仅在退出码为 `0` 时确认退出成功，否则如实提示失败原因）。每次 `run-codex.sh` 执行后会自动静默刷新下方快照。
