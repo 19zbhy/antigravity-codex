@@ -47,6 +47,9 @@ param(
   [string]$RunId = "",
 
   [Parameter(Mandatory = $false)]
+  [string]$ConvId = "",
+
+  [Parameter(Mandatory = $false)]
   [string]$Effort = "",
 
   [Parameter(Mandatory = $false)]
@@ -586,10 +589,27 @@ if ($Mode -eq "set-status") {
       $wsKey = if (-not [string]::IsNullOrWhiteSpace($resolvedWs)) { $resolvedWs.TrimEnd('\', '/') } else { "" }
       $mutated = $false
       $foundRunning = $false
+      $hasRunningChild = {
+        param([string]$TargetKey, $TargetEntry)
+        $tWs = if ($TargetEntry -and $TargetEntry.ws_key) { ([string]$TargetEntry.ws_key).TrimEnd('\', '/') } elseif ($TargetEntry -and $TargetEntry.workspace) { ([string]$TargetEntry.workspace).TrimEnd('\', '/') } else { "" }
+        $tSid = if ($TargetEntry -and $TargetEntry.session_id) { ([string]$TargetEntry.session_id).Trim() } else { "" }
+        foreach ($rk in @($runs.Keys)) {
+          if ($rk -eq $TargetKey) { continue }
+          $rv = $runs[$rk]
+          if (-not $rv -or ($rv.status -ne "running")) { continue }
+          $rConv = if ($rv.conv_id) { ([string]$rv.conv_id).Trim() } else { "" }
+          if ($rConv -and ($rConv -eq $TargetKey)) { return $true }
+          if ((-not $rConv) -and $tSid -and $rv.session_id -and (([string]$rv.session_id).Trim() -eq $tSid)) {
+            $rWs = if ($rv.ws_key) { ([string]$rv.ws_key).TrimEnd('\', '/') } elseif ($rv.workspace) { ([string]$rv.workspace).TrimEnd('\', '/') } else { "" }
+            if ((-not $tWs) -or (-not $rWs) -or ($rWs -eq $tWs)) { return $true }
+          }
+        }
+        return $false
+      }
       if ($Status -eq "exited") {
         if (-not [string]::IsNullOrWhiteSpace($RunId)) {
           if ($runs.Contains($RunId)) {
-            if ($runs[$RunId].status -eq "running") {
+            if (($runs[$RunId].status -eq "running") -or (& $hasRunningChild $RunId $runs[$RunId])) {
               $foundRunning = $true
             } else {
               $runs[$RunId].status = "exited"
@@ -605,7 +625,7 @@ if ($Mode -eq "set-status") {
             $vWs = if ($v.ws_key) { ([string]$v.ws_key).TrimEnd('\', '/') } elseif ($v.workspace) { ([string]$v.workspace).TrimEnd('\', '/') } else { "" }
             if ($wsKey -and ($vWs -ne $wsKey)) { continue }
             if ($v.session_id -eq $Session) {
-              if ($v.status -eq "running") {
+              if (($v.status -eq "running") -or (& $hasRunningChild $k $v)) {
                 $foundRunning = $true
               } else {
                 $v.status = "exited"
@@ -621,7 +641,7 @@ if ($Mode -eq "set-status") {
             if (-not $v) { continue }
             $vWs = if ($v.ws_key) { ([string]$v.ws_key).TrimEnd('\', '/') } elseif ($v.workspace) { ([string]$v.workspace).TrimEnd('\', '/') } else { "" }
             if ($vWs -eq $wsKey) {
-              if ($v.status -eq "running") {
+              if (($v.status -eq "running") -or (& $hasRunningChild $k $v)) {
                 $foundRunning = $true
               } else {
                 $v.status = "exited"
@@ -633,7 +653,7 @@ if ($Mode -eq "set-status") {
           }
         } else {
           if ($activeKey -and $runs.Contains($activeKey)) {
-            if ($runs[$activeKey].status -eq "running") {
+            if (($runs[$activeKey].status -eq "running") -or (& $hasRunningChild $activeKey $runs[$activeKey])) {
               $foundRunning = $true
             } else {
               $runs[$activeKey].status = "exited"
@@ -1378,8 +1398,10 @@ try {
             if ((-not [string]::IsNullOrWhiteSpace($Sid)) -and ($v.session_id -eq $Sid) -and $v.session_title) { $sessTitle = [string]$v.session_title }
           }
         }
+        $effConvId = if (-not [string]::IsNullOrWhiteSpace($ConvId)) { $ConvId } elseif ($env:CODEX_CONV_ID) { $env:CODEX_CONV_ID } else { "" }
         $entry = [ordered]@{
           run_id          = $runKey
+          conv_id         = $effConvId
           ws_key          = $wsKey
           status          = $Status
           mode            = $Mode

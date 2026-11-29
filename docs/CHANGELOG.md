@@ -2,6 +2,13 @@
 
 All notable changes to `antigravity-codex` are documented in this file.
 
+## [1.2.4] - 2026-11-29
+
+### Fixed
+- **Task-Tab Switch Clear & Chat-Scoped Exit Messaging**: Clicking a Sidecar task tab now increments `workspaceEpoch`, clears stale content immediately, and invalidates in-flight exit receipts from the previous tab; exiting a manually selected task from another host chat no longer posts `退出 /codex` into the current host chat.
+- **Active Execution Exit Guard (`--conv-id` / `-ConvId`)**: Execution records (`execute`, `review`, `resume`, `fork`) now link to their owning host conversation (`conv_id`), and both CLI `set-status exited` (`exit 4`) and Sidecar `POST /api/exit` (`HTTP 409`) block exiting a conversation while its live Codex process is still running.
+- **Fail-Closed Without Python**: `run-codex.sh set-status` now refuses with `exit 1` and preserves the existing status file when Python is unavailable instead of deleting the shared status file.
+
 ## [1.2.3] - 2026-11-29
 
 ### Fixed

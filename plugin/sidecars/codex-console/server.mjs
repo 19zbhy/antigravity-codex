@@ -581,6 +581,21 @@ async function buildPayload(req) {
   };
 }
 
+function hasRunningChildTask(runs, targetKey, targetEntry) {
+  const targetWs = targetEntry ? normalizeWsKey(targetEntry.ws_key || targetEntry.workspace) : "";
+  const targetSid = targetEntry ? String(targetEntry.session_id || "").trim() : "";
+  for (const [k, v] of Object.entries(runs || {})) {
+    if (k === targetKey || !v || typeof v !== "object" || v.status !== "running") continue;
+    const vConv = String(v.conv_id || "").trim();
+    if (vConv && vConv === targetKey) return true;
+    if (!vConv && targetSid && String(v.session_id || "").trim() === targetSid) {
+      const vWs = normalizeWsKey(v.ws_key || v.workspace);
+      if (!targetWs || !vWs || vWs === targetWs) return true;
+    }
+  }
+  return false;
+}
+
 function markWorkspaceExited(targetKey, requestedWs) {
   try {
     const store = readStatusStore();
@@ -592,31 +607,38 @@ function markWorkspaceExited(targetKey, requestedWs) {
 
     if (normKey) {
       if (runs[normKey] && typeof runs[normKey] === "object") {
-        if (runs[normKey].status !== "running") {
-          runs[normKey].status = "exited";
-          runs[normKey].updated_at = now;
-          runs[normKey].finished_at = now;
-          mutated = true;
-        } else {
-          return { ok: false, error: "Task is still running" };
+        if (runs[normKey].status === "running" || hasRunningChildTask(runs, normKey, runs[normKey])) {
+          return { ok: false, running: true, error: "Task is still running" };
         }
+        runs[normKey].status = "exited";
+        runs[normKey].updated_at = now;
+        runs[normKey].finished_at = now;
+        mutated = true;
       } else {
         // Stale or unknown task key: never touch other projects' runs
         return { ok: false, notFound: true, error: "Task key no longer exists" };
       }
     } else if (normWs) {
+      let foundRunning = false;
       for (const k of Object.keys(runs)) {
         const entry = runs[k];
         if (!entry || typeof entry !== "object") continue;
         const eWs = entry.ws_key ? normalizeWsKey(entry.ws_key) : normalizeWsKey(entry.workspace);
-        if (eWs === normWs && entry.status !== "running") {
-          entry.status = "exited";
-          entry.updated_at = now;
-          entry.finished_at = now;
-          mutated = true;
+        if (eWs === normWs) {
+          if (entry.status === "running" || hasRunningChildTask(runs, k, entry)) {
+            foundRunning = true;
+          } else {
+            entry.status = "exited";
+            entry.updated_at = now;
+            entry.finished_at = now;
+            mutated = true;
+          }
         }
       }
       if (!mutated) {
+        if (foundRunning) {
+          return { ok: false, running: true, error: "Task is still running" };
+        }
         return { ok: false, notFound: true, error: "No matching non-running task for workspace" };
       }
     } else {
@@ -673,7 +695,8 @@ async function start() {
       }
       const { key, workspace } = extractQueryParams(req);
       const out = markWorkspaceExited(key, workspace);
-      res.writeHead(out.notFound ? 404 : 200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+      const statusCode = out.notFound ? 404 : (out.running ? 409 : (out.ok ? 200 : 500));
+      res.writeHead(statusCode, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
       res.end(JSON.stringify(out));
       return;
     }

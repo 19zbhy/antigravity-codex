@@ -804,11 +804,26 @@ try:
     mutated = False
     found_running = False
 
+    def has_running_child(target_key, target_entry):
+        t_ws = (target_entry.get("ws_key") or (os.path.realpath(target_entry["workspace"]).rstrip("/") if target_entry.get("workspace") else "")) if isinstance(target_entry, dict) else ""
+        t_sid = (target_entry.get("session_id") or "").strip() if isinstance(target_entry, dict) else ""
+        for rk, rv in runs.items():
+            if rk == target_key or not isinstance(rv, dict) or rv.get("status") != "running":
+                continue
+            r_conv = (rv.get("conv_id") or "").strip()
+            if r_conv and r_conv == target_key:
+                return True
+            if not r_conv and t_sid and (rv.get("session_id") or "").strip() == t_sid:
+                r_ws = rv.get("ws_key") or (os.path.realpath(rv["workspace"]).rstrip("/") if rv.get("workspace") else "")
+                if not t_ws or not r_ws or r_ws == t_ws:
+                    return True
+        return False
+
     if st_val == "exited":
         if st_run_id:
             v = runs.get(st_run_id)
             if isinstance(v, dict):
-                if v.get("status") == "running":
+                if v.get("status") == "running" or has_running_child(st_run_id, v):
                     found_running = True
                 else:
                     v["status"] = "exited"
@@ -823,7 +838,7 @@ try:
                 if ws_key and v_ws != ws_key:
                     continue
                 if v.get("session_id") == st_sid:
-                    if v.get("status") == "running":
+                    if v.get("status") == "running" or has_running_child(k, v):
                         found_running = True
                     else:
                         v["status"] = "exited"
@@ -836,7 +851,7 @@ try:
                     continue
                 v_ws = v.get("ws_key") or (os.path.realpath(v["workspace"]).rstrip("/") if v.get("workspace") else "")
                 if v_ws == ws_key:
-                    if v.get("status") == "running":
+                    if v.get("status") == "running" or has_running_child(k, v):
                         found_running = True
                     else:
                         v["status"] = "exited"
@@ -846,7 +861,7 @@ try:
         else:
             target_key = store.get("active_key", "")
             if target_key and target_key in runs and isinstance(runs[target_key], dict):
-                if runs[target_key].get("status") == "running":
+                if runs[target_key].get("status") == "running" or has_running_child(target_key, runs[target_key]):
                     found_running = True
                 else:
                     runs[target_key]["status"] = "exited"
@@ -927,10 +942,9 @@ PY
     SET_ST_RC=$?
     set -e
     exit "$SET_ST_RC"
-  elif [[ "$ST_VAL" == "exited" ]]; then
-    rm -f "$STATUS_PATH"
   fi
-  exit 0
+  echo "ERROR: Python is required to update console status safely without losing state." >&2
+  exit 1
 fi
 
 if [[ "$MODE" == "list-options" ]]; then
@@ -1297,6 +1311,7 @@ USE_STRUCTURED="0"
 SCHEMA_FILE=""
 ADVERSARIAL="0"
 BASE_REF=""
+CONV_ID="${CODEX_CONV_ID:-}"
 QUIT_APP_ON_LOCK="${CODEX_QUIT_APP_ON_LOCK:-0}"
 VERBOSE="${CODEX_VERBOSE:-0}"
 
@@ -1340,6 +1355,11 @@ while [[ $# -gt 0 ]]; do
     --session)
       [[ $# -ge 2 ]] || { echo "ERROR: --session requires a value" >&2; exit 2; }
       SESSION_ID="$2"
+      shift 2
+      ;;
+    --conv-id)
+      [[ $# -ge 2 ]] || { echo "ERROR: --conv-id requires a value" >&2; exit 2; }
+      CONV_ID="$2"
       shift 2
       ;;
     --last)
@@ -1682,6 +1702,7 @@ write_console_status() {
   mkdir -p "$CODEX_DIR" 2>/dev/null || return 0
   STATUS_PATH="$status_path" \
   ST_RUN_ID="${RUN_ID:-run-${start_t:-0}-$$}" \
+  ST_CONV_ID="${CONV_ID:-}" \
   ST_STATUS="$st" \
   ST_MODE="$MODE" \
   ST_WS="$WORKSPACE_DIR" \
@@ -1763,6 +1784,7 @@ try:
 
     entry = {
         "run_id": run_key,
+        "conv_id": os.environ.get("ST_CONV_ID", ""),
         "ws_key": ws_key,
         "status": os.environ["ST_STATUS"],
         "mode": os.environ["ST_MODE"],

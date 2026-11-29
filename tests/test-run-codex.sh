@@ -1336,12 +1336,193 @@ function makeHarness({ exitResponse }) {
   await exitPromise;
   const bProtectedFromLateAExit = h4.getEl("activeView").style.display === "flex" && h4.getEl("exitedView").style.display === "none" && h4.sentMessages.length === 0;
 
-  console.log([initialCount === 0, !leakedA, acceptedLateA, stayedActive, clearedWhileLoadingB, bProtectedFromLateAExit].join(" "));
+  // Case 5: In host chat B, manually select task A tab and exit A -> A exits on server, zero chat message sent to B
+  // Case 6: Click exit on A (in-flight), then click task tab B -> clears A immediately, late exit receipt from A never hides B
+  let releaseTabBFetch = null;
+  let releaseTabAExit = null;
+  const h5 = (() => {
+    const els = new Map();
+    function getEl(id) {
+      if (!els.has(id)) {
+        const listeners = {};
+        els.set(id, {
+          id, style: {}, textContent: "", innerHTML: "", className: "", disabled: false,
+          scrollHeight: 0, scrollTop: 0, clientHeight: 100,
+          addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+          dispatchClick(evObj) { return Promise.all((listeners.click || []).map((fn) => fn(evObj || { currentTarget: this, target: this }))); },
+          closest() { return null; }
+        });
+      }
+      return els.get(id);
+    }
+    const sentMessages = [];
+    const exitUrls = [];
+    let holdExit = false;
+    let holdTabB = false;
+    const sandbox = {
+      console: { log() {}, error() {} },
+      encodeURIComponent, Date, Math, Array, String, Object, JSON, Promise,
+      setTimeout() { return 0; }, clearTimeout() {}, setInterval() { return 0; },
+      navigator: { clipboard: { async writeText() {} } },
+      document: { getElementById: getEl },
+      window: {
+        sidecar: {
+          conversationId: "chat-B",
+          getWorkspaceUris() { return Promise.resolve(["file:///ws/shared"]); },
+          onWorkspaceChange() {},
+          agent: { async sendMessage(msg) { sentMessages.push(msg); } },
+          fetch(url) {
+            if (url.startsWith("/api/exit")) {
+              exitUrls.push(url);
+              if (holdExit) {
+                return new Promise((res) => { releaseTabAExit = () => res({ ok: true, async json() { return { ok: true }; } }); });
+              }
+              return Promise.resolve({ ok: true, async json() { return { ok: true }; } });
+            }
+            if (url.includes("key=conv-chat-A")) {
+              return Promise.resolve({
+                ok: true,
+                async json() {
+                  return {
+                    defaults: {},
+                    state: { status: "ready", workspace: "/ws/shared", project_name: "Shared" },
+                    selectedKey: "conv-chat-A",
+                    matchScope: "pinned",
+                    workspaces: [],
+                    auth: { loggedIn: true },
+                    transcript: { items: [{ id: "a1", role: "assistant", text: "A_TAB_TEXT" }], total: 1 }
+                  };
+                }
+              });
+            }
+            if (url.includes("key=conv-chat-B") && holdTabB) {
+              return new Promise((res) => {
+                releaseTabBFetch = () => res({
+                  ok: true,
+                  async json() {
+                    return {
+                      defaults: {},
+                      state: { status: "ready", workspace: "/ws/shared", project_name: "Shared" },
+                      selectedKey: "conv-chat-B",
+                      matchScope: "pinned",
+                      workspaces: [],
+                      auth: { loggedIn: true },
+                      transcript: { items: [{ id: "b1", role: "assistant", text: "B_TAB_TEXT" }], total: 1 }
+                    };
+                  }
+                });
+              });
+            }
+            return Promise.resolve({
+              ok: true,
+              async json() {
+                return {
+                  defaults: {},
+                  state: { status: "ready", workspace: "/ws/shared", project_name: "Shared" },
+                  selectedKey: "conv-chat-B",
+                  matchScope: "workspace",
+                  workspaces: [],
+                  auth: { loggedIn: true },
+                  transcript: { items: [{ id: "b0", role: "assistant", text: "B_INIT" }], total: 1 }
+                };
+              }
+            });
+          }
+        }
+      }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(scriptCode, sandbox);
+    return {
+      getEl, sentMessages, exitUrls,
+      setHold(e, b) { holdExit = e; holdTabB = b; },
+      clickTab(key) {
+        const fakeBtn = { getAttribute: () => key };
+        return getEl("taskTabs").dispatchClick({ target: { closest: () => fakeBtn }, currentTarget: getEl("taskTabs") });
+      }
+    };
+  })();
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  // Case 5: In chat B, click tab A and exit A -> must NOT send message to chat B
+  await h5.clickTab("conv-chat-A");
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  await h5.getEl("exitBtn").dispatchClick();
+  const exitedAWithoutMessagingB = h5.exitUrls.some((u) => u.includes("key=conv-chat-A")) && h5.sentMessages.length === 0;
+
+  // Case 6: Select A, click exit (held), then click tab B (held) -> clears A immediately; B renders; late exit receipt from A never hides B
+  await h5.clickTab("conv-chat-A");
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  h5.setHold(true, true);
+  const tabExitPromise = h5.getEl("exitBtn").dispatchClick();
+  h5.clickTab("conv-chat-B");
+  const clearedOnTabSwitch = h5.getEl("feed").innerHTML === "" && h5.getEl("activeView").style.display === "none";
+  releaseTabBFetch();
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  releaseTabAExit();
+  await tabExitPromise;
+  const tabBProtected = h5.getEl("activeView").style.display === "flex" && h5.getEl("exitedView").style.display === "none" && h5.sentMessages.length === 0;
+
+  console.log([initialCount === 0, !leakedA, acceptedLateA, stayedActive, clearedWhileLoadingB, bProtectedFromLateAExit, exitedAWithoutMessagingB, clearedOnTabSwitch, tabBProtected].join(" "));
 })();
 NODE
   )"
-  assert_eq "frontend handles zero-early-poll, switch-before-init, late-init-after-timeout, exit-404, clear-on-switch, and late-exit-receipt" "true true true true true true" "$UI_BEHAVIOR_OUT"
+  assert_eq "frontend handles all 9 race/privacy/tab-switch/exit invariants" "true true true true true true true true true" "$UI_BEHAVIOR_OUT"
 fi
+
+echo "=== Test 18: Live resume running task blocks exiting its owning conversation (CLI & Sidecar) ==="
+LIVE_HOME="${TMP_ROOT}/live_resume_home"
+LIVE_WS="${TMP_ROOT}/live_resume_ws"
+mkdir -p "$LIVE_HOME" "$LIVE_WS"
+cp "${CODEX_HOME_1}/config.toml" "${LIVE_HOME}/config.toml"
+CODEX_HOME="$LIVE_HOME" "$RUNNER" set-status --status ready --run-id "conv-live-A" --workspace "$LIVE_WS" --project "LiveRepo" --session "live-sid-A" >/dev/null 2>&1
+
+MOCK_SLEEP=2 MOCK_SESSION_ID="live-sid-A" CODEX_HOME="$LIVE_HOME" \
+  "$RUNNER" resume "$LIVE_WS" "$PLAN_FILE" --session "live-sid-A" --conv-id "conv-live-A" >/dev/null 2>&1 &
+LIVE_PID=$!
+
+# Wait until the live run entry appears as running
+for _ in $(seq 1 30); do
+  IS_LIVE_RUNNING="$(python3 -c '
+import json, os, sys
+p = sys.argv[1]
+if not os.path.isfile(p):
+    print("0"); raise SystemExit(0)
+d = json.load(open(p))
+print("1" if any(v.get("status") == "running" and v.get("conv_id") == "conv-live-A" for v in d.get("runs", {}).values()) else "0")
+' "${LIVE_HOME}/antigravity-codex-status.json")"
+  if [[ "$IS_LIVE_RUNNING" == "1" ]]; then break; fi
+  sleep 0.1
+done
+
+set +e
+CODEX_HOME="$LIVE_HOME" "$RUNNER" set-status --status exited --run-id "conv-live-A" --workspace "$LIVE_WS" >/dev/null 2>&1
+LIVE_EXIT_RC=$?
+set -e
+assert_eq "CLI set-status exited returns 4 while live resume for conv-live-A is running" "4" "$LIVE_EXIT_RC"
+
+if command -v node >/dev/null 2>&1; then
+  LIVE_PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
+  CODEX_HOME="$LIVE_HOME" CODEX_CONSOLE_STANDALONE=1 PORT="$LIVE_PORT" \
+    node "${REPO_ROOT}/plugin/sidecars/codex-console/server.mjs" >/dev/null 2>&1 &
+  LIVE_SC_PID=$!
+  for _ in $(seq 1 30); do
+    if curl -fsS "http://127.0.0.1:${LIVE_PORT}/healthz" >/dev/null 2>&1; then break; fi
+    sleep 0.05
+  done
+  LIVE_HTTP_CODE="$(curl -s -o /dev/null -w "%{http_code}" -X POST "http://127.0.0.1:${LIVE_PORT}/api/exit?key=conv-live-A")"
+  assert_eq "Sidecar POST /api/exit returns 409 while live resume for conv-live-A is running" "409" "$LIVE_HTTP_CODE"
+  kill "$LIVE_SC_PID" >/dev/null 2>&1 || true
+  wait "$LIVE_SC_PID" >/dev/null 2>&1 || true
+fi
+
+wait "$LIVE_PID" || true
+CODEX_HOME="$LIVE_HOME" "$RUNNER" set-status --status exited --run-id "conv-live-A" --workspace "$LIVE_WS" >/dev/null 2>&1
+LIVE_AFTER_RC=$?
+assert_eq "CLI set-status exited succeeds after live resume finishes" "0" "$LIVE_AFTER_RC"
 
 echo ""
 echo "Summary: ${PASS_COUNT} passed, ${FAIL_COUNT} failed."

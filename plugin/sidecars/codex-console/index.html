@@ -985,8 +985,9 @@
   function onTaskTabClick(e) {
     const btn = e.target.closest(".task-tab");
     if (!btn) return;
+    workspaceEpoch++;
     pinnedTaskKey = btn.getAttribute("data-key") || "";
-    lastFeedKey = "";
+    clearViewForSwitch();
     pollSeq++;
     poll();
   }
@@ -1042,6 +1043,7 @@
     const origText = btn.textContent;
     const startEpoch = workspaceEpoch;
     const startConv = getHostConvKey();
+    const startPinned = pinnedTaskKey;
     const targetKey = (lastData && lastData.selectedKey) ? lastData.selectedKey : startConv;
     btn.disabled = true;
     pollSeq++;
@@ -1059,14 +1061,16 @@
         exitConfirmed = true;
       } else if (payload && payload.notFound) {
         errText = "任务已失效";
+      } else if (payload && payload.running) {
+        errText = "任务运行中";
       } else if (payload && payload.error) {
         errText = "无法退出";
       }
     } catch (_) {
       errText = "网络异常";
     }
-    // If the user switched workspace or conversation while exit was in-flight, never touch the new view or chat
-    if (workspaceEpoch !== startEpoch || getHostConvKey() !== startConv) {
+    // If the user switched workspace, conversation, or task tab while exit was in-flight, never touch the new view or chat
+    if (workspaceEpoch !== startEpoch || getHostConvKey() !== startConv || pinnedTaskKey !== startPinned) {
       btn.textContent = origText;
       btn.disabled = false;
       return;
@@ -1084,7 +1088,11 @@
     document.getElementById("exitedView").style.display = "flex";
     document.getElementById("activeView").style.display = "none";
     lastFeedKey = "";
-    sendToChat(btn, "退出 /codex");
+    // Only post "退出 /codex" to the current host chat when the exited task belongs to this host chat
+    const belongsToCurrentChat = (!startConv && !startPinned) || (targetKey && targetKey === startConv);
+    if (belongsToCurrentChat) {
+      sendToChat(btn, "退出 /codex");
+    }
   });
   document.getElementById("switchBtn").addEventListener("click", function(e) {
     sendToChat(e.currentTarget, "/codex");
