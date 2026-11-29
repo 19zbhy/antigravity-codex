@@ -559,6 +559,37 @@ async function buildPayload(req) {
   };
 }
 
+function markWorkspaceExited(targetKey) {
+  try {
+    const store = readStatusStore();
+    const runs = store.runs || {};
+    const now = Math.floor(Date.now() / 1000);
+    const key = targetKey || store.active_key || "";
+    if (key && runs[key]) {
+      runs[key].status = "exited";
+      runs[key].updated_at = now;
+      runs[key].finished_at = now;
+    } else {
+      for (const k of Object.keys(runs)) {
+        if (runs[k] && runs[k].status !== "running") {
+          runs[k].status = "exited";
+          runs[k].updated_at = now;
+        }
+      }
+    }
+    const runningKeys = Object.keys(runs).filter((k) => runs[k] && runs[k].status === "running");
+    const activeKey = runningKeys.length > 0 ? runningKeys[0] : key;
+    const out = { schema_version: 2, active_key: activeKey, updated_at: now, runs };
+    fs.mkdirSync(path.dirname(STATUS_FILE), { recursive: true });
+    const tmp = STATUS_FILE + ".tmp." + process.pid;
+    fs.writeFileSync(tmp, JSON.stringify(out, null, 2), "utf8");
+    fs.renameSync(tmp, STATUS_FILE);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+}
+
 async function start() {
   if (process.env.ANTIGRAVITY_LS_ADDRESS && process.env.ANTIGRAVITY_CSRF_TOKEN && process.env.ANTIGRAVITY_SIDECAR_WEB_PORT) {
     try {
@@ -566,6 +597,10 @@ async function start() {
       const app = new SidecarApp();
       app.page("/", () => readHtml());
       app.api("/api/status", async (req) => buildPayload(req), "GET");
+      app.api("/api/exit", async (req) => {
+        const { key, workspace } = extractQueryParams(req);
+        return markWorkspaceExited(key || normalizeWsKey(workspace));
+      }, "POST");
       app.api("/healthz", () => ({ ok: true }), "GET");
       await app.run();
       return;
@@ -581,6 +616,13 @@ async function start() {
       const payload = await buildPayload(req);
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
       res.end(JSON.stringify(payload));
+      return;
+    }
+    if (urlPath === "/api/exit" || urlPath.endsWith("/api/exit")) {
+      const { key, workspace } = extractQueryParams(req);
+      const out = markWorkspaceExited(key || normalizeWsKey(workspace));
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(JSON.stringify(out));
       return;
     }
     if (urlPath === "/healthz" || urlPath.endsWith("/healthz")) {

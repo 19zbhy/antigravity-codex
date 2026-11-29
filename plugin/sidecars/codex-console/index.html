@@ -333,53 +333,104 @@
     border-radius: 8px;
     padding: 4px 8px;
   }
+  .msg-row {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .msg-row.user-row {
+    align-items: flex-end;
+  }
+  .msg-row.codex-row {
+    align-items: flex-start;
+  }
+  .msg-who {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--ink-soft);
+    padding: 0 4px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
   .msg {
-    border-radius: 10px;
-    padding: 8px 10px;
+    border-radius: 12px;
+    padding: 8px 11px;
     font-size: 12.2px;
     line-height: 1.55;
     word-break: break-word;
     white-space: pre-wrap;
-  }
-  .msg-label {
-    font-size: 10.5px;
-    font-weight: 700;
-    color: var(--ink-soft);
-    margin-bottom: 3px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
+    max-width: 90%;
   }
   .msg.user {
-    background: var(--user-bg);
-    border: 1px solid var(--user-border);
-    color: var(--user-ink);
+    background: var(--accent);
+    color: #fff;
+    border-bottom-right-radius: 4px;
   }
   .msg.assistant {
     background: var(--bg);
     border: 1px solid var(--border);
+    color: var(--ink);
+    border-bottom-left-radius: 4px;
   }
   .msg.commentary {
-    background: transparent;
-    border-left: 2.5px solid var(--border);
-    border-radius: 0 8px 8px 0;
-    padding: 4px 9px;
+    background: var(--muted);
     color: var(--ink-soft);
-    font-size: 11.8px;
+    border-radius: 9px;
+    padding: 6px 10px;
+    font-size: 11.6px;
+    max-width: 92%;
+  }
+  .ops-group {
+    align-self: flex-start;
+    max-width: 94%;
+    width: 100%;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    border-radius: 10px;
+    padding: 6px 9px;
+    font-size: 11.5px;
+  }
+  .ops-group > summary {
+    cursor: pointer;
+    color: var(--ink-soft);
+    font-weight: 600;
+    user-select: none;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .ops-group > summary::-webkit-details-marker { display: none; }
+  .ops-group > summary::before {
+    content: "▸";
+    font-size: 10px;
+    transition: transform 0.14s ease;
+  }
+  .ops-group[open] > summary::before {
+    transform: rotate(90deg);
+  }
+  .ops-list {
+    margin-top: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding-left: 4px;
+    border-left: 2px solid var(--border);
   }
   .step-item {
     border: 1px solid var(--border);
-    background: var(--bg);
-    border-radius: 8px;
-    padding: 5px 8px;
-    font-size: 11.5px;
+    background: var(--surface);
+    border-radius: 7px;
+    padding: 4px 7px;
+    font-size: 11px;
   }
   .step-item summary {
     cursor: pointer;
     list-style: none;
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     color: var(--ink-soft);
     user-select: none;
   }
@@ -391,7 +442,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 11px;
+    font-size: 10.5px;
     color: var(--ink);
   }
   .step-out {
@@ -405,7 +456,7 @@
     line-height: 1.45;
     white-space: pre-wrap;
     word-break: break-word;
-    max-height: 140px;
+    max-height: 130px;
     overflow-y: auto;
   }
   .live-bar {
@@ -597,49 +648,80 @@
     }
 
     if (items.length === 0 && !isRunning) {
-      parts.push('<div class="feed-empty">当前会话尚无对话记录。<br/>在左侧发送需求后，这里将实时同步 Codex 的思路说明、执行命令与回复进度。</div>');
+      parts.push('<div class="feed-empty">当前会话尚无对话记录。<br/>在左侧发送需求后，这里将实时同步 Codex 的历史对话与正式进度。</div>');
     } else {
+      let pendingOps = [];
+      function flushOps() {
+        if (pendingOps.length === 0) return;
+        let cmdCount = 0, fileCount = 0, toolCount = 0;
+        const inner = [];
+        for (let j = 0; j < pendingOps.length; j++) {
+          const op = pendingOps[j];
+          const ot = formatTime(op.ts);
+          if (op.kind === "command") {
+            cmdCount++;
+            const failed = op.status === "failed";
+            const icon = failed ? '<span style="color:var(--red-ink);font-weight:700;">✗</span>' : '<span style="color:var(--green-ink);font-weight:700;">⌘</span>';
+            const outHtml = op.output ? ('<div class="step-out">' + esc(op.output) + '</div>') : '';
+            inner.push(
+              '<details class="step-item">' +
+                '<summary>' + icon + '<span class="step-cmd">' + esc(op.cmd) + '</span><span>' + esc(ot) + '</span></summary>' +
+                outHtml +
+              '</details>'
+            );
+          } else if (op.kind === "file") {
+            fileCount++;
+            inner.push('<div class="step-item"><span style="color:var(--accent);font-weight:700;">✎ 修改文件</span> <span class="mono">' + esc(op.summary) + '</span></div>');
+          } else if (op.kind === "tool") {
+            toolCount++;
+            inner.push('<div class="step-item"><span style="color:var(--ink-soft);">⚙ 工具</span> <span class="mono">' + esc(op.name) + '</span></div>');
+          }
+        }
+        const labels = [];
+        if (cmdCount) labels.push("运行了 " + cmdCount + " 条命令");
+        if (fileCount) labels.push("修改了 " + fileCount + " 处文件");
+        if (toolCount) labels.push("调用了 " + toolCount + " 次工具");
+        parts.push(
+          '<details class="ops-group">' +
+            '<summary>' + esc(labels.join(" · ")) + '（点击展开细节）</summary>' +
+            '<div class="ops-list">' + inner.join("") + '</div>' +
+          '</details>'
+        );
+        pendingOps = [];
+      }
+
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
+        if (it.kind === "command" || it.kind === "file" || it.kind === "tool") {
+          pendingOps.push(it);
+          continue;
+        }
+        flushOps();
         const t = formatTime(it.ts);
         if (it.kind === "user") {
           parts.push(
-            '<div class="msg user">' +
-              '<div class="msg-label"><span>指令 / 用户</span><span>' + esc(t) + '</span></div>' +
-              '<div>' + esc(it.text) + '</div>' +
+            '<div class="msg-row user-row">' +
+              '<div class="msg-who"><span>' + esc(t) + '</span><span>你</span></div>' +
+              '<div class="msg user">' + esc(it.text) + '</div>' +
             '</div>'
           );
         } else if (it.kind === "commentary") {
           parts.push(
-            '<div class="msg commentary">' + esc(it.text) + '</div>'
+            '<div class="msg-row codex-row">' +
+              '<div class="msg-who"><span>Codex · 进度说明</span><span>' + esc(t) + '</span></div>' +
+              '<div class="msg commentary">' + esc(it.text) + '</div>' +
+            '</div>'
           );
         } else if (it.kind === "assistant") {
           parts.push(
-            '<div class="msg assistant">' +
-              '<div class="msg-label"><span>Codex</span><span>' + esc(t) + '</span></div>' +
-              '<div>' + esc(it.text) + '</div>' +
+            '<div class="msg-row codex-row">' +
+              '<div class="msg-who"><span>Codex</span><span>' + esc(t) + '</span></div>' +
+              '<div class="msg assistant">' + esc(it.text) + '</div>' +
             '</div>'
-          );
-        } else if (it.kind === "command") {
-          const failed = it.status === "failed";
-          const icon = failed ? '<span style="color:var(--red-ink);font-weight:700;">✗</span>' : '<span style="color:var(--green-ink);font-weight:700;">⌘</span>';
-          const outHtml = it.output ? ('<div class="step-out">' + esc(it.output) + '</div>') : '';
-          parts.push(
-            '<details class="step-item">' +
-              '<summary>' + icon + '<span class="step-cmd">' + esc(it.cmd) + '</span><span>' + esc(t) + '</span></summary>' +
-              outHtml +
-            '</details>'
-          );
-        } else if (it.kind === "file") {
-          parts.push(
-            '<div class="step-item"><span style="color:var(--accent);font-weight:700;">✎ 修改文件</span> <span class="mono">' + esc(it.summary) + '</span></div>'
-          );
-        } else if (it.kind === "tool") {
-          parts.push(
-            '<div class="step-item"><span style="color:var(--ink-soft);">⚙ 工具调用</span> <span class="mono">' + esc(it.name) + '</span></div>'
           );
         }
       }
+      flushOps();
     }
 
     if (isRunning) {
@@ -869,8 +951,19 @@
   document.getElementById("reenterBtn").addEventListener("click", function(e) {
     sendToChat(e.currentTarget, "/codex");
   });
-  document.getElementById("exitBtn").addEventListener("click", function(e) {
-    sendToChat(e.currentTarget, "退出 /codex");
+  document.getElementById("exitBtn").addEventListener("click", async function(e) {
+    const btn = e.currentTarget;
+    try {
+      const fetcher = (window.sidecar && window.sidecar.fetch) ? window.sidecar.fetch : fetch;
+      const qs = [];
+      if (lastData && lastData.selectedKey) qs.push("key=" + encodeURIComponent(lastData.selectedKey));
+      else if (hostWorkspaceUri) qs.push("workspace=" + encodeURIComponent(hostWorkspaceUri));
+      await fetcher("/api/exit" + (qs.length ? ("?" + qs.join("&")) : ""), { method: "POST" });
+    } catch (_) {}
+    document.getElementById("exitedView").style.display = "flex";
+    document.getElementById("activeView").style.display = "none";
+    lastFeedKey = "";
+    sendToChat(btn, "退出 /codex");
   });
   document.getElementById("switchBtn").addEventListener("click", function(e) {
     sendToChat(e.currentTarget, "/codex");
