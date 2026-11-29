@@ -78,18 +78,20 @@ Both **Google Antigravity** and **OpenAI Codex** are strong on their own — and
 
 ---
 
-## 3. Quick Start
+## 3. One-Sentence Install
 
-### Prerequisites
-1. **Google Antigravity** installed.
-2. **OpenAI Codex CLI** installed and signed in (standalone `npm install -g @openai/codex` / `brew install codex`, or bundled with macOS ChatGPT Desktop):
-   ```bash
-   codex --version
-   codex login status
-   ```
-   If not signed in yet, run `codex login` once in your terminal.
+> **Prerequisites**: **Google Antigravity** and **OpenAI Codex CLI** installed (`codex login` signed in).
 
-### One-Command CLI Installer
+Just open Antigravity and tell it:
+
+```text
+Install https://github.com/19zbhy/antigravity-codex for me and run doctor to verify the setup.
+```
+
+Once `Doctor passed` is printed, type **`/codex`** in any conversation to start.
+
+<details>
+<summary>Manual terminal install (macOS / Linux / Windows), upgrade & rollback</summary>
 
 **macOS / Linux:**
 ```bash
@@ -97,6 +99,8 @@ git clone https://github.com/19zbhy/antigravity-codex.git
 cd antigravity-codex
 ./install.sh --dry-run   # optional: preview planned changes first
 ./install.sh
+# Health check:
+~/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh doctor
 # Clean uninstall anytime: ./install.sh --uninstall
 ```
 
@@ -106,15 +110,14 @@ git clone https://github.com/19zbhy/antigravity-codex.git
 cd antigravity-codex
 .\install.ps1 -DryRun    # optional: preview planned changes first
 .\install.ps1
+# Health check:
+pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\codex\scripts\run-codex.ps1" doctor
 # Clean uninstall anytime: .\install.ps1 -Uninstall
 ```
 
-Verify everything is green after installation (prints installed plugin version and environment status):
-```bash
-~/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh doctor
-```
+> **Upgrade & Rollback**: Run `git pull && ./install.sh` (`.\install.ps1` on Windows) to upgrade — the installer stages, validates, and atomically replaces the plugin folder with zero stale files while leaving `~/.codex/config.toml` and workspace files untouched. To roll back, run `git checkout v1.0.0 && ./install.sh`. See [COMPATIBILITY.md](./COMPATIBILITY.md) for the platform verification & dependency matrix.
 
-> **Upgrade & Rollback**: Run `git pull && ./install.sh` (`.\install.ps1` on Windows) to upgrade — only plugin files are replaced; `~/.codex/config.toml` and workspace files are untouched. To roll back, run `git checkout v1.0.0 && ./install.sh`. See [COMPATIBILITY.md](./COMPATIBILITY.md) for the platform verification & dependency matrix.
+</details>
 
 ---
 

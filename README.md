@@ -78,18 +78,20 @@ https://github.com/user-attachments/assets/03de406e-fdf6-4916-9fd9-ddea71463bde
 
 ---
 
-## 3. 一键安装与启动
+## 3. 一句话安装
 
-### 环境要求
-1. 已安装 **Google Antigravity**。
-2. 已安装并登录 **OpenAI Codex CLI**（支持 `npm install -g @openai/codex`、`brew install codex`，也自动兼容 macOS ChatGPT 桌面端自带 `codex`）：
-   ```bash
-   codex --version
-   codex login status
-   ```
-   若尚未登录，在终端运行一次 `codex login` 即可。
+> **前提**：本机已安装 **Google Antigravity** 与 **OpenAI Codex CLI**（已运行 `codex login` 登录）。
 
-### 命令行一键安装
+直接打开 Antigravity，对它说这句话即可自动完成克隆、安装与体检：
+
+```text
+帮我安装 https://github.com/19zbhy/antigravity-codex ，装完帮我跑一下 doctor 检查环境
+```
+
+看到 `Doctor passed` 后，在任意对话里输入 **`/codex`** 即可开始使用。
+
+<details>
+<summary>手动终端安装（macOS / Linux / Windows）与升级/回滚命令</summary>
 
 **macOS / Linux：**
 ```bash
@@ -97,6 +99,8 @@ git clone https://github.com/19zbhy/antigravity-codex.git
 cd antigravity-codex
 ./install.sh --dry-run   # 可选：先预演将修改的文件路径
 ./install.sh
+# 一键体检：
+~/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh doctor
 # 随时一键干净卸载：./install.sh --uninstall
 ```
 
@@ -106,15 +110,14 @@ git clone https://github.com/19zbhy/antigravity-codex.git
 cd antigravity-codex
 .\install.ps1 -DryRun    # 可选：先预演将修改的文件路径
 .\install.ps1
+# 一键体检：
+pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\codex\scripts\run-codex.ps1" doctor
 # 随时一键干净卸载：.\install.ps1 -Uninstall
 ```
 
-安装完成后可跑一句一键体检确认环境全绿（支持查看已安装插件版本与环境状态）：
-```bash
-~/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh doctor
-```
+> **升级与回滚**：更新时进入仓库执行 `git pull && ./install.sh`（Windows 为 `.\install.ps1`），安装器采用暂存校验后整目录原子替换，绝不改动你的 `~/.codex/config.toml` 或项目源码，也不会残留旧版文件；如需回滚旧版可 `git checkout v1.0.0 && ./install.sh`。各平台实测状态与依赖矩阵见 [docs/COMPATIBILITY.md](./docs/COMPATIBILITY.md)。
 
-> **升级与回滚**：更新时进入仓库执行 `git pull && ./install.sh`（Windows 为 `.\install.ps1`），仅覆盖插件目录，绝不改动你的 `~/.codex/config.toml` 或项目源码；如需回滚旧版可 `git checkout v1.0.0 && ./install.sh`。各平台实测状态与依赖矩阵见 [docs/COMPATIBILITY.md](./docs/COMPATIBILITY.md)。
+</details>
 
 ---
 
