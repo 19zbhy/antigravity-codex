@@ -266,6 +266,10 @@ antigravity-codex/
 - [IlleJiViN/codex-antigravity-subagent](https://github.com/IlleJiViN/codex-antigravity-subagent) — independent community project disclaimer and `SECURITY.md` / `CHANGELOG.md` governance structure.
 - [basicmachines-co/basic-memory](https://github.com/basicmachines-co/basic-memory) — optional cross-agent long-term memory MCP recommended in [SHARED_WORKSPACE.md](./SHARED_WORKSPACE.md).
 
+## Contact
+
+If you have any questions, suggestions, or feedback, feel free to open a [GitHub Issue](https://github.com/19zbhy/antigravity-codex/issues) or reach out directly at [wgq25@mails.tsinghua.edu.cn](mailto:wgq25@mails.tsinghua.edu.cn).
+
 ## License
 
 [MIT](../LICENSE)

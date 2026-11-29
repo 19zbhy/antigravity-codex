@@ -266,6 +266,10 @@ antigravity-codex/
 - [IlleJiViN/codex-antigravity-subagent](https://github.com/IlleJiViN/codex-antigravity-subagent) — 独立社区项目合规声明与 `SECURITY.md` / `CHANGELOG.md` 规范。
 - [basicmachines-co/basic-memory](https://github.com/basicmachines-co/basic-memory) — [docs/SHARED_WORKSPACE.md](./docs/SHARED_WORKSPACE.md) 中推荐的可选跨端长期记忆 MCP 方案。
 
+## 联系方式
+
+如果您对本项目有任何问题、建议或使用反馈，欢迎提交 [GitHub Issue](https://github.com/19zbhy/antigravity-codex/issues)，或直接通过 [wgq25@mails.tsinghua.edu.cn](mailto:wgq25@mails.tsinghua.edu.cn) 联系我。
+
 ## 开源协议
 
 [MIT](./LICENSE)
