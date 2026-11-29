@@ -160,6 +160,15 @@ async function checkCodexAuth() {
   return cachedAuth;
 }
 
+function cleanUserText(text) {
+  const s = String(text || "").trim();
+  const m = s.match(/<stdin>\s*([\s\S]*?)\s*<\/stdin>/);
+  if (m && m[1] && s.startsWith("You are the Principal Software Engineer")) {
+    return m[1].trim();
+  }
+  return s;
+}
+
 function clampText(text, maxLen) {
   const s = String(text || "").trim();
   if (s.length <= maxLen) return s;
@@ -303,7 +312,7 @@ function parseRolloutFile(filePath) {
         const item = pl.item;
         const it = item.type;
         if (it === "UserMessage") {
-          const text = extractTextFromContent(item.content);
+          const text = cleanUserText(extractTextFromContent(item.content));
           if (text) {
             hasStructuredItems = true;
             items.push({ id: item.id || ("u-" + i), kind: "user", text: clampText(text, 3500), ts });
