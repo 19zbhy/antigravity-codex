@@ -2,9 +2,15 @@
   <img src="./assets/logo.svg" width="112" height="112" alt="antigravity-codex logo" />
 </p>
 
-<h3 align="center">antigravity-codex</h3>
+<h1 align="center">antigravity-codex</h1>
 
-<h1 align="center"><code>/codex</code> is all you need.</h1>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/slogan-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./assets/slogan-light.svg" />
+    <img src="./assets/slogan-light.svg" width="560" alt="/codex is all you need." />
+  </picture>
+</p>
 
 <p align="center">
   <strong>Gemini (Antigravity) plans in plain language &amp; reviews<br />GPT (Codex) codes &amp; tests<br />Seamlessly continue your existing Codex projects &amp; threads inside Antigravity</strong>

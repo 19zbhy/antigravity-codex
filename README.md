@@ -2,9 +2,15 @@
   <img src="./docs/assets/logo.svg" width="112" height="112" alt="antigravity-codex logo" />
 </p>
 
-<h3 align="center">antigravity-codex</h3>
+<h1 align="center">antigravity-codex</h1>
 
-<h1 align="center"><code>/codex</code> is all you need.</h1>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/slogan-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/slogan-light.svg" />
+    <img src="./docs/assets/slogan-light.svg" width="560" alt="/codex is all you need." />
+  </picture>
+</p>
 
 <p align="center">
   <strong>Gemini（Antigravity）聊需求、写方案、把关<br />GPT（Codex）改代码、跑测试<br />让 Codex 老用户在 Antigravity 里无缝衔接原有项目与对话</strong>
