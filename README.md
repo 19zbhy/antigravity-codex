@@ -24,10 +24,6 @@
   <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg" alt="Platforms" />
 </p>
 
-<p align="center">
-  <img src="./assets/workflow-preview-zh.png" alt="Antigravity x Codex 工作流示意图" width="100%" />
-</p>
-
 ### 实拍演示：一镜到底体验 `/codex` 接力老对话与实时控制台
 
 https://github.com/user-attachments/assets/94c15762-28af-4f1e-bdff-c7f8d3db9740

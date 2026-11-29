@@ -24,10 +24,6 @@
   <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg" alt="Platforms" />
 </p>
 
-<p align="center">
-  <img src="../assets/workflow-preview-en.png" alt="Antigravity x Codex Workflow" width="100%" />
-</p>
-
 ### Live Demo: End-to-End `/codex` Thread Handoff & Real-Time Console
 
 https://github.com/user-attachments/assets/94c15762-28af-4f1e-bdff-c7f8d3db9740
