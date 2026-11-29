@@ -93,7 +93,7 @@ pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\co
 
 ---
 
-## 3. 核心卖点
+## 3. 核心特性
 
 ### 1. Gemini（Antigravity）× GPT（Codex）各司其职
 - **平时零打扰，按需召唤**：日常聊天照常由 Antigravity 原生完成；需要 Codex 出手时敲一句 `/codex`，1 轮选好项目、模型、思考深度与速度，同一对话自动锁定，**后续直接发需求免重复敲 `/codex`**（说 `退出 /codex` 随时切回）。
