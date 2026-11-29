@@ -158,6 +158,40 @@ Yes. In-place `resume` appends new turns directly to the original Codex thread, 
 Keeping `antigravity-codex` as a native plugin + shell/PowerShell runner means zero background processes, no Node/daemon server required for core execution (`execute`/`review`/`resume`/`fork`, while optional Codex Desktop project/thread lookup uses Python 3), instant auditability, and 100% official `codex exec` CLI compatibility.
 </details>
 
+<details>
+<summary><strong>Q6: Why not just chat with Gemini in a browser and paste into Codex?</strong></summary>
+
+For generic Q&A, a browser works fine — but inside a real codebase, this plugin eliminates four daily frictions: (1) **zero context copy-pasting** (Antigravity reads your local repo directly); (2) **seamless Codex Desktop thread handoff**; (3) **built-in live side console** to monitor progress without switching apps; and (4) **independent local `git diff` review & fix loops** in one window.
+</details>
+
+<details>
+<summary><strong>Q7: How do I reopen the "Codex Console" if I closed it? Why doesn't the pane close itself on exit?</strong></summary>
+
+- **Reopen anytime**: Click the **`Codex 控制台`** pill in any previous reply, click `+` in the side-pane header, or simply say "open Codex Console".
+- **Why the pane stays open on exit**: Antigravity's `sidecar_sdk` does not currently expose an API for plugins to force-close the host side pane. However, clicking **`退出 /codex`** clears and collapses the console state in ~0.1s, and you can also exit anytime by typing `exit /codex` in chat even if the pane is closed.
+</details>
+
+<details>
+<summary><strong>Q8: How do I change the project, model, or thread mid-conversation?</strong></summary>
+
+No need to exit first — simply type **`/codex`** again (or click **`切换配置 (/codex)`** in the side console) to re-open the picker and overwrite the locked setup. For quick one-off tweaks (e.g., switching model or reasoning depth), you can also just mention it naturally in your next message.
+</details>
+
+<details>
+<summary><strong>Q9: Does it work without Codex Desktop (CLI only), or with more than 9 projects?</strong></summary>
+
+Yes to both:
+- **Codex CLI only**: If `state_5.sqlite` is absent or incompatible, the plugin degrades cleanly to "current workspace + new task" while keeping all core coding and review flows working.
+- **9+ projects**: The picker automatically paginates to at most 9 options per card so every item keeps `1`–`9` keyboard shortcut badges.
+</details>
+
+<details>
+<summary><strong>Q10: Will parallel conversations or multiple projects overwrite each other? What are the privacy boundaries?</strong></summary>
+
+- **Strict isolation**: Console state is keyed by `run_id` so parallel runs (even inside the same repository) never clobber each other. Workspaces without an active task default to a clean empty state and never auto-display another project's transcript.
+- **Local-only & sandboxed**: Pure local scripts with zero third-party relays; `review` refuses to overwrite existing non-plugin files. See [SECURITY.md](./SECURITY.md) and [COMPATIBILITY.md](./COMPATIBILITY.md) for full details.
+</details>
+
 ---
 
 ## 6. Advanced Reference & Repository Structure
