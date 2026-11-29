@@ -94,30 +94,25 @@ pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\co
 
 ## 3. 核心功能
 
-### 按需触发 · 1 轮秒弹点选卡片
-- **平时零侵入**：日常问答和小修小补依然 100% 由 Antigravity 原生完成。
-- **1 轮直出本地化选单**：通过极轻量仅对 `/codex` 生效的 `rules/AGENTS.md` 预载本机缓存，敲 `/codex` 第 1 轮直接弹出无冗余括号的 4 题选单（**Codex 项目 / 模型 / 中英对照思考深度 / 极速与标准速度**）。
-- **同一对话自动锁定**：首次选完后本对话自动锁定沿用，**后续消息免敲 `/codex`**；发 **`退出 /codex`** 随时切回纯 Antigravity。
+### 1. 敲 `/codex` 1 轮选好，平时零打扰
+- 日常聊天照常由 Antigravity 原生完成；需要 Codex 出手时敲一句 `/codex`，直接弹出项目、模型、思考深度与速度选单。
+- 首次选完后本对话自动锁定，**后续直接发需求、不用再敲 `/codex`**；说一句 **`退出 /codex`** 随时切回。
 
 <p align="center">
   <img src="./assets/codex-picker-preview.png" alt="/codex 1 轮秒弹点选卡片效果预览" width="96%" />
 </p>
 
-### 与 Codex 桌面端无缝接力
-- **原生读取 Codex 项目与侧边栏真实对话名**：只读查询 `~/.codex/state_5.sqlite`（内置 WAL 锁 `immutable=1` 降级保护），自动把每个项目最近 6 条活跃对话预同步进 `SKILL.md`，选完项目后第 2 张「选择对话」卡片 1 轮直出。
-- **真正承接老对话上下文（`show-session` + `resume`）**：自动提取选中老对话的纯净历史给 Antigravity 了解背景，执行时默认原位 `resume --session <id>` 续写回 Codex 原对话。
-- **桌面端写锁安全征询**：遇到 Codex 桌面端占用线程锁（`already has an active writer`）时绝不擅自关软件，先弹窗征求你同意（同意则 `--quit-app-on-lock` 优雅关闭并原位续聊；不同意则无损 `fork`）。
-- **双端项目共享（`init-shared`）**：一键生成 `AGENTS.md`、`.agents/state.md` 与 `SessionStart` Hook，让独立 Codex 与 Antigravity 双向感知最近改动（详见 [docs/SHARED_WORKSPACE.md](./docs/SHARED_WORKSPACE.md)）。
+### 2. 直接接力 Codex 老对话 + 右侧实时监控
+- 可直接选择 Codex 桌面端已有的项目和历史对话原位续聊，不用把项目背景重新喂一遍。
+- 右侧自带轻量 **「Codex 控制台」**：上下滑动即可查看该对话的历史上下文、实时进度和改动摘要（命令细节默认收起，点开可查），不用来回切窗口。
 
-### 分级执行 · 安全沙箱 · 红队对抗式审查
-- **复杂门禁 + 轻量快车道**：跨文件开发与重构走 `implementation_plan.md` + **Proceed** 审批门禁；启停服务、跑测试、查日志等轻量操作自动走 **Fast Path**，通过 `--prompt` 1 轮直达、免写临时任务文件。
-- **严守沙箱边界**：写代码使用 `--approve-for-me`（`workspace-write`），绝不启用 `--dangerously-bypass-approvals-and-sandbox`；代码审查强制 `-s read-only`，内置 **`--adversarial` 红队对抗式审查**与 **`--base <branch>` 分支 Diff 审查**。
-- **隔离分支闭环**：`--worktree` 严格 fail-closed（不支持绝不降级写主目录），配套安全清理命令 `cleanup-worktree`。
+<p align="center">
+  <img src="./assets/codex-console-preview.png" alt="Codex 控制台与实时对话监控预览" width="96%" />
+</p>
 
-### 轻量隔离 · 自动遥测 · 三平台 CI 验证
-- **白名单隔离（`--ignore-user-config`）**：跳过桌面端重型插件与 MCP，仅透传顶层模型/推理强度/速度档位与代理开关（检测到自定义 `model_provider` 时自动回退完整配置）。
-- **静默摘要 + 耗时/Token/Diff 自动汇总**：过程事件流（`*.events.jsonl`）与日志（`*.log`）落盘，终端仅输出最终摘要、**本轮耗时、Token 消耗及 `git status --short` / `git diff --stat`**（支持 `--structured` 6 字段 JSON 报告）。
-- **一键体检与跨平台测试**：内置 `run-codex doctor` 一键核验 CLI、登录态、缓存与插件同步；三平台 GitHub Actions（**Ubuntu / macOS / Windows**）持续回归验证。
+### 3. 跨模型独立审查，守住安全边界
+- Codex 负责写代码与现场跑测试，改完由 Antigravity 拉取真实 `git diff` 独立复核（不让写代码的同一个模型自己批卷子）。
+- 纯本地脚本驱动，零第三方中转、默认安全沙箱、支持 `--worktree` 隔离开发与一键回滚（详见 [安全说明](./docs/SECURITY.md) 与 [兼容矩阵](./docs/COMPATIBILITY.md)）。
 
 ---
 

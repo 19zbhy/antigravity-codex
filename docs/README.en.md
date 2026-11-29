@@ -94,30 +94,25 @@ Both **Google Antigravity** and **OpenAI Codex** are strong on their own — and
 
 ## 3. Core Features
 
-### On-Demand `/codex` & 1-Turn Instant Picker
-- **Zero intrusion on normal chats**: Regular messages stay 100% native Antigravity.
-- **1-turn localized picker**: A lightweight `/codex`-only `rules/AGENTS.md` preloads your local `~/.codex/models_cache.json` and project list so typing `/codex` opens a clean 4-question selector (**Codex Project / Model / Bilingual Reasoning Depth / Speed Tier**) in a single turn.
-- **Session lock per conversation**: Once selected, follow-up messages in the same chat automatically reuse your project, thread, and settings — no need to type `/codex` again. Say **`exit /codex`** anytime to return to native Antigravity.
+### 1. Type `/codex` Once, Stay Out of the Way
+- Normal chats stay 100% native Antigravity. Type `/codex` whenever you want Codex to step in and pick your project, model, reasoning depth, and speed in a single turn.
+- Settings lock for the rest of the conversation — **just send follow-ups normally without retyping `/codex`**, or say **`exit /codex`** anytime.
 
 <p align="center">
   <img src="../assets/codex-picker-preview.png" alt="/codex 1-Turn Instant Picker Preview" width="96%" />
 </p>
 
-### Seamless Codex Desktop Project & Thread Handoff
-- **Native project & sidebar thread discovery**: Reads `~/.codex/state_5.sqlite` strictly read-only (with automatic WAL `immutable=1` fallback) to list your exact Codex Desktop projects and sidebar thread titles, pre-syncing the top 6 recent threads per project into `SKILL.md`.
-- **True context continuation (`show-session` + `resume`)**: Extracts clean user/assistant turns from the selected Codex thread so Antigravity actually understands prior context, then continues in-place via `resume --session <id>`.
-- **Safe Desktop lock handling**: If Codex Desktop holds a write lock (`already has an active writer`), `run-codex` never kills your app silently — it asks whether to close Codex Desktop (`--quit-app-on-lock`) or non-destructively `fork`.
-- **Bidirectional shared workspace (`init-shared`)**: Generates `AGENTS.md`, `.agents/state.md`, and a `SessionStart` hook so both standalone Codex and Antigravity stay aware of recent changes (see [SHARED_WORKSPACE.md](./SHARED_WORKSPACE.md)).
+### 2. Resume Codex Desktop Threads + Live Side Console
+- Pick any existing Codex Desktop project and thread to continue in-place with full history — no copy-pasting context.
+- Open the built-in **Codex Console** side panel to scroll through thread history, live execution progress, and diff summaries (command details stay neatly collapsed until clicked) without switching windows.
 
-### Tiered Execution, Safe Sandbox & Red-Team Review
-- **Full Plan Gate vs. Fast Path**: Complex features and refactors go through interactive `implementation_plan.md` + **Proceed** approval; lightweight operational tasks (restart services, run tests, small tweaks) take the **Fast Path** with inline `--prompt` in one turn.
-- **Strict sandbox boundaries**: Write runs use `--approve-for-me` (`workspace-write`), never `--dangerously-bypass-approvals-and-sandbox`. Audits enforce `-s read-only`, with built-in **`--adversarial`** red-team mode and **`--base <branch>`** branch-diff review.
-- **Fail-closed worktree lifecycle**: `--worktree` refuses to fall back to the main directory when unsupported, paired with safe `cleanup-worktree` teardown.
+<p align="center">
+  <img src="../assets/codex-console-preview.png" alt="Codex Console & Real-Time Conversation Monitor Preview" width="96%" />
+</p>
 
-### Lightweight Isolation, Auto Telemetry & 3-Platform CI
-- **Whitelist isolation (`--ignore-user-config`)**: Skips heavy desktop plugins/MCPs while forwarding top-level `model`, `model_reasoning_effort`, `service_tier`, and `[features].respect_system_proxy` (auto-disables for custom `model_provider`).
-- **Quiet summary + telemetry**: Streams JSONL events (`*.events.jsonl`) and diagnostics (`*.log`) to disk, printing a compact summary with **elapsed duration, aggregated token usage, `git status --short`, and `git diff --stat`** (plus optional `--structured` 6-field JSON schema).
-- **One-command health check & CI**: Built-in `run-codex doctor` verifies CLI, login status, caches, and plugin sync; regression suites (`tests/test-run-codex.sh` & `tests/test-run-codex.ps1`) run continuously across **Ubuntu, macOS, and Windows**.
+### 3. Independent Cross-Model Review & Safe Local Boundaries
+- Codex writes the code and runs local tests; Antigravity independently reviews the actual `git diff` before sign-off.
+- Pure local scripts, zero third-party proxies, safe default sandboxes, optional `--worktree` isolation, and atomic install/rollback (see [SECURITY.md](./SECURITY.md) & [COMPATIBILITY.md](./COMPATIBILITY.md)).
 
 ---
 
