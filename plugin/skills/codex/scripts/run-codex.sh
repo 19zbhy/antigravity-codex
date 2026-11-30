@@ -523,6 +523,71 @@ sync_options_into_skill() {
   rm -f "$opts_tmp"
 }
 
+compute_options_sync_sig() {
+  local sig="" p s
+  for p in "$CONFIG_FILE" "$CACHE_FILE" "${CODEX_DIR}/state_5.sqlite"; do
+    if [[ -f "$p" ]]; then
+      s="$(stat -f "%z:%m" "$p" 2>/dev/null || stat -c "%s:%Y" "$p" 2>/dev/null || echo "0")"
+    else
+      s="missing"
+    fi
+    sig="${sig}|${s}"
+  done
+  printf '%s\n' "$sig"
+}
+
+sync_options_async_if_needed() {
+  local stamp_file="${CODEX_DIR}/.agy-options-sync.stamp"
+  local cur_sig
+  cur_sig="$(compute_options_sync_sig)"
+  if [[ -f "$stamp_file" ]] && [[ -f "$SKILL_MD_PATH" ]] && [[ -f "$RULES_MD_PATH" ]]; then
+    local prev_sig=""
+    IFS= read -r prev_sig < "$stamp_file" || true
+    if [[ "$prev_sig" == "$cur_sig" ]]; then
+      return 0
+    fi
+  fi
+  (
+    sync_options_into_skill "$SKILL_MD_PATH" 2>/dev/null || true
+    sync_options_into_skill "$RULES_MD_PATH" 2>/dev/null || true
+    mkdir -p "$CODEX_DIR" 2>/dev/null || true
+    printf '%s\n' "$cur_sig" > "${stamp_file}.tmp.$$" 2>/dev/null && mv -f "${stamp_file}.tmp.$$" "$stamp_file" 2>/dev/null || rm -f "${stamp_file}.tmp.$$" 2>/dev/null
+  ) </dev/null >/dev/null 2>&1 &
+}
+
+get_codex_exec_help() {
+  local codex_bin
+  codex_bin="$(command -v codex 2>/dev/null || true)"
+  if [[ -z "$codex_bin" ]]; then
+    return 0
+  fi
+  local stat_sig="" fsize=0
+  stat_sig="$(stat -L -f "%z:%m" "$codex_bin" 2>/dev/null || stat -L -c "%s:%Y" "$codex_bin" 2>/dev/null || echo "0:0")"
+  fsize="${stat_sig%%:*}"
+  # Cache native compiled binaries (>64KB) by path+size+mtime; run small wrapper/mock scripts directly
+  if [[ "$fsize" =~ ^[0-9]+$ ]] && [[ "$fsize" -gt 65536 ]]; then
+    local cache_key="${codex_bin}|${stat_sig}"
+    local cache_file="${CODEX_DIR}/.agy-cli-help.cache"
+    if [[ -f "$cache_file" ]]; then
+      local first_line=""
+      IFS= read -r first_line < "$cache_file" || true
+      if [[ "$first_line" == "#KEY:${cache_key}" ]]; then
+        tail -n +2 "$cache_file"
+        return 0
+      fi
+    fi
+    local help_out=""
+    help_out="$(codex exec --help 2>&1 || true)"
+    if [[ -n "$help_out" ]] && mkdir -p "$CODEX_DIR" 2>/dev/null; then
+      local tmp_c="${cache_file}.tmp.$$"
+      { printf '#KEY:%s\n' "$cache_key"; printf '%s\n' "$help_out"; } > "$tmp_c" 2>/dev/null && mv -f "$tmp_c" "$cache_file" 2>/dev/null || rm -f "$tmp_c" 2>/dev/null
+    fi
+    printf '%s\n' "$help_out"
+    return 0
+  fi
+  codex exec --help 2>&1 || true
+}
+
 if [[ $# -lt 1 ]]; then
   usage
 fi
@@ -1785,7 +1850,7 @@ else
   GIT_FLAGS=(--skip-git-repo-check)
 fi
 
-EXEC_HELP="$(codex exec --help 2>&1 || true)"
+EXEC_HELP="$(get_codex_exec_help)"
 
 # Enable structured JSONL event stream when supported so stdout (events) and stderr (diagnostics) stay separated
 USE_JSON_EVENTS=0
@@ -2197,9 +2262,8 @@ run_codex_cmd() {
     printf '%s\n' "$captured_sid" > "$SESSION_FILE"
   fi
 
-  # Silently refresh embedded live model & project catalog in SKILL.md and rules/AGENTS.md
-  sync_options_into_skill "$SKILL_MD_PATH" 2>/dev/null || true
-  sync_options_into_skill "$RULES_MD_PATH" 2>/dev/null || true
+  # Refresh embedded live model & project catalog asynchronously only when mtimes changed
+  sync_options_async_if_needed
 
   if [[ "$exit_code" -ne 0 ]]; then
     echo "" >&2
@@ -2242,11 +2306,14 @@ run_codex_cmd() {
     echo "==> [Codex Engineer] Telemetry: duration=${elapsed_s}s"
   fi
 
-  local git_status_out="" git_diff_stat=""
+  local git_status_out="" git_diff_stat="" git_diff_head=""
   if [[ "$IS_GIT_REPO" -eq 1 ]] && [[ "$MODE" != "review" ]]; then
     git_status_out="$(git status --short 2>/dev/null | head -n 40 || true)"
     if [[ -n "$git_status_out" ]]; then
       git_diff_stat="$(git diff --stat 2>/dev/null | head -n 40 || true)"
+      if [[ "$VERBOSE" != "1" ]]; then
+        git_diff_head="$(git diff HEAD 2>/dev/null || true)"
+      fi
     fi
   fi
   write_console_status "done" "${captured_sid:-${SESSION_ID:-}}" "$start_ts" "$elapsed_s" "0" "$usage_summary" "$git_status_out" "$git_diff_stat"
@@ -2273,6 +2340,17 @@ run_codex_cmd() {
         if [[ -n "$git_diff_stat" ]]; then
           echo "--- git diff --stat ---"
           printf '%s\n' "$git_diff_stat"
+        fi
+        if [[ -n "$git_diff_head" ]]; then
+          local diff_lines
+          diff_lines="$(printf '%s\n' "$git_diff_head" | wc -l | tr -d ' ')"
+          echo "--- git diff HEAD (inline preview) ---"
+          if [[ "$diff_lines" -le 120 ]]; then
+            printf '%s\n' "$git_diff_head"
+          else
+            printf '%s\n' "$git_diff_head" | head -n 120
+            echo "... (diff truncated at 120 of ${diff_lines} lines; inspect specific files only if needed)"
+          fi
         fi
       fi
     fi

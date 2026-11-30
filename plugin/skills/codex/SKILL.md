@@ -141,8 +141,9 @@ description: >-
 
 `run-codex.sh` 执行完毕后，由 Antigravity 进行独立把关：
 
-1. **极速边界复核（1 轮搞定）**：
-   - `run-codex.sh` 输出已包含最终摘要与 `git diff --stat`；只需跑一次 `git status --short && git diff HEAD`（覆盖已暂存、未暂存改动与新增未追踪文件；若启用了 `--worktree` 则在对应 worktree 路径内检查；非 Git 目录再读变动文件）快速核对是否满足意图、有无越界误改，**不要逐个重复读取无关文件**。
+1. **零多余轮次极速复核（当轮直接交付）**：
+   - `run-codex.sh` 输出已自带最终摘要、`git status --short`、`git diff --stat` 以及 **`git diff HEAD` 内联预览**；**若 Codex 现场自测已全绿且回传的 Diff 预览清晰无越界改动，严禁再额外调用 `run_command` 跑 `git status / git diff` 或重复读取文件——直接在当前轮次开口向用户交付汇报（立省一整轮等待）！**
+   - 仅当 Diff 超过 120 行被截断且关键逻辑存疑、启用了 `--worktree` 需进对应 worktree 核对、或非 Git 目录需要核对变动文件时，才定向补跑一次检查。
 2. **信任现场自测，不重复空跑**：
    - 若 Codex 在现场已跑通全部构建/测试且 Diff 干净，**直接进入汇报，不要重复重跑已全绿的测试**；仅当 Diff 有疑点或 Codex 遗漏关键验证时，由 Antigravity 补跑确认。
    - 若发现需求遗漏、逻辑偏差或测试报错，**不要由 Antigravity 自己上手改业务源码**（除非用户主动要求你接手）：将简明问题清单与报错信息写入 `<Artifact Directory Path>/scratch/codex_fix_instructions.md`，通过 `resume` 唤醒同一个 Codex 会话极速返修（必须透传 `--conv-id "conv-<当前对话ID>"` 及与 Phase 3 一致的 `--model` / `--effort` / `--tier` 参数，设置 `WaitMsBeforeAsync: 10000`、`NotificationTimeoutSeconds: 240`，最多 3 轮）：

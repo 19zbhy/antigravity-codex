@@ -1280,7 +1280,30 @@ try {
     $gitFlags = @("--skip-git-repo-check")
   }
 
-  $helpText = (& codex exec --help 2>&1) -join "`n"
+  $helpText = ""
+  try {
+    $codexItem = Get-Item -LiteralPath $codexCmd.Source -ErrorAction SilentlyContinue
+    if ($codexItem -and ($codexItem.Length -gt 65536)) {
+      $helpCacheFile = Join-Path $codexDir ".agy-cli-help.cache"
+      $helpKey = "#KEY:$($codexItem.FullName)|$($codexItem.Length):$($codexItem.LastWriteTimeUtc.Ticks)"
+      if (Test-Path -LiteralPath $helpCacheFile) {
+        $cachedLines = @(Get-Content -LiteralPath $helpCacheFile -Encoding UTF8 -ErrorAction SilentlyContinue)
+        if (($cachedLines.Count -gt 1) -and ($cachedLines[0] -eq $helpKey)) {
+          $helpText = ($cachedLines[1..($cachedLines.Count - 1)] -join "`n")
+        }
+      }
+      if ([string]::IsNullOrWhiteSpace($helpText)) {
+        $helpText = (& codex exec --help 2>&1) -join "`n"
+        if (-not [string]::IsNullOrWhiteSpace($helpText)) {
+          if (-not (Test-Path -LiteralPath $codexDir)) { New-Item -ItemType Directory -Path $codexDir -Force | Out-Null }
+          [System.IO.File]::WriteAllText($helpCacheFile, "$helpKey`n$helpText", [System.Text.UTF8Encoding]::new($false))
+        }
+      }
+    }
+  } catch {}
+  if ([string]::IsNullOrWhiteSpace($helpText)) {
+    $helpText = (& codex exec --help 2>&1) -join "`n"
+  }
   $useJsonEvents = ($helpText -match "--json")
   $jsonFlags = if ($useJsonEvents) { @("--json") } else { @() }
 
@@ -1686,8 +1709,26 @@ try {
     [System.IO.File]::WriteAllText($sessionFile, "$capturedSid`n", [System.Text.UTF8Encoding]::new($false))
   }
 
-  # Silently refresh embedded live model catalog in SKILL.md for instant next-turn picker
-  try { Sync-CodexOptionsIntoSkill } catch {}
+  # Refresh embedded live model catalog only when source mtimes changed
+  try {
+    $stampPath = Join-Path $codexDir ".agy-options-sync.stamp"
+    $sigParts = @()
+    foreach ($sp in @($configFile, $cacheFile, (Join-Path $codexDir "state_5.sqlite"))) {
+      if (Test-Path -LiteralPath $sp) {
+        $it = Get-Item -LiteralPath $sp -ErrorAction SilentlyContinue
+        $sigParts += "$($it.Length):$($it.LastWriteTimeUtc.Ticks)"
+      } else {
+        $sigParts += "missing"
+      }
+    }
+    $curSig = ($sigParts -join "|")
+    $prevSig = if (Test-Path -LiteralPath $stampPath) { (Get-Content -LiteralPath $stampPath -Raw -Encoding UTF8 -ErrorAction SilentlyContinue).Trim() } else { "" }
+    if ($prevSig -ne $curSig) {
+      Sync-CodexOptionsIntoSkill
+      if (-not (Test-Path -LiteralPath $codexDir)) { New-Item -ItemType Directory -Path $codexDir -Force | Out-Null }
+      [System.IO.File]::WriteAllText($stampPath, "$curSig`n", [System.Text.UTF8Encoding]::new($false))
+    }
+  } catch {}
 
   if ($exitCode -ne 0) {
     $runFailed = $true
@@ -1727,10 +1768,14 @@ try {
 
   $gitStatusLines = @()
   $gitDiffLines = @()
+  $gitDiffHeadLines = @()
   if ($isGitRepo -and ($Mode -ne "review")) {
     $gitStatusLines = @(& git status --short 2>$null | Select-Object -First 40)
     if ($gitStatusLines.Count -gt 0) {
       $gitDiffLines = @(& git diff --stat 2>$null | Select-Object -First 40)
+      if (-not $verbose) {
+        $gitDiffHeadLines = @(& git diff HEAD 2>$null)
+      }
     }
   }
   $finalSid = if (-not [string]::IsNullOrWhiteSpace($capturedSid)) { $capturedSid } else { $Session }
@@ -1755,6 +1800,15 @@ try {
         if ($gitDiffLines.Count -gt 0) {
           Write-Output "--- git diff --stat ---"
           $gitDiffLines | ForEach-Object { Write-Output $_ }
+        }
+        if ($gitDiffHeadLines.Count -gt 0) {
+          Write-Output "--- git diff HEAD (inline preview) ---"
+          if ($gitDiffHeadLines.Count -le 120) {
+            $gitDiffHeadLines | ForEach-Object { Write-Output $_ }
+          } else {
+            $gitDiffHeadLines | Select-Object -First 120 | ForEach-Object { Write-Output $_ }
+            Write-Output "... (diff truncated at 120 of $($gitDiffHeadLines.Count) lines; inspect specific files only if needed)"
+          }
         }
       }
     }

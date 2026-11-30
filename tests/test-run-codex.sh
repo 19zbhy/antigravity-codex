@@ -1854,6 +1854,45 @@ NODE
   assert_eq "imported_turns stays 2 when rollout later grows to 3 messages" "2 3 true" "$SNAP_BADGE_OUT"
 fi
 
+# Verify inline git diff HEAD preview and >64KB CLI --help caching
+PERF_HOME="${TMP_ROOT}/perf_opt_home"
+PERF_WS="${TMP_ROOT}/perf_opt_ws"
+PERF_BIN="${TMP_ROOT}/perf_opt_bin"
+mkdir -p "$PERF_HOME" "$PERF_WS" "$PERF_BIN"
+(
+  cd "$PERF_WS"
+  git init -q
+  git config user.email "test@example.com"
+  git config user.name "Test"
+  echo "line1" > app.txt
+  git add app.txt
+  git commit -qm "init"
+)
+HELP_COUNT_FILE="${TMP_ROOT}/help_calls.count"
+: > "$HELP_COUNT_FILE"
+cat > "${PERF_BIN}/codex" <<MOCK
+#!/usr/bin/env bash
+if [[ "\${1:-}" == "exec" ]] && [[ "\${2:-}" == "--help" ]]; then
+  echo "1" >> "$HELP_COUNT_FILE"
+  echo "Usage: codex exec --json --approve-for-me --ignore-user-config"
+  exit 0
+fi
+echo "line2" >> app.txt
+echo '{"type":"thread.started","thread_id":"sid-perf-1"}'
+echo '{"type":"turn.completed","usage":{"input_tokens":5,"cached_input_tokens":0,"output_tokens":5}}'
+exit 0
+MOCK
+# Pad mock binary above 65536 bytes so native-binary --help cache engages
+python3 -c 'import sys; f=open(sys.argv[1],"ab"); f.write(b"\n#" + b"x"*66000 + b"\n"); f.close()' "${PERF_BIN}/codex"
+chmod +x "${PERF_BIN}/codex"
+
+PERF_OUT1="$(PATH="${PERF_BIN}:${PATH}" CODEX_HOME="$PERF_HOME" "$RUNNER" execute "$PERF_WS" --prompt "add line2")"
+PERF_OUT2="$(PATH="${PERF_BIN}:${PATH}" CODEX_HOME="$PERF_HOME" "$RUNNER" execute "$PERF_WS" --prompt "add line2 again")"
+HELP_CALLS="$(wc -l < "$HELP_COUNT_FILE" | tr -d ' ')"
+assert_contains "execute prints inline git diff HEAD preview" "--- git diff HEAD (inline preview) ---" "$PERF_OUT1"
+assert_contains "inline git diff HEAD contains added line" "+line2" "$PERF_OUT1"
+assert_eq ">64KB codex binary caches exec --help across runs (1 call for 2 runs)" "1" "$HELP_CALLS"
+
 echo ""
 echo "Summary: ${PASS_COUNT} passed, ${FAIL_COUNT} failed."
 if [[ "$FAIL_COUNT" -ne 0 ]]; then
