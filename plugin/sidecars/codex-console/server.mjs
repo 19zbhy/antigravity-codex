@@ -118,10 +118,13 @@ function selectStateFromStore(store, requestedWs, pinnedKey, requestedConv) {
       // real-time progress and transcript immediately while keeping selectedKey bound to normConv.
       const eWs = normalizeWsKey(e.ws_key || e.workspace || "");
       const eSid = String(e.session_id || "").trim();
+      const eBid = String(e.binding_id || "").trim();
       const eUpdated = e.updated_at || 0;
       const childRuns = Object.values(runs)
         .filter((v) => {
           if (!v || typeof v !== "object" || v.run_id === normConv || v.conv_id !== normConv) return false;
+          const vBid = String(v.binding_id || "").trim();
+          if (eBid && vBid && vBid !== eBid) return false;
           const vWs = normalizeWsKey(v.ws_key || v.workspace || "");
           if (eWs && vWs && vWs !== eWs) return false;
           const vSid = String(v.session_id || "").trim();

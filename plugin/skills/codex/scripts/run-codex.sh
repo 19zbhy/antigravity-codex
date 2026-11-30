@@ -932,6 +932,7 @@ try:
             key = "__default__"
         runs[key] = {
             "run_id": key,
+            "binding_id": f"bind-{int(time.time() * 1000)}-{os.getpid()}",
             "ws_key": ws_key,
             "status": st_val,
             "mode": "locked",
@@ -1373,6 +1374,87 @@ if not row:
     sys.exit(2)
 rollout_path, cwd, title, model = row
 
+if not rollout_path or not os.path.isfile(rollout_path):
+    # Detect sandbox EPERM/EACCES before claiming the file does not exist on disk
+    if rollout_path:
+        try:
+            os.stat(rollout_path)
+        except PermissionError:
+            sys.stderr.write(f"ERROR: Permission denied reading Codex transcript (sandbox blocked): {rollout_path}\n")
+            sys.exit(1)
+        except OSError:
+            pass
+    # Fallback: scan CODEX_DIR/sessions/**/rollout-*<sid>*.jsonl (mirrors Sidecar server.mjs)
+    sessions_root = os.path.join(os.path.dirname(db_path), "sessions")
+    best_path, best_mtime = "", -1.0
+    if os.path.isdir(sessions_root):
+        try:
+            os.listdir(sessions_root)
+        except PermissionError:
+            sys.stderr.write(f"ERROR: Permission denied listing Codex sessions directory (sandbox blocked): {sessions_root}\n")
+            sys.exit(1)
+        for root, _, files in os.walk(sessions_root):
+            for fn in files:
+                if fn.endswith(".jsonl") and sid in fn:
+                    full = os.path.join(root, fn)
+                    try:
+                        st_info = os.stat(full)
+                        if st_info.st_size > 0 and st_info.st_mtime > best_mtime:
+                            best_mtime = st_info.st_mtime
+                            best_path = full
+                    except Exception:
+                        pass
+    if best_path:
+        rollout_path = best_path
+
+SKIP_PREFIXES = (
+    "# AGENTS.md instructions for ",
+    "<environment_context>",
+    "<INSTRUCTIONS>",
+    "<permissions instructions>",
+    "<app-context>",
+    "<collaboration_mode>",
+)
+msgs = []
+rollout_exists = bool(rollout_path and os.path.isfile(rollout_path))
+if rollout_exists:
+    with open(rollout_path, "r", encoding="utf-8", errors="replace") as f:
+        for raw in f:
+            if '"response_item"' not in raw or '"message"' not in raw:
+                continue
+            line = raw.strip()
+            if not line.startswith("{"):
+                continue
+            try:
+                obj = json.loads(line)
+            except Exception:
+                continue
+            if obj.get("type") != "response_item":
+                continue
+            payload = obj.get("payload") or {}
+            if payload.get("type") != "message":
+                continue
+            role = payload.get("role")
+            if role not in ("user", "assistant"):
+                continue
+            parts = []
+            for item in (payload.get("content") or []):
+                if isinstance(item, dict) and item.get("type") in ("input_text", "output_text", "text"):
+                    t = (item.get("text") or "").strip()
+                    if t:
+                        parts.append(t)
+            text = "\n".join(parts).strip()
+            if not text:
+                continue
+            if role == "user" and any(text.startswith(sp) for sp in SKIP_PREFIXES):
+                continue
+            if len(text) > 1200:
+                text = text[:1200] + "... [truncated]"
+            msgs.append((role, text))
+
+selected = msgs[-max_turns:] if rollout_exists else []
+imported_turns = len(selected)
+
 sync_run_id = os.environ.get("SYNC_RUN_ID", "").strip()
 if sync_run_id:
     p = os.environ["STATUS_PATH"]
@@ -1398,6 +1480,7 @@ if sync_run_id:
         ws_key = (os.path.realpath(cwd).rstrip("/") or cwd) if cwd else ""
         runs[sync_run_id] = {
             "run_id": sync_run_id,
+            "binding_id": f"bind-{int(time.time() * 1000)}-{os.getpid()}",
             "ws_key": ws_key,
             "status": "ready",
             "mode": "locked",
@@ -1405,6 +1488,7 @@ if sync_run_id:
             "project_name": os.path.basename(cwd.rstrip("/")) if cwd else "",
             "session_id": sid,
             "session_title": title or "",
+            "imported_turns": imported_turns,
             "model": os.environ.get("SYNC_MODEL", ""),
             "effort": os.environ.get("SYNC_EFFORT", ""),
             "tier": os.environ.get("SYNC_TIER", ""),
@@ -1443,83 +1527,9 @@ if title:
     print(f"Title: {title}")
 if model:
     print(f"Model: {model}")
-if not rollout_path or not os.path.isfile(rollout_path):
-    # Detect sandbox EPERM/EACCES before claiming the file does not exist on disk
-    if rollout_path:
-        try:
-            os.stat(rollout_path)
-        except PermissionError:
-            sys.stderr.write(f"ERROR: Permission denied reading Codex transcript (sandbox blocked): {rollout_path}\n")
-            sys.exit(1)
-        except OSError:
-            pass
-    # Fallback: scan CODEX_DIR/sessions/**/rollout-*<sid>*.jsonl (mirrors Sidecar server.mjs)
-    sessions_root = os.path.join(os.path.dirname(db_path), "sessions")
-    best_path, best_mtime = "", -1.0
-    if os.path.isdir(sessions_root):
-        try:
-            os.listdir(sessions_root)
-        except PermissionError:
-            sys.stderr.write(f"ERROR: Permission denied listing Codex sessions directory (sandbox blocked): {sessions_root}\n")
-            sys.exit(1)
-        for root, _, files in os.walk(sessions_root):
-            for fn in files:
-                if fn.endswith(".jsonl") and sid in fn:
-                    full = os.path.join(root, fn)
-                    try:
-                        st_info = os.stat(full)
-                        if st_info.st_size > 0 and st_info.st_mtime > best_mtime:
-                            best_mtime = st_info.st_mtime
-                            best_path = full
-                    except Exception:
-                        pass
-    if best_path:
-        rollout_path = best_path
-if not rollout_path or not os.path.isfile(rollout_path):
+if not rollout_exists:
     print("(Rollout transcript file not found on disk)")
     sys.exit(0)
-SKIP_PREFIXES = (
-    "# AGENTS.md instructions for ",
-    "<environment_context>",
-    "<INSTRUCTIONS>",
-    "<permissions instructions>",
-    "<app-context>",
-    "<collaboration_mode>",
-)
-msgs = []
-with open(rollout_path, "r", encoding="utf-8", errors="replace") as f:
-    for raw in f:
-        if '"response_item"' not in raw or '"message"' not in raw:
-            continue
-        line = raw.strip()
-        if not line.startswith("{"):
-            continue
-        try:
-            obj = json.loads(line)
-        except Exception:
-            continue
-        if obj.get("type") != "response_item":
-            continue
-        payload = obj.get("payload") or {}
-        if payload.get("type") != "message":
-            continue
-        role = payload.get("role")
-        if role not in ("user", "assistant"):
-            continue
-        parts = []
-        for item in (payload.get("content") or []):
-            if isinstance(item, dict) and item.get("type") in ("input_text", "output_text", "text"):
-                t = (item.get("text") or "").strip()
-                if t:
-                    parts.append(t)
-        text = "\n".join(parts).strip()
-        if not text:
-            continue
-        if role == "user" and any(text.startswith(sp) for sp in SKIP_PREFIXES):
-            continue
-        if len(text) > 1200:
-            text = text[:1200] + "... [truncated]"
-        msgs.append((role, text))
 selected = msgs[-max_turns:]
 print(f"Showing last {len(selected)} of {len(msgs)} message(s):")
 print("")
@@ -1657,18 +1667,25 @@ fi
 if [[ -n "$CONV_ID" ]]; then
   _AGY_STATUS_FILE="${CODEX_DIR}/antigravity-codex-status.json"
   _AGY_PY="$(find_python 2>/dev/null || true)"
+  RUN_BINDING_ID=""
   if [[ -f "$_AGY_STATUS_FILE" ]] && [[ -n "$_AGY_PY" ]]; then
-    _IS_AGY_ONLY="$(STATUS_PATH="$_AGY_STATUS_FILE" CHK_CONV="$CONV_ID" "$_AGY_PY" - <<'PY' 2>/dev/null || true
+    _CONV_META="$(STATUS_PATH="$_AGY_STATUS_FILE" CHK_CONV="$CONV_ID" "$_AGY_PY" - <<'PY' 2>/dev/null || true
 import json, os
 try:
     d = json.load(open(os.environ["STATUS_PATH"], "r", encoding="utf-8"))
     v = (d.get("runs") or {}).get(os.environ["CHK_CONV"])
-    if isinstance(v, dict) and v.get("model") == "antigravity-only" and v.get("status") != "exited":
-        print("1")
+    if isinstance(v, dict) and v.get("status") != "exited":
+        is_agy = "1" if v.get("model") == "antigravity-only" else "0"
+        bid = str(v.get("binding_id") or "")
+        print(f"{is_agy}|{bid}")
 except Exception:
     pass
 PY
 )"
+    _IS_AGY_ONLY="${_CONV_META%%|*}"
+    if [[ "$_CONV_META" == *"|"* ]]; then
+      RUN_BINDING_ID="${_CONV_META#*|}"
+    fi
     if [[ "$_IS_AGY_ONLY" == "1" ]]; then
       echo "ERROR: Conversation '${CONV_ID}' is locked to 'antigravity-only' mode. Refusing to invoke Codex CLI (zero Codex quota guarantee). Re-run /codex to switch back to Codex collaboration." >&2
       exit 5
@@ -1983,6 +2000,7 @@ write_console_status() {
   ST_GDIFF="$g_diff" \
   ST_OUTFILE="${OUTPUT_FILE:-}" \
   ST_EVENTS="${EVENTS_FILE:-}" \
+  ST_BINDING_ID="${RUN_BINDING_ID:-}" \
   "$py_bin" - <<'PY' >/dev/null 2>&1 || true
 import json, os, time
 try:
@@ -2046,9 +2064,11 @@ try:
             if cur_sid and v.get("session_id") == cur_sid and v.get("session_title"):
                 sess_title = v["session_title"]
 
+    child_binding_id = os.environ.get("ST_BINDING_ID", "").strip()
     entry = {
         "run_id": run_key,
         "conv_id": os.environ.get("ST_CONV_ID", ""),
+        "binding_id": child_binding_id,
         "ws_key": ws_key,
         "status": os.environ["ST_STATUS"],
         "mode": os.environ["ST_MODE"],
@@ -2072,8 +2092,14 @@ try:
     }
     runs[run_key] = entry
     conv_id_val = os.environ.get("ST_CONV_ID", "").strip()
-    if conv_id_val and cur_sid and isinstance(runs.get(conv_id_val), dict) and not runs[conv_id_val].get("session_id"):
-        runs[conv_id_val]["session_id"] = cur_sid
+    if conv_id_val and cur_sid and isinstance(runs.get(conv_id_val), dict):
+        conv_entry = runs[conv_id_val]
+        conv_ws = conv_entry.get("ws_key") or (os.path.realpath(conv_entry["workspace"]).rstrip("/") if conv_entry.get("workspace") else "")
+        conv_bid = str(conv_entry.get("binding_id") or "").strip()
+        same_ws = (not conv_ws) or (conv_ws == ws_key)
+        same_binding = (conv_bid == child_binding_id) if conv_bid else ((entry.get("started_at") or 0) >= (conv_entry.get("updated_at") or 0))
+        if conv_entry.get("status") != "exited" and not conv_entry.get("session_id") and same_ws and same_binding:
+            conv_entry["session_id"] = cur_sid
 
     other_running = [k for k, v in runs.items() if k != run_key and isinstance(v, dict) and v.get("status") == "running"]
     if entry["status"] == "running":

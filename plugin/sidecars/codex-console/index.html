@@ -807,7 +807,9 @@
           const k = it && (it.kind || it.role);
           return k === "user" || k === "assistant";
         }).length;
-    const importedMsgCount = Math.min(trMsgCount, 15);
+    const importedMsgCount = (typeof st.imported_turns === "number")
+      ? st.imported_turns
+      : Math.min(trMsgCount, 15);
     const agyMissingHistory = isAgyOnly && Boolean(st.session_id) && importedMsgCount === 0;
     const modePill = document.getElementById("modePill");
     if (st.status === "running") {

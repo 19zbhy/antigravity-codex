@@ -1736,6 +1736,122 @@ console.log(res.state.project_name, res.state.workspace, res.state.session_id, r
 NODE
   )"
   assert_eq "Rebinding conv-rebind-1 from ProjA to ProjB keeps ProjB pure without leaking ProjA child" "ProjB /tmp/projB sess-B ready" "$REBIND_OUT"
+
+  # E2E regression (P1): A finishes AFTER conv-rebind-new is rebound to ProjB NEW chat (empty session_id)
+  # Disk record for ProjB must stay empty session_id, and Sidecar must show ProjB with no transcript from A.
+  REBIND_HOME="${TMP_ROOT}/rebind_new_home"
+  REBIND_WSA="${TMP_ROOT}/rebind_wsA"
+  REBIND_WSB="${TMP_ROOT}/rebind_wsB"
+  mkdir -p "$REBIND_HOME" "$REBIND_WSA" "$REBIND_WSB"
+  CODEX_HOME="$REBIND_HOME" "$RUNNER" set-status --status ready --run-id "conv-rebind-new" --workspace "$REBIND_WSA" --project "ProjA" --session "sess-A-live" >/dev/null 2>&1
+  # Start a slow mock resume on ProjA in background
+  REBIND_BIN="${TMP_ROOT}/rebind_bin"
+  mkdir -p "$REBIND_BIN"
+  cat > "${REBIND_BIN}/codex" <<'MOCK'
+#!/usr/bin/env bash
+sleep 2
+echo '{"type":"thread.started","thread_id":"sess-A-live"}'
+echo '{"type":"turn.completed","usage":{"input_tokens":1,"cached_input_tokens":0,"output_tokens":1}}'
+exit 0
+MOCK
+  chmod +x "${REBIND_BIN}/codex"
+  PATH="${REBIND_BIN}:${PATH}" CODEX_HOME="$REBIND_HOME" "$RUNNER" resume "$REBIND_WSA" --conv-id "conv-rebind-new" --session "sess-A-live" --prompt "slow A" >/dev/null 2>&1 &
+  REBIND_BG_PID=$!
+  sleep 0.5
+  # Rebind same host chat to ProjB NEW conversation (session_id empty) while A is running
+  CODEX_HOME="$REBIND_HOME" "$RUNNER" set-status --status ready --run-id "conv-rebind-new" --workspace "$REBIND_WSB" --project "ProjB" >/dev/null 2>&1
+  wait "$REBIND_BG_PID" || true
+  REBIND_DISK_AND_SIDECAR="$(node - "${REPO_ROOT}/plugin/sidecars/codex-console/server.mjs" "${REBIND_HOME}/antigravity-codex-status.json" "$REBIND_WSB" <<'NODE'
+const fs = require("fs");
+const srv = fs.readFileSync(process.argv[2], "utf8");
+const store = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
+const wsB = process.argv[4];
+const helpers = [
+  srv.match(/function normalizeWsKey\([\s\S]*?\n\}/)[0],
+  srv.match(/function selectStateFromStore\([\s\S]*?\n\}/)[0],
+  "return selectStateFromStore;"
+].join("\n");
+const selectFn = new Function("fs", "process", helpers)(fs, process);
+const disk = store.runs["conv-rebind-new"] || {};
+const res = selectFn(store, wsB, "", "conv-rebind-new");
+console.log(
+  disk.project_name,
+  disk.session_id === "" ? "EMPTY" : disk.session_id,
+  res.state.project_name,
+  res.state.session_id === "" ? "EMPTY" : res.state.session_id,
+  res.state.status
+);
+NODE
+  )"
+  assert_eq "Late completion of ProjA does NOT backfill session_id into rebound ProjB new chat (disk + sidecar)" "ProjB EMPTY ProjB EMPTY ready" "$REBIND_DISK_AND_SIDECAR"
+
+  # Regression: imported_turns snapshot stays at 2 even if rollout later grows to 3 messages
+  SNAP_HOME="${TMP_ROOT}/snap_turns_home"
+  mkdir -p "$SNAP_HOME"
+  SNAP_ROLLOUT="${SNAP_HOME}/rollout_snap.jsonl"
+  printf '{"timestamp":"2026-11-30T10:00:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"M1"}]}}\n{"timestamp":"2026-11-30T10:00:01Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"M2"}]}}\n' > "$SNAP_ROLLOUT"
+  python3 - "${SNAP_HOME}/state_5.sqlite" "$SNAP_ROLLOUT" "$REBIND_WSA" <<'PY'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute("CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT, cwd TEXT, name TEXT, title TEXT, model TEXT)")
+c.execute("INSERT INTO threads VALUES (?, ?, ?, ?, ?, ?)", ("sid-snap-1", sys.argv[2], sys.argv[3], "Snap Chat", "", "gpt-6.1-sol"))
+c.commit(); c.close()
+PY
+  CODEX_HOME="$SNAP_HOME" "$RUNNER" show-session "sid-snap-1" --turns 15 --sync-run-id "conv-snap-1" --model "antigravity-only" >/dev/null 2>&1
+  # Append a 3rd message AFTER import without re-importing
+  printf '{"timestamp":"2026-11-30T10:05:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"M3 added later"}]}}\n' >> "$SNAP_ROLLOUT"
+  SNAP_BADGE_OUT="$(node - "${REPO_ROOT}/plugin/sidecars/codex-console/server.mjs" "${REPO_ROOT}/plugin/sidecars/codex-console/index.html" "${SNAP_HOME}/antigravity-codex-status.json" "$SNAP_ROLLOUT" <<'NODE'
+const fs = require("fs");
+const vm = require("vm");
+const srv = fs.readFileSync(process.argv[2], "utf8");
+const html = fs.readFileSync(process.argv[3], "utf8");
+const store = JSON.parse(fs.readFileSync(process.argv[4], "utf8"));
+const rolloutPath = process.argv[5];
+const helpers = [
+  srv.match(/const MAX_RETURN_ITEMS = \d+;/)[0],
+  "const parsedFileCache = new Map();",
+  srv.match(/function clampText\([\s\S]*?\n\}/)[0],
+  srv.match(/function extractTextFromContent\([\s\S]*?\n\}/)[0],
+  srv.match(/function cleanUserText\([\s\S]*?\n\}/)[0],
+  srv.match(/function formatCommand\([\s\S]*?\n\}/)[0],
+  srv.match(/function parseRolloutFile\(filePath\) \{[\s\S]*?\n\}/)[0],
+  "return parseRolloutFile;"
+].join("\n");
+const parseFn = new Function("fs", helpers)(fs);
+const parsed = parseFn(rolloutPath);
+const st = store.runs["conv-snap-1"];
+const scriptCode = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+const els = {};
+const getEl = (id) => {
+  if (!els[id]) els[id] = { id, style: {}, textContent: "", innerHTML: "", className: "", scrollTop: 0, scrollHeight: 0, clientHeight: 100, addEventListener() {} };
+  return els[id];
+};
+const sandbox = {
+  document: { getElementById: getEl, addEventListener() {} },
+  window: { sidecar: null },
+  setInterval() { return 0; },
+  setTimeout() { return 0; },
+  clearTimeout() {},
+  Date, Math, Array, Object, String, Number, Boolean, console,
+  fetch: async () => ({
+    ok: true,
+    json: async () => ({
+      state: st,
+      transcript: { sessionId: "sid-snap-1", source: "rollout", totalCount: parsed.totalCount, dialogueCount: parsed.dialogueCount, truncated: parsed.truncated, liveStep: "", items: parsed.items },
+      defaults: {}, workspaces: [], auth: { loggedIn: true }, matchScope: "workspace"
+    })
+  })
+};
+vm.createContext(sandbox);
+vm.runInContext(scriptCode, sandbox);
+(async () => {
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  console.log(st.imported_turns, parsed.dialogueCount, getEl("modePill").innerHTML.includes("已导入 2 条历史 · 纯 Antigravity"));
+})();
+NODE
+  )"
+  assert_eq "imported_turns stays 2 when rollout later grows to 3 messages" "2 3 true" "$SNAP_BADGE_OUT"
 fi
 
 echo ""

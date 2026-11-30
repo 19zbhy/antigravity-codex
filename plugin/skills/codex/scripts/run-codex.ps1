@@ -720,6 +720,7 @@ if ($Mode -eq "set-status") {
         $projName = if (-not [string]::IsNullOrWhiteSpace($Project)) { $Project } elseif (-not [string]::IsNullOrWhiteSpace($resolvedWs)) { Split-Path -Leaf $resolvedWs } else { "" }
         $runs[$key] = [ordered]@{
           run_id          = $key
+          binding_id      = "bind-$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())-$PID"
           ws_key          = $wsKey
           status          = $Status
           mode            = "locked"
@@ -1050,6 +1051,31 @@ if not row:
     sys.exit(2)
 rollout_path, cwd, title, model = row
 
+SKIP = ("# AGENTS.md instructions for ", "<environment_context>", "<INSTRUCTIONS>", "<permissions instructions>", "<app-context>", "<collaboration_mode>")
+msgs = []
+rollout_exists = bool(rollout_path and os.path.isfile(rollout_path))
+if rollout_exists:
+    with open(rollout_path, "r", encoding="utf-8", errors="replace") as f:
+        for raw in f:
+            if '"response_item"' not in raw or '"message"' not in raw: continue
+            line = raw.strip()
+            if not line.startswith("{"): continue
+            try: obj = json.loads(line)
+            except Exception: continue
+            if obj.get("type") != "response_item": continue
+            p = obj.get("payload") or {}
+            if p.get("type") != "message": continue
+            role = p.get("role")
+            if role not in ("user", "assistant"): continue
+            parts = [item.get("text", "").strip() for item in (p.get("content") or []) if isinstance(item, dict) and item.get("type") in ("input_text", "output_text", "text") and item.get("text", "").strip()]
+            text = "\n".join(parts).strip()
+            if not text or (role == "user" and any(text.startswith(sp) for sp in SKIP)): continue
+            if len(text) > 1200: text = text[:1200] + "... [truncated]"
+            msgs.append((role, text))
+
+selected = msgs[-max_turns:] if rollout_exists else []
+imported_turns = len(selected)
+
 sync_run_id = os.environ.get("SYNC_RUN_ID", "").strip()
 if sync_run_id:
     p = os.environ["STATUS_PATH"]
@@ -1067,6 +1093,7 @@ if sync_run_id:
     ws_key = (os.path.realpath(cwd).rstrip("\\/") or cwd) if cwd else ""
     runs[sync_run_id] = {
         "run_id": sync_run_id,
+        "binding_id": f"bind-{int(time.time() * 1000)}-{os.getpid()}",
         "ws_key": ws_key,
         "status": "ready",
         "mode": "locked",
@@ -1074,6 +1101,7 @@ if sync_run_id:
         "project_name": os.path.basename(cwd.rstrip("\\/")) if cwd else "",
         "session_id": sid,
         "session_title": title or "",
+        "imported_turns": imported_turns,
         "model": os.environ.get("SYNC_MODEL", ""),
         "effort": os.environ.get("SYNC_EFFORT", ""),
         "tier": os.environ.get("SYNC_TIER", ""),
@@ -1103,29 +1131,9 @@ print(f"=== Codex Session Context: {sid} ===")
 print(f"Workspace: {cwd}")
 if title: print(f"Title: {title}")
 if model: print(f"Model: {model}")
-if not rollout_path or not os.path.isfile(rollout_path):
+if not rollout_exists:
     print("(Rollout transcript file not found on disk)")
     sys.exit(0)
-SKIP = ("# AGENTS.md instructions for ", "<environment_context>", "<INSTRUCTIONS>", "<permissions instructions>", "<app-context>", "<collaboration_mode>")
-msgs = []
-with open(rollout_path, "r", encoding="utf-8", errors="replace") as f:
-    for raw in f:
-        if '"response_item"' not in raw or '"message"' not in raw: continue
-        line = raw.strip()
-        if not line.startswith("{"): continue
-        try: obj = json.loads(line)
-        except Exception: continue
-        if obj.get("type") != "response_item": continue
-        p = obj.get("payload") or {}
-        if p.get("type") != "message": continue
-        role = p.get("role")
-        if role not in ("user", "assistant"): continue
-        parts = [item.get("text", "").strip() for item in (p.get("content") or []) if isinstance(item, dict) and item.get("type") in ("input_text", "output_text", "text") and item.get("text", "").strip()]
-        text = "\n".join(parts).strip()
-        if not text or (role == "user" and any(text.startswith(sp) for sp in SKIP)): continue
-        if len(text) > 1200: text = text[:1200] + "... [truncated]"
-        msgs.append((role, text))
-selected = msgs[-max_turns:]
 print(f"Showing last {len(selected)} of {len(msgs)} message(s):\n")
 for role, text in selected:
     print(f"[{role.upper()}] {text}\n---")
@@ -1203,6 +1211,7 @@ $InputFile = (Resolve-Path -LiteralPath $InputFile).Path
 
 # Hard guard: if this host conversation is locked to 'antigravity-only' mode,
 # refuse to invoke Codex CLI (execute / review / resume / fork) to guarantee zero Codex quota usage.
+$script:RunBindingId = ""
 $chkConvId = if (-not [string]::IsNullOrWhiteSpace($ConvId)) { $ConvId } elseif ($env:CODEX_CONV_ID) { $env:CODEX_CONV_ID } else { "" }
 if (-not [string]::IsNullOrWhiteSpace($chkConvId)) {
   $chkStatusPath = Join-Path $codexDir "antigravity-codex-status.json"
@@ -1211,9 +1220,12 @@ if (-not [string]::IsNullOrWhiteSpace($chkConvId)) {
       $chkRaw = Get-Content -LiteralPath $chkStatusPath -Raw -Encoding UTF8 | ConvertFrom-Json
       if ($chkRaw -and $chkRaw.runs) {
         $chkEntry = $chkRaw.runs.$chkConvId
-        if ($chkEntry -and ($chkEntry.model -eq "antigravity-only") -and ($chkEntry.status -ne "exited")) {
-          [Console]::Error.WriteLine("ERROR: Conversation '$chkConvId' is locked to 'antigravity-only' mode. Refusing to invoke Codex CLI (zero Codex quota guarantee). Re-run /codex to switch back to Codex collaboration.")
-          exit 5
+        if ($chkEntry -and ($chkEntry.status -ne "exited")) {
+          if ($chkEntry.binding_id) { $script:RunBindingId = [string]$chkEntry.binding_id }
+          if ($chkEntry.model -eq "antigravity-only") {
+            [Console]::Error.WriteLine("ERROR: Conversation '$chkConvId' is locked to 'antigravity-only' mode. Refusing to invoke Codex CLI (zero Codex quota guarantee). Re-run /codex to switch back to Codex collaboration.")
+            exit 5
+          }
         }
       }
     } catch {}
@@ -1556,6 +1568,7 @@ try {
         $entry = [ordered]@{
           run_id          = $runKey
           conv_id         = $effConvId
+          binding_id      = $script:RunBindingId
           ws_key          = $wsKey
           status          = $Status
           mode            = $Mode
@@ -1578,8 +1591,15 @@ try {
           updated_at      = $now
         }
         $runs[$runKey] = $entry
-        if ($effConvId -and (-not [string]::IsNullOrWhiteSpace($Sid)) -and $runs.Contains($effConvId) -and [string]::IsNullOrWhiteSpace($runs[$effConvId].session_id)) {
-          $runs[$effConvId].session_id = $Sid
+        if ($effConvId -and (-not [string]::IsNullOrWhiteSpace($Sid)) -and $runs.Contains($effConvId)) {
+          $convEntry = $runs[$effConvId]
+          $convWs = if ($convEntry.ws_key) { [string]$convEntry.ws_key } else { "" }
+          $convBid = if ($convEntry.binding_id) { [string]$convEntry.binding_id } else { "" }
+          $sameWs = [string]::IsNullOrWhiteSpace($convWs) -or ($convWs -eq $wsKey)
+          $sameBinding = if (-not [string]::IsNullOrWhiteSpace($convBid)) { ($convBid -eq $script:RunBindingId) } else { ($StartedAt -ge [long]($convEntry.updated_at)) }
+          if (($convEntry.status -ne "exited") -and [string]::IsNullOrWhiteSpace($convEntry.session_id) -and $sameWs -and $sameBinding) {
+            $convEntry.session_id = $Sid
+          }
         }
         $otherRunning = @($runs.Keys | Where-Object { ($_ -ne $runKey) -and ($runs[$_].status -eq "running") })
         $activeKey = if ($Status -eq "running") { $runKey } elseif ($otherRunning.Count -gt 0) { $otherRunning[0] } else { $runKey }
