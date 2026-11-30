@@ -162,7 +162,12 @@ Keeping `antigravity-codex` as a native plugin + shell/PowerShell runner means z
 <details>
 <summary><strong>Q6: Why not just chat with Gemini in a browser and paste into Codex?</strong></summary>
 
-For generic Q&A, a browser works fine — but inside a real codebase, this plugin eliminates four daily frictions: (1) **zero context copy-pasting** (Antigravity reads your local repo directly); (2) **seamless Codex Desktop thread handoff**; (3) **built-in live side console** to monitor progress without switching apps; and (4) **independent local `git diff` review & fix loops** in one window.
+For generic Q&A, a browser works fine — but inside a real codebase, this plugin eliminates four daily frictions:
+
+- **Zero context copy-pasting**: Antigravity reads your local repo directly;
+- **Seamless Codex Desktop thread handoff**: Resume existing threads in-place with full sync back to Codex Desktop;
+- **Built-in live side console**: Monitor history and live progress without switching apps;
+- **Independent local `git diff` review & fix loops**: Verify real local changes and iterate in one window.
 </details>
 
 <details>
