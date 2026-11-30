@@ -1510,12 +1510,12 @@ async function renderModePill(items) {
 }
 
 (async () => {
-  const toolOnlyHtml = await renderModePill([{ id: "t1", role: "tool", text: "ls -la" }]);
+  const toolOnlyHtml = await renderModePill([{ id: "t1", kind: "command", cmd: "ls -la" }]);
   const twoMsgHtml = await renderModePill([
-    { id: "m1", role: "user", text: "hi" },
-    { id: "m2", role: "assistant", text: "hello" }
+    { id: "m1", kind: "user", text: "hi" },
+    { id: "m2", kind: "assistant", text: "hello" }
   ]);
-  const thirtyItems = Array.from({ length: 30 }, (_, i) => ({ id: "m" + i, role: i % 2 === 0 ? "user" : "assistant", text: "msg " + i }));
+  const thirtyItems = Array.from({ length: 30 }, (_, i) => ({ id: "m" + i, kind: i % 2 === 0 ? "user" : "assistant", text: "msg " + i }));
   const thirtyMsgHtml = await renderModePill(thirtyItems);
   console.log([
     toolOnlyHtml.includes("未导入历史"),
@@ -1632,6 +1632,110 @@ console.log(res.dialogueCount, res.totalCount, res.items.map(x => x.kind).join("
 NODE
   )"
   assert_eq "parseRolloutFile preserves mixed-format turns and deduplicates back-to-back events" "4 5 user,assistant,user,command,assistant" "$MIXED_OUT"
+
+  # E2E regression: real rollout JSONL -> server.mjs parseRolloutFile() -> index.html render() badge accuracy
+  E2E_DIR="${TMP_ROOT}/e2e_rollouts"
+  mkdir -p "$E2E_DIR"
+  printf '{"timestamp":"2026-11-30T10:00:00Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","id":"c1","command":"ls","status":"completed","exit_code":0}}}\n' > "${E2E_DIR}/tool_only.jsonl"
+  printf '{"timestamp":"2026-11-30T10:00:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Hi"}]}}\n{"timestamp":"2026-11-30T10:00:02Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Hello"}]}}\n' > "${E2E_DIR}/two_msgs.jsonl"
+  python3 - "${E2E_DIR}/thirty_msgs.jsonl" <<'PY'
+import json, sys
+with open(sys.argv[1], "w", encoding="utf-8") as f:
+    for i in range(15):
+        f.write(json.dumps({"timestamp": f"2026-11-30T10:{i:02d}:00Z", "type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": f"Q{i}"}]}}) + "\n")
+        f.write(json.dumps({"timestamp": f"2026-11-30T10:{i:02d}:30Z", "type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": f"A{i}"}]}}) + "\n")
+PY
+  E2E_BADGE_OUT="$(node - "${REPO_ROOT}/plugin/sidecars/codex-console/server.mjs" "${REPO_ROOT}/plugin/sidecars/codex-console/index.html" "$E2E_DIR" <<'NODE'
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+const srv = fs.readFileSync(process.argv[2], "utf8");
+const html = fs.readFileSync(process.argv[3], "utf8");
+const dir = process.argv[4];
+const helpers = [
+  srv.match(/const MAX_RETURN_ITEMS = \d+;/)[0],
+  "const parsedFileCache = new Map();",
+  srv.match(/function clampText\([\s\S]*?\n\}/)[0],
+  srv.match(/function extractTextFromContent\([\s\S]*?\n\}/)[0],
+  srv.match(/function cleanUserText\([\s\S]*?\n\}/)[0],
+  srv.match(/function formatCommand\([\s\S]*?\n\}/)[0],
+  srv.match(/function parseRolloutFile\(filePath\) \{[\s\S]*?\n\}/)[0],
+  "return parseRolloutFile;"
+].join("\n");
+const parseFn = new Function("fs", helpers)(fs);
+const scriptCode = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+async function check(file) {
+  const parsed = parseFn(path.join(dir, file));
+  const els = {};
+  const getEl = (id) => {
+    if (!els[id]) els[id] = { id, style: {}, textContent: "", innerHTML: "", className: "", scrollTop: 0, scrollHeight: 0, clientHeight: 100, addEventListener() {} };
+    return els[id];
+  };
+  const sandbox = {
+    document: { getElementById: getEl, addEventListener() {} },
+    window: { sidecar: null },
+    setInterval() { return 0; },
+    setTimeout() { return 0; },
+    clearTimeout() {},
+    Date,
+    Math,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    console,
+    fetch: async () => ({
+      ok: true,
+      json: async () => ({
+        state: { status: "ready", model: "antigravity-only", session_id: "sid-e2e", project_name: "Demo", workspace: "/tmp/demo" },
+        transcript: { sessionId: "sid-e2e", source: "rollout", totalCount: parsed.totalCount, dialogueCount: parsed.dialogueCount, truncated: parsed.truncated, liveStep: "", items: parsed.items },
+        defaults: {},
+        workspaces: [],
+        auth: { loggedIn: true },
+        matchScope: "workspace"
+      })
+    })
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(scriptCode, sandbox);
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  return getEl("modePill").innerHTML;
+}
+(async () => {
+  console.log(
+    (await check("tool_only.jsonl")).includes("未导入历史 · 纯 Antigravity"),
+    (await check("two_msgs.jsonl")).includes("已导入 2 条历史 · 纯 Antigravity"),
+    (await check("thirty_msgs.jsonl")).includes("已导入 15 条历史 · 纯 Antigravity")
+  );
+})();
+NODE
+  )"
+  assert_eq "E2E real parseRolloutFile -> render() shows 0/2/15 accurately for antigravity-only" "true true true" "$E2E_BADGE_OUT"
+
+  # Regression: rebinding same host chat from Project A to Project B never merges A's running/completed child into B
+  REBIND_OUT="$(node - "${REPO_ROOT}/plugin/sidecars/codex-console/server.mjs" <<'NODE'
+const fs = require("fs");
+const srv = fs.readFileSync(process.argv[2], "utf8");
+const helpers = [
+  srv.match(/function normalizeWsKey\([\s\S]*?\n\}/)[0],
+  srv.match(/function selectStateFromStore\([\s\S]*?\n\}/)[0],
+  "return selectStateFromStore;"
+].join("\n");
+const selectFn = new Function("fs", "process", helpers)(fs, process);
+const store = {
+  schema_version: 2,
+  runs: {
+    "conv-rebind-1": { run_id: "conv-rebind-1", ws_key: "/tmp/projB", workspace: "/tmp/projB", project_name: "ProjB", session_id: "sess-B", status: "ready", updated_at: 200 },
+    "run-child-A": { run_id: "run-child-A", conv_id: "conv-rebind-1", ws_key: "/tmp/projA", workspace: "/tmp/projA", project_name: "ProjA", session_id: "sess-A", status: "running", started_at: 150, updated_at: 250 }
+  }
+};
+const res = selectFn(store, "/tmp/projB", "", "conv-rebind-1");
+console.log(res.state.project_name, res.state.workspace, res.state.session_id, res.state.status);
+NODE
+  )"
+  assert_eq "Rebinding conv-rebind-1 from ProjA to ProjB keeps ProjB pure without leaking ProjA child" "ProjB /tmp/projB sess-B ready" "$REBIND_OUT"
 fi
 
 echo ""

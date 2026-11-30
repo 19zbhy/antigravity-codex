@@ -801,9 +801,12 @@
 
     const isAgyOnly = (st.model === "antigravity-only");
     const trItems = (data.transcript && Array.isArray(data.transcript.items)) ? data.transcript.items : [];
-    const trMsgCount = trItems.filter(function(it) {
-      return it && (it.role === "user" || it.role === "assistant");
-    }).length;
+    const trMsgCount = (data.transcript && typeof data.transcript.dialogueCount === "number")
+      ? data.transcript.dialogueCount
+      : trItems.filter(function(it) {
+          const k = it && (it.kind || it.role);
+          return k === "user" || k === "assistant";
+        }).length;
     const importedMsgCount = Math.min(trMsgCount, 15);
     const agyMissingHistory = isAgyOnly && Boolean(st.session_id) && importedMsgCount === 0;
     const modePill = document.getElementById("modePill");

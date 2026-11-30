@@ -116,8 +116,21 @@ function selectStateFromStore(store, requestedWs, pinnedKey, requestedConv) {
       const e = runs[normConv];
       // Merge live or latest child execution record (conv_id === normConv) so the monitor streams
       // real-time progress and transcript immediately while keeping selectedKey bound to normConv.
+      const eWs = normalizeWsKey(e.ws_key || e.workspace || "");
+      const eSid = String(e.session_id || "").trim();
+      const eUpdated = e.updated_at || 0;
       const childRuns = Object.values(runs)
-        .filter((v) => v && typeof v === "object" && v.run_id !== normConv && v.conv_id === normConv)
+        .filter((v) => {
+          if (!v || typeof v !== "object" || v.run_id === normConv || v.conv_id !== normConv) return false;
+          const vWs = normalizeWsKey(v.ws_key || v.workspace || "");
+          if (eWs && vWs && vWs !== eWs) return false;
+          const vSid = String(v.session_id || "").trim();
+          if (eSid && vSid && vSid !== eSid) return false;
+          // If the binding was reset/rebound after this child run started and doesn't match the same session, ignore stale child
+          const vStarted = v.started_at || v.updated_at || 0;
+          if ((!eSid || !vSid) && eUpdated > 0 && vStarted > 0 && vStarted < eUpdated) return false;
+          return true;
+        })
         .sort((a, b) => {
           const ra = a.status === "running" ? 1 : 0;
           const rb = b.status === "running" ? 1 : 0;

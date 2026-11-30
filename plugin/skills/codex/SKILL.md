@@ -38,8 +38,8 @@ description: >-
      - 优先直接读取下方快照 `- project_sessions:` 下的 `- __all__:` 预同步列表（每条格式为 `<sid> | <时间> | <cwd> | <对话名>`，零额外命令轮次），一次性弹出可滚动单选卡片（标题：`选择 Codex 历史对话`）：
        - 逐条列出缓存的全部 `<对话名> · <时间>`（最多 30 条，直接全部展示，不要截断成 6 条）
        - 若 `- __all__:` 下存在 `- __more__: N`：在末尾放 `加载全部历史对话（还有 N 条）`
-       - `刷新对话列表`（点此项或无缓存时调用 `run-codex.sh list-sessions --all --limit 200` 实时查库）
-     - **一次展开全部**：当用户选中 `加载全部历史对话（还有 N 条）` 时，运行 `run-codex.sh list-sessions --all --limit 200`（Windows 为 `-All -Limit 200`，`toolSummary` 填 `加载全部历史对话`），直接把**全部历史对话一次性放入同一张可滚动卡片**中，让用户鼠标往下滑直接点选，绝不再分页！
+       - `刷新对话列表`（点此项或无缓存时调用 `run-codex.sh list-sessions --all --limit 500` 实时查库）
+     - **一次展开全部**：当用户选中 `加载全部历史对话（还有 N 条）` 时，运行 `run-codex.sh list-sessions --all --limit 500`（Windows 为 `-All -Limit 500`，`toolSummary` 填 `加载全部历史对话`），直接把最多 500 条历史对话一次性放入同一张可滚动卡片让用户鼠标滑动点选；若输出尾行仍有 `more: M, next_offset: K`，则在末尾附 `继续加载剩余 M 条`（按 `--offset K` 继续拉取，确保任意数量历史对话都可达）。
      - 选中某条历史对话后，将该对话对应的 `<cwd>` 作为 `<workspace_dir>`（若 `<cwd>` 为空或目录不存在则回退当前工作区），目录名作为 `<项目名>`，然后按下方「选中某条老会话」一步同步控制台。
    - **若选了某个 Codex 项目**：
      - 将该项目路径作为本次任务的 `<workspace_dir>`。
@@ -48,8 +48,8 @@ description: >-
        - `(Recommended) 新建对话`
        - 逐条列出缓存的全部 `<对话名> · <时间>`（最多 30 条，全部一次性展示，例如 `重构登录模块 · 11-27 21:38`，**不要**截断成 6 条，也不要每条重复写“继续老会话：”）
        - 若快照中该项目下存在 `- __more__: N`（表示还有更早的历史对话）：在末尾放 `加载全部历史对话（还有 N 条）`
-       - `刷新对话列表`（仅当用户点此项，或快照中无该项目缓存时，才运行 `run-codex.sh list-sessions "<project_path>" --limit 200` 实时查库并一次性弹窗）
-     - **一次展开全部**：当用户选中 `加载全部历史对话（还有 N 条）` 时，运行 `run-codex.sh list-sessions "<project_path>" --limit 200`（Windows 为 `-Limit 200`，`toolSummary` 填 `加载全部历史对话`），直接把该项目的**全部历史对话一次性放进同一张可滚动卡片**让用户滑动点选，绝不再一页一页翻！
+       - `刷新对话列表`（仅当用户点此项，或快照中无该项目缓存时，才运行 `run-codex.sh list-sessions "<project_path>" --limit 500` 实时查库并一次性弹窗）
+     - **一次展开全部**：当用户选中 `加载全部历史对话（还有 N 条）` 时，运行 `run-codex.sh list-sessions "<project_path>" --limit 500`（Windows 为 `-Limit 500`，`toolSummary` 填 `加载全部历史对话`），直接把该项目的历史对话一次性放进同一张可滚动卡片让用户滑动点选；若输出尾行仍有 `more: M, next_offset: K`，则在末尾附 `继续加载剩余 M 条`（按 `--offset K` 继续拉取）。
      - **不默认自动 `init-shared`**：仅当项目已存在 `.agents/state.md` 时顺手读取；不要在普通任务里擅自运行 `init-shared` 创建 `.agents/` 目录（仅在用户明确要求「开启双端共享」时再执行）。
      - **选「使用当前工作区」且用户未提及接力老对话时**：直接进入 Phase 1，**不要**额外调用 `list-sessions` 浪费轮次。
    - 当用户选中某条老会话时：

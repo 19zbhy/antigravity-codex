@@ -44,6 +44,7 @@ param(
   [string]$SessionTitle = "",
 
   [Parameter(Mandatory = $false)]
+  [Alias("SyncRunId")]
   [string]$RunId = "",
 
   [Parameter(Mandatory = $false)]
@@ -1023,7 +1024,7 @@ if ($Mode -eq "show-session") {
     exit 127
   }
   $pyCode = @'
-import json, os, sqlite3, sys
+import json, os, sqlite3, sys, time
 db_path, sid, max_turns = sys.argv[1], sys.argv[2], int(sys.argv[3])
 try:
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
@@ -1048,6 +1049,56 @@ if not row:
     sys.stderr.write(f"ERROR: Session ID not found in state_5.sqlite: {sid}\n")
     sys.exit(2)
 rollout_path, cwd, title, model = row
+
+sync_run_id = os.environ.get("SYNC_RUN_ID", "").strip()
+if sync_run_id:
+    p = os.environ["STATUS_PATH"]
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    now = int(time.time())
+    store = {}
+    if os.path.isfile(p):
+        try:
+            raw = json.load(open(p, "r", encoding="utf-8")) or {}
+            if isinstance(raw, dict) and raw.get("schema_version") == 2 and isinstance(raw.get("runs"), dict):
+                store = raw
+        except Exception:
+            store = {}
+    runs = store.get("runs") if isinstance(store.get("runs"), dict) else {}
+    ws_key = (os.path.realpath(cwd).rstrip("\\/") or cwd) if cwd else ""
+    runs[sync_run_id] = {
+        "run_id": sync_run_id,
+        "ws_key": ws_key,
+        "status": "ready",
+        "mode": "locked",
+        "workspace": cwd,
+        "project_name": os.path.basename(cwd.rstrip("\\/")) if cwd else "",
+        "session_id": sid,
+        "session_title": title or "",
+        "model": os.environ.get("SYNC_MODEL", ""),
+        "effort": os.environ.get("SYNC_EFFORT", ""),
+        "tier": os.environ.get("SYNC_TIER", ""),
+        "started_at": None,
+        "finished_at": now,
+        "duration_s": None,
+        "exit_code": None,
+        "usage": "",
+        "git_status": "",
+        "git_diff_stat": "",
+        "summary_preview": "",
+        "events_file": "",
+        "updated_at": now,
+    }
+    running_keys = [k for k, v in runs.items() if isinstance(v, dict) and v.get("status") == "running"]
+    active_key = running_keys[0] if running_keys else sync_run_id
+    if len(runs) > 16:
+        keep = sorted(runs.keys(), key=lambda k: (1 if runs[k].get("status") == "running" else 0, runs[k].get("updated_at") or 0), reverse=True)[:16]
+        runs = {k: runs[k] for k in keep}
+    out = {"schema_version": 2, "active_key": active_key, "updated_at": now, "runs": runs}
+    tmp = p + ".tmp." + str(os.getpid())
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, p)
+
 print(f"=== Codex Session Context: {sid} ===")
 print(f"Workspace: {cwd}")
 if title: print(f"Title: {title}")
@@ -1079,8 +1130,17 @@ print(f"Showing last {len(selected)} of {len(msgs)} message(s):\n")
 for role, text in selected:
     print(f"[{role.upper()}] {text}\n---")
 '@
-  & $pyCmd.Source -c $pyCode $stateDb $targetSid $Turns
-  exit $LASTEXITCODE
+  $env:STATUS_PATH = Join-Path $codexDir "antigravity-codex-status.json"
+  $env:SYNC_RUN_ID = $RunId
+  $env:SYNC_MODEL = $Model
+  $env:SYNC_EFFORT = $Effort
+  $env:SYNC_TIER = $Tier
+  try {
+    & $pyCmd.Source -c $pyCode $stateDb $targetSid $Turns
+    exit $LASTEXITCODE
+  } finally {
+    Remove-Item Env:STATUS_PATH, Env:SYNC_RUN_ID, Env:SYNC_MODEL, Env:SYNC_EFFORT, Env:SYNC_TIER -ErrorAction SilentlyContinue
+  }
 }
 
 if ([string]::IsNullOrWhiteSpace($Model) -and $env:CODEX_MODEL) { $Model = $env:CODEX_MODEL }
