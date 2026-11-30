@@ -336,7 +336,7 @@ all_rows = cur.execute(
     WHERE archived = 0
       {model_filter}
     ORDER BY {ts_expr} DESC
-    LIMIT 6
+    LIMIT 30
     """
 ).fetchall()
 if all_rows:
@@ -384,7 +384,7 @@ for pname, ppath in projs:
           {model_filter}
           AND (rtrim(cwd, '/') = ? OR rtrim(cwd, '/') = ?)
         ORDER BY {ts_expr} DESC
-        LIMIT 6
+        LIMIT 30
         """,
         (ppath.rstrip("/"), norm),
     ).fetchall()
