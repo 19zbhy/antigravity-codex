@@ -179,11 +179,9 @@ No need to exit first — simply type **`/codex`** again (or click **`切换配�
 </details>
 
 <details>
-<summary><strong>Q9: Does it work without Codex Desktop (CLI only), or with more than 9 projects?</strong></summary>
+<summary><strong>Q9: Does it work without Codex Desktop (CLI only)?</strong></summary>
 
-Yes to both:
-- **Codex CLI only**: If `state_5.sqlite` is absent or incompatible, the plugin degrades cleanly to "current workspace + new task" while keeping all core coding and review flows working.
-- **9+ projects**: The picker automatically paginates to at most 9 options per card so every item keeps `1`–`9` keyboard shortcut badges.
+Yes. If `state_5.sqlite` is absent or incompatible, the plugin degrades cleanly to "current workspace + new task" while keeping all core coding and review flows working.
 </details>
 
 <details>
