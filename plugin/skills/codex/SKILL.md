@@ -53,7 +53,7 @@ description: >-
      - **不默认自动 `init-shared`**：仅当项目已存在 `.agents/state.md` 时顺手读取；不要在普通任务里擅自运行 `init-shared` 创建 `.agents/` 目录（仅在用户明确要求「开启双端共享」时再执行）。
      - **选「使用当前工作区」且用户未提及接力老对话时**：直接进入 Phase 1，**不要**额外调用 `list-sessions` 浪费轮次。
    - 当用户选中某条老会话时：
-       1. **一步读取历史并同步控制台（减少命令与弹窗次数）**：直接运行 `run-codex.sh show-session <session_id> --turns 15 --sync-run-id "conv-<Conversation ID>"`（按需附 `--model` / `--effort` / `--tier`，纯 Antigravity 模式传 `--model "antigravity-only"`；`toolSummary` 使用简短中文如 `读取历史并同步控制台`）。该命令会一次完成读取纯净历史正文与同步右侧面板，**无需再额外调用 `set-status`**！**若 `show-session` 输出“文件不存在”或“0 条消息”，必须如实告知用户「未导入历史正文（仅接手了项目目录）」并请用户决定重选会话或直接基于项目目录继续，严禁谎称“已继承上下文”**；
+       1. **极速一步读取历史并同步控制台（减少耗时与弹窗次数）**：直接运行 `run-codex.sh show-session <session_id> --turns 8 --sync-run-id "conv-<Conversation ID>"`（仅当选了 `仅继承上下文 · 纯 Antigravity` 时用 `--turns 15` 以便 Antigravity 完整接手；标准 Codex 协同模式下 Codex 原位续聊本身自带完整历史，只需 `--turns 8` 极速同步摘要；按需附 `--model` / `--effort` / `--tier`，纯 Antigravity 模式传 `--model "antigravity-only"`；`toolSummary` 使用简短中文如 `读取历史并同步控制台`）。该命令会一次完成读取纯净历史正文与同步右侧面板，**无需再额外调用 `set-status`**！读完后**禁止额外读工作区大文件拖慢响应**，立刻用 3–5 行简明确认并附上明显提示 `👉 点击打开右侧控制台：[Codex 控制台](sidecar://codex-collaborator/codex-console/)`（Antigravity 平台限制插件无法强制弹窗，点击一次即可常驻右侧）。**若 `show-session` 输出“文件不存在”或“0 条消息”，必须如实告知用户「未导入历史正文（仅接手了项目目录）」并请用户决定重选会话或直接基于项目目录继续，严禁谎称“已继承上下文”**；
        2. **标准 Codex 协同模式**：**Phase 3 默认使用 `resume --session <id>` 原位续聊**（切回 Codex App 可直接在该对话中看到新增回合；仅当用户明确要求“分叉 / 不要改原对话”时才使用 `fork --session <id>`）。
           - **若 `resume` 报 `already has an active writer`（`HINT_THREAD_LOCKED`）**：严禁未经告知直接关闭 Codex 桌面端！立刻调用 `ask_question` 告知用户并给出 2 个选项：
             1. `(Recommended) 关闭 Codex 桌面端并原位续聊` → 用户同意后，带上 `--quit-app-on-lock`（Windows 为 `-QuitAppOnLock`）重新运行 `resume`，自动优雅关闭 Codex 桌面端释放写锁后原位继续；

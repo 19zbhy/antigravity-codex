@@ -622,10 +622,13 @@
     const jumpBtn = document.getElementById("jumpBtn");
     const items = (transcript && Array.isArray(transcript.items)) ? transcript.items : [];
     const total = (transcript && transcript.totalCount) || items.length;
+    const dialogueCount = (transcript && typeof transcript.dialogueCount === "number")
+      ? transcript.dialogueCount
+      : items.filter(function(it) { return it && (it.kind === "user" || it.kind === "assistant"); }).length;
     const isRunning = st && st.status === "running";
     const liveStep = (transcript && transcript.liveStep) || "";
 
-    countPill.textContent = total + " 条";
+    countPill.textContent = dialogueCount > 0 ? (dialogueCount + " 条对话") : (total + " 条");
 
     const lastId = items.length > 0 ? items[items.length - 1].id : "";
     const feedKey = [

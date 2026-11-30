@@ -1600,6 +1600,40 @@ assert_eq "list-sessions rejects negative --offset with exit 2" "2" "$BAD_OFF_RC
 SYNC_MORE_OUT="$(CODEX_HOME="$PAGE_HOME" "$RUNNER" list-options 2>/dev/null || true)"
 assert_contains "list-options runs cleanly with paginated db" "PaginatedProj" "$SYNC_MORE_OUT"
 
+# Verify Sidecar parseRolloutFile handles mixed response_item + item_completed without dropping older turns or duplicating messages
+if command -v node >/dev/null 2>&1; then
+  MIXED_ROLLOUT="${TMP_ROOT}/mixed_rollout.jsonl"
+  cat > "$MIXED_ROLLOUT" <<'JSONL'
+{"timestamp":"2026-11-27T10:00:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"First old user turn"}]}}
+{"timestamp":"2026-11-27T10:00:05Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"First old assistant reply"}]}}
+{"timestamp":"2026-11-27T12:44:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Second newer turn"}]}}
+{"timestamp":"2026-11-27T12:44:00Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","id":"u2","content":[{"type":"input_text","text":"Second newer turn"}]}}}
+{"timestamp":"2026-11-27T12:45:00Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","id":"c1","command":"ls","status":"completed","exit_code":0}}}
+{"timestamp":"2026-11-27T12:46:00Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","id":"a2","content":[{"type":"output_text","text":"Second newer reply"}]}}}
+{"timestamp":"2026-11-27T12:46:00Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Second newer reply"}]}}
+JSONL
+  MIXED_OUT="$(node - "${REPO_ROOT}/plugin/sidecars/codex-console/server.mjs" "$MIXED_ROLLOUT" <<'NODE'
+const fs = require("fs");
+const src = fs.readFileSync(process.argv[2], "utf8");
+const m = src.match(/function parseRolloutFile\(filePath\) \{[\s\S]*?\n\}/);
+const helpers = [
+  src.match(/const MAX_RETURN_ITEMS = \d+;/)[0],
+  "const parsedFileCache = new Map();",
+  src.match(/function clampText\([\s\S]*?\n\}/)[0],
+  src.match(/function extractTextFromContent\([\s\S]*?\n\}/)[0],
+  src.match(/function cleanUserText\([\s\S]*?\n\}/)[0],
+  src.match(/function formatCommand\([\s\S]*?\n\}/)[0],
+  m[0],
+  "return parseRolloutFile;"
+].join("\n");
+const parseFn = new Function("fs", helpers)(fs);
+const res = parseFn(process.argv[3]);
+console.log(res.dialogueCount, res.totalCount, res.items.map(x => x.kind).join(","));
+NODE
+  )"
+  assert_eq "parseRolloutFile preserves mixed-format turns and deduplicates back-to-back events" "4 5 user,assistant,user,command,assistant" "$MIXED_OUT"
+fi
+
 echo ""
 echo "Summary: ${PASS_COUNT} passed, ${FAIL_COUNT} failed."
 if [[ "$FAIL_COUNT" -ne 0 ]]; then

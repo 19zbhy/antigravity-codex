@@ -1489,6 +1489,8 @@ SKIP_PREFIXES = (
 msgs = []
 with open(rollout_path, "r", encoding="utf-8", errors="replace") as f:
     for raw in f:
+        if '"response_item"' not in raw or '"message"' not in raw:
+            continue
         line = raw.strip()
         if not line.startswith("{"):
             continue

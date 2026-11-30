@@ -10,7 +10,7 @@ const STATUS_FILE = path.join(CODEX_DIR, "antigravity-codex-status.json");
 const CONFIG_FILE = path.join(CODEX_DIR, "config.toml");
 const HTML_PATH = new URL("./index.html", import.meta.url);
 
-const MAX_RETURN_ITEMS = 100;
+const MAX_RETURN_ITEMS = 400;
 let cachedAuth = { checkedAt: 0, loggedIn: null, text: "检测中..." };
 const rolloutPathCache = new Map();
 const parsedFileCache = new Map();
@@ -353,12 +353,30 @@ function parseRolloutFile(filePath) {
 
   const lines = raw.split(/\r?\n/);
   const items = [];
-  let hasStructuredItems = false;
   let turnActive = false;
+  const recentMsgSeen = new Map();
+
+  function isDuplicateMsg(kind, text, lineIdx, ts) {
+    const key = kind + "|" + text.slice(0, 120);
+    const prev = recentMsgSeen.get(key);
+    const tsMs = ts ? Date.parse(ts) : NaN;
+    if (prev) {
+      const closeInLines = lineIdx - prev.lineIdx <= 20;
+      const closeInTime = !isNaN(tsMs) && !isNaN(prev.tsMs) && Math.abs(tsMs - prev.tsMs) <= 5000;
+      if (closeInLines || closeInTime) return true;
+    }
+    recentMsgSeen.set(key, { lineIdx, tsMs });
+    if (recentMsgSeen.size > 64) {
+      const oldest = recentMsgSeen.keys().next().value;
+      recentMsgSeen.delete(oldest);
+    }
+    return false;
+  }
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (!line || line[0] !== "{") continue;
+    if (line.indexOf('"event_msg"') === -1 && line.indexOf('"response_item"') === -1) continue;
     let d;
     try {
       d = JSON.parse(line);
@@ -379,16 +397,16 @@ function parseRolloutFile(filePath) {
         const it = item.type;
         if (it === "UserMessage") {
           const text = cleanUserText(extractTextFromContent(item.content));
-          if (text) {
-            hasStructuredItems = true;
+          if (text && !isDuplicateMsg("user", text, i, ts)) {
             items.push({ id: item.id || ("u-" + i), kind: "user", text: clampText(text, 3500), ts });
           }
         } else if (it === "AgentMessage") {
           const text = extractTextFromContent(item.content);
           if (text) {
-            hasStructuredItems = true;
             const kind = item.phase === "commentary" ? "commentary" : "assistant";
-            items.push({ id: item.id || ("a-" + i), kind, text: clampText(text, 4000), ts });
+            if (!isDuplicateMsg(kind, text, i, ts)) {
+              items.push({ id: item.id || ("a-" + i), kind, text: clampText(text, 4000), ts });
+            }
           }
         } else if (it === "CommandExecution") {
           const cmd = formatCommand(item);
@@ -423,39 +441,28 @@ function parseRolloutFile(filePath) {
           });
         }
       }
-    }
-  }
-
-  // Fallback for older rollout format without event_msg:item_completed
-  if (!hasStructuredItems) {
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      if (!line || line[0] !== "{") continue;
-      let d;
-      try {
-        d = JSON.parse(line);
-      } catch {
+    } else if (d.type === "response_item" && pl.type === "message" && (pl.role === "user" || pl.role === "assistant")) {
+      const rawText = extractTextFromContent(pl.content);
+      const text = pl.role === "user" ? cleanUserText(rawText) : rawText;
+      if (!text) continue;
+      if (pl.role === "user" && (/^#\s*AGENTS\.md/i.test(text) || /^<environment_context>/i.test(text) || /^<INSTRUCTIONS>/i.test(text) || /^<permissions instructions>/i.test(text) || /^<app-context>/i.test(text) || /^<collaboration_mode>/i.test(text))) {
         continue;
       }
-      const pl = d.payload;
-      if (d.type === "response_item" && pl && pl.type === "message" && (pl.role === "user" || pl.role === "assistant")) {
-        const text = extractTextFromContent(pl.content);
-        if (!text) continue;
-        if (pl.role === "user" && (/^#\s*AGENTS\.md/i.test(text) || /^<environment_context>/i.test(text) || /^<INSTRUCTIONS>/i.test(text))) {
-          continue;
-        }
-        const kind = pl.role === "user" ? "user" : (pl.phase === "commentary" ? "commentary" : "assistant");
-        items.push({ id: pl.id || ("r-" + i), kind, text: clampText(text, 3500), ts: d.timestamp || "" });
+      const kind = pl.role === "user" ? "user" : (pl.phase === "commentary" ? "commentary" : "assistant");
+      if (!isDuplicateMsg(kind, text, i, ts)) {
+        items.push({ id: pl.id || ("r-" + i), kind, text: clampText(text, 3500), ts });
       }
     }
   }
 
   const totalCount = items.length;
+  const dialogueCount = items.filter((it) => it.kind === "user" || it.kind === "assistant").length;
   const sliced = totalCount > MAX_RETURN_ITEMS ? items.slice(-MAX_RETURN_ITEMS) : items;
   const result = {
     mtimeMs: stat.mtimeMs,
     size: stat.size,
     totalCount,
+    dialogueCount,
     truncated: totalCount > MAX_RETURN_ITEMS,
     turnActive,
     items: sliced,
@@ -561,6 +568,7 @@ function buildTranscript(state) {
           sessionId,
           source: "rollout",
           totalCount: parsed.totalCount,
+          dialogueCount: parsed.dialogueCount,
           truncated: parsed.truncated,
           liveStep: liveStep || (state.status === "running" ? "Codex 正在执行中…" : ""),
           items: parsed.items,
