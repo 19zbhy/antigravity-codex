@@ -523,11 +523,17 @@ sync_options_into_skill() {
   rm -f "$opts_tmp"
 }
 
+file_size_mtime() {
+  # Try GNU stat (-c) first: on BSD/macOS '-c' is an invalid option (0 stdout) and falls cleanly to BSD '-f'.
+  # Never try '-f' first because GNU stat treats '-f' as --file-system and prints multi-line FS stats on the path arg!
+  stat -L -c "%s:%Y" "$1" 2>/dev/null || stat -L -f "%z:%m" "$1" 2>/dev/null || echo "0:0"
+}
+
 compute_options_sync_sig() {
   local sig="" p s
   for p in "$CONFIG_FILE" "$CACHE_FILE" "${CODEX_DIR}/state_5.sqlite"; do
     if [[ -f "$p" ]]; then
-      s="$(stat -f "%z:%m" "$p" 2>/dev/null || stat -c "%s:%Y" "$p" 2>/dev/null || echo "0")"
+      s="$(file_size_mtime "$p")"
     else
       s="missing"
     fi
@@ -562,7 +568,7 @@ get_codex_exec_help() {
     return 0
   fi
   local stat_sig="" fsize=0
-  stat_sig="$(stat -L -f "%z:%m" "$codex_bin" 2>/dev/null || stat -L -c "%s:%Y" "$codex_bin" 2>/dev/null || echo "0:0")"
+  stat_sig="$(file_size_mtime "$codex_bin")"
   fsize="${stat_sig%%:*}"
   # Cache native compiled binaries (>64KB) by path+size+mtime; run small wrapper/mock scripts directly
   if [[ "$fsize" =~ ^[0-9]+$ ]] && [[ "$fsize" -gt 65536 ]]; then
