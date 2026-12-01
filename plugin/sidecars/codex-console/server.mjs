@@ -712,12 +712,12 @@ function readPickerOptions() {
   return cachedOptionsData;
 }
 
-function readPickerSessions(workspacePath, allFlag) {
+function readPickerSessions(workspacePath, modeFlag) {
   if (!fs.existsSync(STATE_DB)) return { sessions: [] };
-  const isAll = allFlag === "1" || allFlag === "true" || !workspacePath;
+  const mode = (modeFlag === "unassigned") ? "unassigned" : ((modeFlag === "1" || modeFlag === "true" || !workspacePath) ? "all" : "ws");
   const pyCode = [
     "import datetime, json, os, sqlite3, sys",
-    "db, ws, is_all = sys.argv[1], sys.argv[2], sys.argv[3] == '1'",
+    "db, ws, mode = sys.argv[1], sys.argv[2], sys.argv[3]",
     "try:",
     "  conn = sqlite3.connect(f'file:{db}?mode=ro', uri=True)",
     "  conn.execute('SELECT 1 FROM sqlite_master LIMIT 1').fetchone()",
@@ -731,7 +731,14 @@ function readPickerSessions(workspacePath, allFlag) {
     "title_expr = f\"COALESCE({', '.join(title_parts)}, '')\" if title_parts else \"''\"",
     "ts_expr = 'COALESCE(NULLIF(recency_at, 0), updated_at)' if 'recency_at' in cols else 'updated_at'",
     "m_flt = \"AND COALESCE(model, '') != 'codex-auto-review'\" if 'model' in cols else ''",
-    "if is_all:",
+    "if mode == 'unassigned':",
+    "  proj_paths = set()",
+    "  if 'project_roots' in tables:",
+    "    for r in cur.execute('SELECT path FROM project_roots').fetchall():",
+    "      if r and r[0]: proj_paths.add(r[0].rstrip('\\\\/')); proj_paths.add(os.path.realpath(r[0]).rstrip('\\\\/'))",
+    "  all_r = cur.execute(f\"SELECT id, {ts_expr}, COALESCE(cwd, ''), {title_expr} FROM threads WHERE archived = 0 {m_flt} ORDER BY {ts_expr} DESC\").fetchall()",
+    "  rows = [x for x in all_r if (x[2] or '').rstrip('\\\\/') not in proj_paths and (os.path.realpath(x[2]).rstrip('\\\\/') if x[2] else '') not in proj_paths][:150]",
+    "elif mode == 'all':",
     "  rows = cur.execute(f\"SELECT id, {ts_expr}, COALESCE(cwd, ''), {title_expr} FROM threads WHERE archived = 0 {m_flt} ORDER BY {ts_expr} DESC LIMIT 150\").fetchall()",
     "else:",
     "  norm = os.path.realpath(ws).rstrip('\\\\/')",
@@ -745,7 +752,7 @@ function readPickerSessions(workspacePath, allFlag) {
   ].join("\n");
   for (const pyBin of (process.platform === "win32" ? ["python", "python3"] : ["python3", "/usr/bin/python3"])) {
     try {
-      const res = execFileSync(pyBin, ["-c", pyCode, STATE_DB, workspacePath || "", isAll ? "1" : "0"], { encoding: "utf8", timeout: 3000, cwd: os.homedir() });
+      const res = execFileSync(pyBin, ["-c", pyCode, STATE_DB, workspacePath || "", mode], { encoding: "utf8", timeout: 3000, cwd: os.homedir() });
       return { sessions: JSON.parse(res.trim() || "[]") };
     } catch {}
   }

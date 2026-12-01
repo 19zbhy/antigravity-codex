@@ -1585,6 +1585,7 @@ PY
 PAGE1_OUT="$(CODEX_HOME="$PAGE_HOME" "$RUNNER" list-sessions "$PAGE_WS" --limit 6 --offset 0)"
 PAGE2_OUT="$(CODEX_HOME="$PAGE_HOME" "$RUNNER" list-sessions "$PAGE_WS" --limit 7 --offset 6)"
 ALL1_OUT="$(CODEX_HOME="$PAGE_HOME" "$RUNNER" list-sessions --all --limit 6 --offset 0)"
+UNASSIGNED_OUT="$(CODEX_HOME="$PAGE_HOME" "$RUNNER" list-sessions --unassigned --limit 10 --offset 0)"
 assert_contains "list-sessions page 1 shows newest session" "sid-10 |" "$PAGE1_OUT"
 assert_contains "list-sessions page 1 shows remaining count and next_offset" "... (more: 4, next_offset: 6, total: 10)" "$PAGE1_OUT"
 assert_contains "list-sessions page 2 shows oldest session" "sid-01 |" "$PAGE2_OUT"
@@ -1592,6 +1593,8 @@ assert_not_contains "list-sessions page 2 omits more footer on last page" "... (
 assert_contains "list-sessions --all includes outside-project thread with cwd" "sid-outside-1 |" "$ALL1_OUT"
 assert_contains "list-sessions --all includes outside-project cwd path" "/tmp/unregistered_adhoc_dir | Outside Project Chat" "$ALL1_OUT"
 assert_contains "list-sessions --all paginates across all 11 threads" "... (more: 5, next_offset: 6, total: 11)" "$ALL1_OUT"
+assert_contains "list-sessions --unassigned includes outside-project thread" "sid-outside-1 |" "$UNASSIGNED_OUT"
+assert_not_contains "list-sessions --unassigned excludes in-project threads" "sid-10 |" "$UNASSIGNED_OUT"
 set +e
 CODEX_HOME="$PAGE_HOME" "$RUNNER" list-sessions "$PAGE_WS" --offset -1 >/dev/null 2>&1
 BAD_OFF_RC=$?
@@ -1615,7 +1618,7 @@ JSONL
   MIXED_OUT="$(node - "${REPO_ROOT}/plugin/sidecars/codex-console/server.mjs" "$MIXED_ROLLOUT" <<'NODE'
 const fs = require("fs");
 const src = fs.readFileSync(process.argv[2], "utf8");
-const m = src.match(/function parseRolloutFile\(filePath\) \{[\s\S]*?\n\}/);
+const m = src.match(/function parseRolloutFile[\s\S]*?\n\}/);
 const helpers = [
   src.match(/const MAX_RETURN_ITEMS = \d+;/)[0],
   "const parsedFileCache = new Map();",
@@ -1659,7 +1662,7 @@ const helpers = [
   srv.match(/function extractTextFromContent\([\s\S]*?\n\}/)[0],
   srv.match(/function cleanUserText\([\s\S]*?\n\}/)[0],
   srv.match(/function formatCommand\([\s\S]*?\n\}/)[0],
-  srv.match(/function parseRolloutFile\(filePath\) \{[\s\S]*?\n\}/)[0],
+  srv.match(/function parseRolloutFile[\s\S]*?\n\}/)[0],
   "return parseRolloutFile;"
 ].join("\n");
 const parseFn = new Function("fs", helpers)(fs);
@@ -1814,7 +1817,7 @@ const helpers = [
   srv.match(/function extractTextFromContent\([\s\S]*?\n\}/)[0],
   srv.match(/function cleanUserText\([\s\S]*?\n\}/)[0],
   srv.match(/function formatCommand\([\s\S]*?\n\}/)[0],
-  srv.match(/function parseRolloutFile\(filePath\) \{[\s\S]*?\n\}/)[0],
+  srv.match(/function parseRolloutFile[\s\S]*?\n\}/)[0],
   "return parseRolloutFile;"
 ].join("\n");
 const parseFn = new Function("fs", helpers)(fs);

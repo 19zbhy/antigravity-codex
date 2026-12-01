@@ -19,7 +19,7 @@ Usage:
   run-codex.sh sync-options [skill_md_path]
   run-codex.sh list-projects
   run-codex.sh init-shared      <workspace_dir> [--exclude-state]
-  run-codex.sh list-sessions    <workspace_dir|--all> [--limit <N>] [--offset <N>]
+  run-codex.sh list-sessions    <workspace_dir|--all|--unassigned> [--limit <N>] [--offset <N>]
   run-codex.sh show-session     <session_id> [--turns <N>]
   run-codex.sh cleanup-worktree <worktree_path> [--delete-branch] [--force]
   run-codex.sh execute <workspace_dir> [<plan_file> [output_last_message_file]] [--prompt <text>] [--output <file>] [--model <name>] [--effort <level>] [--tier <priority|default|flex|fast>] [--worktree] [--structured | --schema <file>] [--no-isolate] [--verbose]
@@ -326,29 +326,8 @@ title_expr = f"COALESCE({', '.join(title_parts)}, '')" if title_parts else "''"
 ts_expr = "COALESCE(NULLIF(recency_at, 0), updated_at)" if "recency_at" in cols else "updated_at"
 model_filter = "AND COALESCE(model, '') != 'codex-auto-review'" if "model" in cols else ""
 lines = []
-all_total = cur.execute(
-    f"SELECT COUNT(*) FROM threads WHERE archived = 0 {model_filter}"
-).fetchone()[0]
-all_rows = cur.execute(
-    f"""
-    SELECT id, {ts_expr}, COALESCE(cwd, ''), {title_expr}
-    FROM threads
-    WHERE archived = 0
-      {model_filter}
-    ORDER BY {ts_expr} DESC
-    LIMIT 15
-    """
-).fetchall()
-if all_rows:
-    lines.append("  - __all__:")
-    for sid, ts, cwd_val, title in all_rows:
-        dt = datetime.datetime.fromtimestamp(ts).strftime("%m-%d %H:%M") if isinstance(ts, (int, float)) and ts > 0 else str(ts)
-        clean_title = " ".join(str(title).split())[:60]
-        clean_cwd = " ".join(str(cwd_val).split())
-        lines.append(f"    - {sid} | {dt} | {clean_cwd} | {clean_title}")
-    if all_total > len(all_rows):
-        lines.append(f"    - __more__: {all_total - len(all_rows)}")
 projs = []
+proj_paths = set()
 if {"projects", "project_roots"}.issubset(tables):
     p_cols = {r[1] for r in cur.execute("PRAGMA table_info(projects)").fetchall()}
     pr_cols = {r[1] for r in cur.execute("PRAGMA table_info(project_roots)").fetchall()}
@@ -362,6 +341,35 @@ if {"projects", "project_roots"}.issubset(tables):
         {pr_where}
         {p_order}
         """).fetchall()
+        for r in cur.execute("SELECT path FROM project_roots").fetchall():
+            if r and r[0]:
+                proj_paths.add(r[0].rstrip("/"))
+                proj_paths.add(os.path.realpath(r[0]).rstrip("/"))
+
+all_active = cur.execute(
+    f"""
+    SELECT id, {ts_expr}, COALESCE(cwd, ''), {title_expr}
+    FROM threads
+    WHERE archived = 0
+      {model_filter}
+    ORDER BY {ts_expr} DESC
+    """
+).fetchall()
+unassigned_rows = []
+for sid, ts, cwd_val, title in all_active:
+    raw_c = (cwd_val or "").rstrip("/")
+    norm_c = os.path.realpath(cwd_val).rstrip("/") if cwd_val else ""
+    if raw_c not in proj_paths and norm_c not in proj_paths:
+        unassigned_rows.append((sid, ts, cwd_val, title))
+if unassigned_rows:
+    lines.append("  - __unassigned__:")
+    for sid, ts, cwd_val, title in unassigned_rows[:15]:
+        dt = datetime.datetime.fromtimestamp(ts).strftime("%m-%d %H:%M") if isinstance(ts, (int, float)) and ts > 0 else str(ts)
+        clean_title = " ".join(str(title).split())[:60]
+        clean_cwd = " ".join(str(cwd_val).split())
+        lines.append(f"    - {sid} | {dt} | {clean_cwd} | {clean_title}")
+    if len(unassigned_rows) > 15:
+        lines.append(f"    - __more__: {len(unassigned_rows) - 15}")
 for pname, ppath in projs:
     if not pname or not ppath:
         continue
@@ -1204,9 +1212,13 @@ fi
 if [[ "$MODE" == "list-sessions" ]]; then
   [[ $# -ge 1 ]] || usage
   ALL_SESSIONS="0"
+  UNASSIGNED_ONLY="0"
   TARGET_WS=""
   if [[ "$1" == "--all" ]]; then
     ALL_SESSIONS="1"
+    shift
+  elif [[ "$1" == "--unassigned" ]]; then
+    UNASSIGNED_ONLY="1"
     shift
   else
     TARGET_WS="$1"
@@ -1218,6 +1230,10 @@ if [[ "$MODE" == "list-sessions" ]]; then
     case "$1" in
       --all)
         ALL_SESSIONS="1"
+        shift
+        ;;
+      --unassigned)
+        UNASSIGNED_ONLY="1"
         shift
         ;;
       --limit)
@@ -1241,7 +1257,7 @@ if [[ "$MODE" == "list-sessions" ]]; then
     echo "ERROR: --offset must be a non-negative integer, got '$OFFSET'" >&2
     exit 2
   fi
-  if [[ "$ALL_SESSIONS" != "1" ]]; then
+  if [[ "$ALL_SESSIONS" != "1" ]] && [[ "$UNASSIGNED_ONLY" != "1" ]]; then
     if [[ ! -d "$TARGET_WS" ]]; then
       echo "ERROR: Workspace directory does not exist: $TARGET_WS" >&2
       exit 2
@@ -1254,10 +1270,16 @@ if [[ "$MODE" == "list-sessions" ]]; then
     exit 0
   fi
   if command -v python3 >/dev/null 2>&1; then
-    python3 - "$STATE_DB" "$TARGET_WS" "$LIMIT" "$OFFSET" "$ALL_SESSIONS" <<'PY'
+    LIST_MODE="ws"
+    if [[ "$UNASSIGNED_ONLY" == "1" ]]; then
+      LIST_MODE="unassigned"
+    elif [[ "$ALL_SESSIONS" == "1" ]]; then
+      LIST_MODE="all"
+    fi
+    python3 - "$STATE_DB" "$TARGET_WS" "$LIMIT" "$OFFSET" "$LIST_MODE" <<'PY'
 import datetime, os, sqlite3, sys
-db_path, raw_target, limit, offset, all_mode = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5] == "1"
-cwd_target = "" if all_mode else os.path.realpath(raw_target)
+db_path, raw_target, limit, offset, list_mode = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
+cwd_target = "" if list_mode != "ws" else os.path.realpath(raw_target)
 try:
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
@@ -1280,7 +1302,43 @@ title_expr = f"COALESCE({', '.join(title_parts)}, '')" if title_parts else "''"
 model_expr = "COALESCE(model, '')" if "model" in cols else "''"
 model_filter = "AND COALESCE(model, '') != 'codex-auto-review'" if "model" in cols else ""
 ts_expr = "COALESCE(NULLIF(recency_at, 0), updated_at)" if "recency_at" in cols else "updated_at"
-if all_mode:
+if list_mode == "unassigned":
+    proj_paths = set()
+    if "project_roots" in tables:
+        for r in cur.execute("SELECT path FROM project_roots").fetchall():
+            if r and r[0]:
+                proj_paths.add(r[0].rstrip("/"))
+                proj_paths.add(os.path.realpath(r[0]).rstrip("/"))
+    all_rows = cur.execute(
+        f"""
+        SELECT id, {ts_expr}, {model_expr}, COALESCE(cwd, ''), {title_expr}
+        FROM threads
+        WHERE archived = 0
+          {model_filter}
+        ORDER BY {ts_expr} DESC
+        """
+    ).fetchall()
+    filtered = []
+    for sid, ts, model, cwd_val, title in all_rows:
+        raw_c = (cwd_val or "").rstrip("/")
+        norm_c = os.path.realpath(cwd_val).rstrip("/") if cwd_val else ""
+        if raw_c not in proj_paths and norm_c not in proj_paths:
+            filtered.append((sid, ts, model, cwd_val, title))
+    conn.close()
+    total = len(filtered)
+    rows = filtered[offset:offset + limit]
+    if not rows:
+        print("No active outside-project Codex sessions found")
+    else:
+        for sid, ts, model, cwd_val, title in rows:
+            dt = datetime.datetime.fromtimestamp(ts).strftime("%m-%d %H:%M") if isinstance(ts, (int, float)) and ts > 0 else str(ts)
+            clean_title = " ".join(str(title).split())[:80]
+            clean_cwd = " ".join(str(cwd_val).split())
+            print(f"{sid} | {dt} | {model or 'default'} | {clean_cwd} | {clean_title}")
+        remaining = total - offset - len(rows)
+        if remaining > 0:
+            print(f"... (more: {remaining}, next_offset: {offset + len(rows)}, total: {total})")
+elif list_mode == "all":
     total = cur.execute(
         f"SELECT COUNT(*) FROM threads WHERE archived = 0 {model_filter}"
     ).fetchone()[0]

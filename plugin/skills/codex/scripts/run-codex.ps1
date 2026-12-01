@@ -67,6 +67,9 @@ param(
   [switch]$All,
 
   [Parameter(Mandatory = $false)]
+  [switch]$Unassigned,
+
+  [Parameter(Mandatory = $false)]
   [int]$Turns = 10,
 
   [Parameter(Mandatory = $false)]
@@ -228,18 +231,8 @@ try:
     title_expr = "COALESCE(NULLIF(name, ''), NULLIF(title, ''), preview, '')" if "name" in cols else "COALESCE(NULLIF(title, ''), preview, '')"
     ts_expr = "COALESCE(NULLIF(recency_at, 0), updated_at)" if "recency_at" in cols else "updated_at"
     model_filter = "AND COALESCE(model, '') != 'codex-auto-review'" if "model" in cols else ""
-    all_total = cur.execute(f"SELECT COUNT(*) FROM threads WHERE archived = 0 {model_filter}").fetchone()[0]
-    all_rows = cur.execute(
-        f"SELECT id, {ts_expr}, COALESCE(cwd, ''), {title_expr} FROM threads WHERE archived = 0 {model_filter} ORDER BY {ts_expr} DESC LIMIT 15"
-    ).fetchall()
-    if all_rows:
-        print("  - __all__:")
-        for sid, ts, cwd_val, title in all_rows:
-            dt = datetime.datetime.fromtimestamp(ts).strftime("%m-%d %H:%M") if isinstance(ts, (int, float)) and ts > 0 else str(ts)
-            print(f"    - {sid} | {dt} | {' '.join(str(cwd_val).split())} | {' '.join(str(title).split())[:60]}")
-        if all_total > len(all_rows):
-            print(f"    - __more__: {all_total - len(all_rows)}")
     projs = []
+    proj_paths = set()
     if {"projects", "project_roots"}.issubset(tables):
         projs = cur.execute("""
         SELECT p.name, pr.path
@@ -248,6 +241,24 @@ try:
         WHERE pr.position = (SELECT MIN(pr2.position) FROM project_roots pr2 WHERE pr2.project_id = p.id)
         ORDER BY p.position ASC
         """).fetchall()
+        for r in cur.execute("SELECT path FROM project_roots").fetchall():
+            if r and r[0]:
+                proj_paths.add(r[0].rstrip("\\/"))
+                proj_paths.add(os.path.realpath(r[0]).rstrip("\\/"))
+    all_active = cur.execute(
+        f"SELECT id, {ts_expr}, COALESCE(cwd, ''), {title_expr} FROM threads WHERE archived = 0 {model_filter} ORDER BY {ts_expr} DESC"
+    ).fetchall()
+    unassigned_rows = [
+        (sid, ts, cwd_val, title) for sid, ts, cwd_val, title in all_active
+        if (cwd_val or "").rstrip("\\/") not in proj_paths and (os.path.realpath(cwd_val).rstrip("\\/") if cwd_val else "") not in proj_paths
+    ]
+    if unassigned_rows:
+        print("  - __unassigned__:")
+        for sid, ts, cwd_val, title in unassigned_rows[:15]:
+            dt = datetime.datetime.fromtimestamp(ts).strftime("%m-%d %H:%M") if isinstance(ts, (int, float)) and ts > 0 else str(ts)
+            print(f"    - {sid} | {dt} | {' '.join(str(cwd_val).split())} | {' '.join(str(title).split())[:60]}")
+        if len(unassigned_rows) > 15:
+            print(f"    - __more__: {len(unassigned_rows) - 15}")
     for pname, ppath in projs:
         if not pname or not ppath: continue
         norm = os.path.realpath(ppath).rstrip("\\/")
@@ -914,9 +925,9 @@ if ($Mode -eq "list-sessions") {
     Write-Error "ERROR: -Offset must be a non-negative integer."
     exit 2
   }
-  $allFlag = if ($All -or $WorkspaceDir -eq "--all") { "1" } else { "0" }
+  $listMode = if ($Unassigned -or $WorkspaceDir -eq "--unassigned") { "unassigned" } elseif ($All -or $WorkspaceDir -eq "--all") { "all" } else { "ws" }
   $targetWs = ""
-  if ($allFlag -ne "1") {
+  if ($listMode -eq "ws") {
     if ([string]::IsNullOrWhiteSpace($WorkspaceDir) -or -not (Test-Path -LiteralPath $WorkspaceDir -PathType Container)) {
       Write-Error "ERROR: Workspace directory does not exist: $WorkspaceDir"
       exit 2
@@ -933,8 +944,8 @@ if ($Mode -eq "list-sessions") {
   if ($pyCmd) {
     $pyCode = @'
 import datetime, os, sqlite3, sys
-db_path, raw_target, limit, offset, all_mode = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5] == "1"
-cwd_target = "" if all_mode else os.path.realpath(raw_target).rstrip("\\/")
+db_path, raw_target, limit, offset, list_mode = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
+cwd_target = "" if list_mode != "ws" else os.path.realpath(raw_target).rstrip("\\/")
 try:
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
@@ -957,7 +968,33 @@ title_expr = f"COALESCE({', '.join(title_parts)}, '')" if title_parts else "''"
 model_expr = "COALESCE(model, '')" if "model" in cols else "''"
 model_filter = "AND COALESCE(model, '') != 'codex-auto-review'" if "model" in cols else ""
 ts_expr = "COALESCE(NULLIF(recency_at, 0), updated_at)" if "recency_at" in cols else "updated_at"
-if all_mode:
+if list_mode == "unassigned":
+    proj_paths = set()
+    if "project_roots" in tables:
+        for r in cur.execute("SELECT path FROM project_roots").fetchall():
+            if r and r[0]:
+                proj_paths.add(r[0].rstrip("\\/"))
+                proj_paths.add(os.path.realpath(r[0]).rstrip("\\/"))
+    all_rows = cur.execute(
+        f"SELECT id, {ts_expr}, {model_expr}, COALESCE(cwd, ''), {title_expr} FROM threads WHERE archived = 0 {model_filter} ORDER BY {ts_expr} DESC"
+    ).fetchall()
+    filtered = [
+        (sid, ts, model, cwd_val, title) for sid, ts, model, cwd_val, title in all_rows
+        if (cwd_val or "").rstrip("\\/") not in proj_paths and (os.path.realpath(cwd_val).rstrip("\\/") if cwd_val else "") not in proj_paths
+    ]
+    conn.close()
+    total = len(filtered)
+    rows = filtered[offset:offset + limit]
+    if not rows:
+        print("No active outside-project Codex sessions found")
+    else:
+        for sid, ts, model, cwd_val, title in rows:
+            dt = datetime.datetime.fromtimestamp(ts).strftime("%m-%d %H:%M") if isinstance(ts, (int, float)) and ts > 0 else str(ts)
+            print(f"{sid} | {dt} | {model or 'default'} | {' '.join(str(cwd_val).split())} | {' '.join(str(title).split())[:80]}")
+        remaining = total - offset - len(rows)
+        if remaining > 0:
+            print(f"... (more: {remaining}, next_offset: {offset + len(rows)}, total: {total})")
+elif list_mode == "all":
     total = cur.execute(f"SELECT COUNT(*) FROM threads WHERE archived = 0 {model_filter}").fetchone()[0]
     cur.execute(
         f"SELECT id, {ts_expr}, {model_expr}, COALESCE(cwd, ''), {title_expr} FROM threads WHERE archived = 0 {model_filter} ORDER BY {ts_expr} DESC LIMIT ? OFFSET ?",
@@ -995,7 +1032,7 @@ else:
         if remaining > 0:
             print(f"... (more: {remaining}, next_offset: {offset + len(rows)}, total: {total})")
 '@
-    & $pyCmd.Source -c $pyCode $stateDb $targetWs $Limit $Offset $allFlag
+    & $pyCmd.Source -c $pyCode $stateDb $targetWs $Limit $Offset $listMode
   } else {
     Write-Error "ERROR: python/python3 is required to query $stateDb on Windows."
     exit 127

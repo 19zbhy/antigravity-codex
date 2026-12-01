@@ -1131,12 +1131,12 @@
     sessSel.innerHTML = '<option value="">加载对话列表…</option>';
     try {
       const fetcher = (window.sidecar && window.sidecar.fetch) ? window.sidecar.fetch : fetch;
-      const q = (val === "__all__") ? "?all=1" : ("?workspace=" + encodeURIComponent(val));
+      const q = (val === "__unassigned__") ? "?all=unassigned" : ("?workspace=" + encodeURIComponent(val));
       const res = await fetcher("/api/sessions" + q);
       const data = await res.json();
       cfgLoadedSessions = Array.isArray(data.sessions) ? data.sessions : [];
       const opts = [];
-      if (val !== "__all__") {
+      if (val !== "__unassigned__") {
         opts.push('<option value="">新建对话</option>');
       }
       for (let i = 0; i < cfgLoadedSessions.length; i++) {
@@ -1173,7 +1173,7 @@
       const projSel = document.getElementById("cfgProject");
       const pOpts = [
         '<option value="__current__">使用当前工作区</option>',
-        '<option value="__all__">直接选历史对话 · 含项目外</option>'
+        '<option value="__unassigned__">项目外历史对话</option>'
       ];
       for (let i = 0; i < (opts.projects || []).length; i++) {
         const p = opts.projects[i];
@@ -1252,7 +1252,7 @@
     const sid = (pVal !== "__current__" && sessSel) ? sessSel.value : "";
     if (pVal === "__current__") {
       parts.push('项目="使用当前工作区"');
-    } else if (pVal === "__all__") {
+    } else if (pVal === "__unassigned__") {
       const hit = cfgLoadedSessions.find(function(s) { return s.id === sid; });
       if (hit && hit.cwd) parts.push('路径="' + hit.cwd + '"');
       if (sid) parts.push('会话ID="' + sid + '"');
