@@ -1066,8 +1066,8 @@
     s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)"']+)/g, function(_, pre, url) {
       return pre + hold('<a class="md-link" href="' + url + '" target="_blank" rel="noopener noreferrer">' + url + '</a>');
     });
-    // Local Unix absolute file paths (Plan A: compact clickable file chip)
-    s = s.replace(/(^|[\s(（:：])((?:\/(?:Users|home|var|tmp|private|Applications|opt|etc|Volumes)|~\/)[^\s<>'"，。！？；：、）)】》]+)/g, function(_, pre, rawPath) {
+    // Local Unix absolute file paths (Plan A: compact clickable file chip, also handles CJK immediately preceding /Users/...)
+    s = s.replace(/(^|[^a-zA-Z0-9_.\-/])((?:\/(?:Users|home|var|tmp|private|Applications|opt|etc|Volumes)|~\/)[^\s<>'"，。！？；：、）)】》]+)/g, function(_, pre, rawPath) {
       const cleanPath = rawPath.replace(/[.,;:!?]+$/, "");
       const tail = rawPath.slice(cleanPath.length);
       if (cleanPath.length < 4) return pre + rawPath;
