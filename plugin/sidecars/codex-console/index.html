@@ -150,6 +150,68 @@
     color: #fff;
     font-weight: 600;
   }
+  .cfg-antigravity-btn {
+    width: 100%;
+    text-align: center;
+    padding: 5px 10px;
+    margin-bottom: 5px;
+  }
+  .cfg-model-cols {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(66px, 1fr));
+    gap: 6px;
+    align-items: start;
+  }
+  .cfg-col {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 5px;
+  }
+  .cfg-col-title {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--ink-soft);
+    text-align: center;
+    padding-bottom: 2px;
+    border-bottom: 1px dashed var(--border);
+  }
+  .cfg-vlist {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .cfg-vlist .cfg-chip {
+    width: 100%;
+    text-align: center;
+    padding: 4px 6px;
+    font-size: 11.2px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+  .cfg-def-tag {
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 0 4px;
+    border-radius: 4px;
+    background: var(--muted);
+    color: var(--ink-soft);
+  }
+  .cfg-chip.active .cfg-def-tag {
+    background: rgba(255, 255, 255, 0.24);
+    color: #fff;
+  }
+  .cfg-codex-grid {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    gap: 8px;
+    align-items: start;
+  }
   .cfg-tree {
     display: flex;
     flex-direction: column;
@@ -699,16 +761,16 @@
     </div>
     <div class="cfg-field">
       <label>执行方式 / 模型</label>
-      <div class="cfg-chips" id="cfgModelChips"></div>
+      <div id="cfgModelArea"></div>
     </div>
-    <div class="cfg-codex-block" id="cfgCodexRow">
+    <div class="cfg-codex-grid" id="cfgCodexRow">
       <div class="cfg-field">
         <label>思考深度</label>
-        <div class="cfg-chips" id="cfgEffortChips"></div>
+        <div class="cfg-vlist" id="cfgEffortChips"></div>
       </div>
       <div class="cfg-field">
         <label>响应速度</label>
-        <div class="cfg-chips" id="cfgTierChips"></div>
+        <div class="cfg-vlist" id="cfgTierChips"></div>
       </div>
     </div>
     <div class="actions" style="margin-top:2px;">
@@ -1267,7 +1329,7 @@
   function syncCodexFieldsVisibility() {
     const codexRow = document.getElementById("cfgCodexRow");
     if (!codexRow) return;
-    codexRow.style.display = (cfgState.model === "antigravity-only") ? "none" : "flex";
+    codexRow.style.display = (cfgState.model === "antigravity-only") ? "none" : "grid";
   }
 
   function renderChipGroup(containerId, items, currentValue, onSelect) {
@@ -1275,7 +1337,8 @@
     if (!el) return;
     el.innerHTML = items.map(function(it) {
       const active = (it.value === currentValue) ? " active" : "";
-      return '<button type="button" class="cfg-chip' + active + '" data-val="' + esc(it.value) + '" data-name="' + esc(it.name || it.label) + '" title="' + esc(it.label) + '">' + esc(it.label) + '</button>';
+      const defTag = it.isDefault ? '<span class="cfg-def-tag">默认</span>' : '';
+      return '<button type="button" class="cfg-chip' + active + '" data-val="' + esc(it.value) + '" data-name="' + esc(it.name || it.label) + '" title="' + esc(it.title || it.label) + '">' + esc(it.label) + defTag + '</button>';
     }).join("");
     const btns = el.querySelectorAll(".cfg-chip");
     for (let i = 0; i < btns.length; i++) {
@@ -1435,40 +1498,92 @@
     updateCfgSelectionSummary();
   }
 
+  function parseModelFamily(m) {
+    const slug = String(m.slug || "");
+    const display = String(m.name || slug);
+    const gm = display.match(/^(GPT-\d+(?:\.\d+)?)(?:[-\s]+(.+))?$/i) || slug.match(/^(gpt-\d+(?:\.\d+)?)(?:-(.+))?$/i);
+    if (gm) {
+      return {
+        family: gm[1].toUpperCase(),
+        shortLabel: (gm[2] || gm[1]).trim()
+      };
+    }
+    return { family: "其他", shortLabel: display };
+  }
+
   function renderAllCfgChips() {
     if (!cfgOptionsCache) return;
     const opts = cfgOptionsCache;
     const def = opts.defaults || {};
+    const defModel = def.model || "";
+    const defEffort = def.effort || "medium";
+    const defTier = def.tier || "priority";
 
-    const defModelName = def.model || "默认";
-    const mItems = [
-      { value: "", label: "默认 · " + defModelName },
-      { value: "antigravity-only", label: "仅继承上下文 · 纯 Antigravity" }
-    ];
-    for (let i = 0; i < (opts.models || []).length; i++) {
-      const m = opts.models[i];
-      mItems.push({ value: m.slug, label: m.name || m.slug });
+    const modelArea = document.getElementById("cfgModelArea");
+    if (modelArea) {
+      const agActive = (cfgState.model === "antigravity-only") ? " active" : "";
+      const families = [];
+      const famMap = {};
+      const modelsList = Array.isArray(opts.models) ? opts.models.slice() : [];
+      if (defModel && !modelsList.some(function(x) { return x && x.slug === defModel; })) {
+        modelsList.unshift({ slug: defModel, name: defModel });
+      }
+      for (let i = 0; i < modelsList.length; i++) {
+        const m = modelsList[i];
+        if (!m || !m.slug) continue;
+        const info = parseModelFamily(m);
+        if (!famMap[info.family]) {
+          famMap[info.family] = { family: info.family, items: [] };
+          families.push(famMap[info.family]);
+        }
+        famMap[info.family].items.push({
+          slug: m.slug,
+          label: info.shortLabel,
+          full: m.name || m.slug,
+          isDefault: m.slug === defModel
+        });
+      }
+
+      const colsHtml = families.map(function(f) {
+        const btnsHtml = f.items.map(function(it) {
+          const active = (cfgState.model === it.slug) ? " active" : "";
+          const defTag = it.isDefault ? '<span class="cfg-def-tag">默认</span>' : '';
+          return '<button type="button" class="cfg-chip' + active + '" data-model="' + esc(it.slug) + '" title="' + esc(it.full) + '">' + esc(it.label) + defTag + '</button>';
+        }).join("");
+        return '<div class="cfg-col"><div class="cfg-col-title">' + esc(f.family) + '</div><div class="cfg-vlist">' + btnsHtml + '</div></div>';
+      }).join("");
+
+      modelArea.innerHTML =
+        '<button type="button" class="cfg-chip cfg-antigravity-btn' + agActive + '" data-model="antigravity-only">仅继承上下文 · 纯 Antigravity</button>' +
+        (colsHtml ? ('<div class="cfg-model-cols">' + colsHtml + '</div>') : '');
+
+      const mBtns = modelArea.querySelectorAll("button[data-model]");
+      for (let i = 0; i < mBtns.length; i++) {
+        mBtns[i].addEventListener("click", function(ev) {
+          cfgState.model = ev.currentTarget.getAttribute("data-model") || "";
+          renderAllCfgChips();
+          syncCodexFieldsVisibility();
+        });
+      }
     }
-    renderChipGroup("cfgModelChips", mItems, cfgState.model, function(val) {
-      cfgState.model = val;
-      renderAllCfgChips();
-      syncCodexFieldsVisibility();
+
+    const highToLow = ["ultra", "max", "xhigh", "high", "medium", "low"];
+    const rawEfforts = (Array.isArray(opts.efforts) && opts.efforts.length > 0) ? opts.efforts : ["low", "medium", "high", "xhigh"];
+    const sortedEfforts = rawEfforts.slice().sort(function(a, b) {
+      const ia = highToLow.indexOf(a), ib = highToLow.indexOf(b);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
     });
-
-    const eItems = [{ value: "", label: "默认 · " + (EFFORT_MAP[def.effort] || def.effort || "中 · Medium") }];
-    for (let i = 0; i < (opts.efforts || []).length; i++) {
-      const ef = opts.efforts[i];
-      eItems.push({ value: ef, label: EFFORT_MAP[ef] || ef });
-    }
+    const eItems = sortedEfforts.map(function(ef) {
+      return { value: ef, label: EFFORT_MAP[ef] || ef, isDefault: ef === defEffort };
+    });
     renderChipGroup("cfgEffortChips", eItems, cfgState.effort, function(val) {
       cfgState.effort = val;
       renderAllCfgChips();
     });
 
     const tItems = [
-      { value: "", label: "默认 · " + (TIER_MAP[def.tier] || "极速模式") },
-      { value: "priority", label: "极速模式" },
-      { value: "default", label: "标准速度" }
+      { value: "priority", label: "极速模式", isDefault: defTier === "priority" },
+      { value: "default", label: "标准速度", isDefault: defTier === "default" }
     ];
     renderChipGroup("cfgTierChips", tItems, cfgState.tier, function(val) {
       cfgState.tier = val;
@@ -1502,15 +1617,16 @@
       if (staleHint) staleHint.style.display = hasLiveData ? "none" : "block";
       cfgOptionsCache = hasLiveData ? opts : { defaults: {}, models: [], efforts: [], projects: [], unassigned: [] };
 
+      const def = cfgOptionsCache.defaults || {};
       cfgExpandedGroups = {};
       cfgState.projectValue = "__current__";
       cfgState.projectName = "使用当前工作区";
       cfgState.sessionId = "";
       cfgState.sessionTitle = "";
       cfgState.sessionCwd = "";
-      cfgState.model = "";
-      cfgState.effort = "";
-      cfgState.tier = "";
+      cfgState.model = def.model || "";
+      cfgState.effort = def.effort || "medium";
+      cfgState.tier = def.tier || "priority";
 
       const curSt = lastData && lastData.state;
       if (curSt && curSt.status !== "exited") {
