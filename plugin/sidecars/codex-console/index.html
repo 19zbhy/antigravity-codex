@@ -2127,8 +2127,10 @@
     if (exitedView) exitedView.style.display = "none";
     if (applyingView) applyingView.style.display = "flex";
 
-    // Instant local bind (<50ms) so transcript renders immediately without waiting 10-16s for left-side chat
+    // Instant local bind (<50ms) + compact history handoff so left-side Antigravity replies in 1 turn (0 tool calls)
+    const applyBtnEl = e.currentTarget;
     (async function() {
+      let syncedPayload = null;
       try {
         const fetcher = (window.sidecar && window.sidecar.fetch) ? window.sidecar.fetch : fetch;
         const bindWs = (pVal === "__current__")
@@ -2150,15 +2152,23 @@
         const res = await fetcher("/api/bind" + (qs.length ? ("?" + qs.join("&")) : ""), { method: "POST" });
         const payload = (res && res.ok) ? await res.json() : null;
         if (payload && payload.ok) {
+          syncedPayload = payload;
           applyingStartedAt = 0;
           applyingPrevUpdatedAt = 0;
           lastFeedKey = "";
           poll();
         }
       } catch (_) {}
-    })();
 
-    sendToChat(e.currentTarget, parts.join(" "));
+      let msg = parts.join(" ");
+      if (syncedPayload && syncedPayload.ok) {
+        msg = msg.replace("/codex [表单已选]", "/codex [表单已选] [控制台已同步]");
+        if (syncedPayload.history_context) {
+          msg += "\n\n[最近历史对话上下文（共 " + (syncedPayload.history_turns || 0) + " 条，右侧控制台已完整加载）]\n" + syncedPayload.history_context;
+        }
+      }
+      sendToChat(applyBtnEl, msg);
+    })();
   });
 
   const applyingBackEl = document.getElementById("applyingBackBtn");

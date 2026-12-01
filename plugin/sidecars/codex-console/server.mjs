@@ -990,6 +990,34 @@ function markWorkspaceExited(targetKey, requestedWs) {
   }
 }
 
+function extractCompactHistoryContext(sessionId) {
+  if (!sessionId) return { turns: 0, context: "" };
+  const rolloutPath = findRolloutPath(sessionId);
+  if (!rolloutPath) return { turns: 0, context: "" };
+  const parsed = parseRolloutFile(rolloutPath, false);
+  if (!parsed || !Array.isArray(parsed.items)) return { turns: 0, context: "" };
+  const dialogues = parsed.items.filter((it) => it && (it.kind === "user" || it.kind === "assistant") && it.text);
+  if (dialogues.length === 0) return { turns: 0, context: "" };
+  const recent = dialogues.slice(-8);
+  const lines = [];
+  let budget = 2600;
+  for (const it of recent) {
+    let txt = String(it.text || "").trim();
+    if (it.kind === "user" && /^#\s*(?:Files mentioned by the user|Context from my IDE setup)\s*:/m.test(txt)) {
+      const m = txt.match(/\n##\s*My request\s*:\s*\r?\n([\s\S]*)$/);
+      if (m) txt = m[1].trim();
+    }
+    txt = txt.replace(/\s+/g, " ").trim();
+    if (!txt) continue;
+    if (txt.length > 420) txt = txt.slice(0, 420) + "…";
+    const row = (it.kind === "user" ? "[用户] " : "[Codex] ") + txt;
+    if (row.length > budget && lines.length > 0) break;
+    lines.push(row);
+    budget -= row.length;
+  }
+  return { turns: dialogues.length, context: lines.join("\n") };
+}
+
 function bindConversation(params) {
   try {
     const conv = String(params.conv || "").trim();
@@ -1015,6 +1043,7 @@ function bindConversation(params) {
     const sessionTitle = String(params.session_title || "").trim();
     const project = String(params.project || "").trim() || (normWs ? path.basename(normWs) : "当前工作区");
     const bindingId = "bind-" + Date.now() + "-" + process.pid;
+    const hist = extractCompactHistoryContext(sessionId);
 
     runs[targetKey] = {
       status: "ready",
@@ -1027,6 +1056,7 @@ function bindConversation(params) {
       model,
       effort,
       tier,
+      imported_turns: hist.turns,
       binding_id: bindingId,
       started_at: now,
       updated_at: now,
@@ -1040,7 +1070,13 @@ function bindConversation(params) {
     const tmp = STATUS_FILE + ".tmp." + process.pid;
     fs.writeFileSync(tmp, JSON.stringify(out, null, 2), "utf8");
     fs.renameSync(tmp, STATUS_FILE);
-    return { ok: true, key: targetKey, binding_id: bindingId };
+    return {
+      ok: true,
+      key: targetKey,
+      binding_id: bindingId,
+      history_turns: hist.turns,
+      history_context: hist.context,
+    };
   } catch (err) {
     return { ok: false, error: String(err?.message || err) };
   }
