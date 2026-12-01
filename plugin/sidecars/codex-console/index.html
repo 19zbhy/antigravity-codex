@@ -633,6 +633,7 @@
   let stickToBottom = true;
   let hostWorkspaceUri = "";
   let pinnedTaskKey = "";
+  let loadFullTranscript = false;
   let pollSeq = 0;
   let workspaceEpoch = 0;
   let hostWorkspaceReady = !(window.sidecar && typeof window.sidecar.getWorkspaceUris === "function");
@@ -721,7 +722,7 @@
     const parts = [];
 
     if (transcript && transcript.truncated) {
-      parts.push('<div class="trunc-note">已显示最近 ' + items.length + ' 条记录（共 ' + total + ' 条）</div>');
+      parts.push('<button type="button" id="loadFullBtn" class="trunc-note" style="cursor:pointer;border:1px solid var(--border);width:100%;font-family:inherit;">已显示最近 ' + items.length + ' / 共 ' + total + ' 条事件（含工具调用）· 点击加载全部</button>');
     }
 
     if (items.length === 0 && !isRunning) {
@@ -813,6 +814,15 @@
     }
 
     feed.innerHTML = parts.join("");
+    const loadFullBtn = document.getElementById("loadFullBtn");
+    if (loadFullBtn) {
+      loadFullBtn.addEventListener("click", function() {
+        loadFullTranscript = true;
+        lastFeedKey = "";
+        loadFullBtn.textContent = "正在加载全部历史…";
+        poll();
+      });
+    }
     if (wasNearBottom) {
       feed.scrollTop = feed.scrollHeight;
       jumpBtn.style.display = "none";
@@ -978,6 +988,7 @@
   function clearViewForSwitch() {
     lastData = null;
     lastFeedKey = "";
+    loadFullTranscript = false;
     const feed = document.getElementById("feed");
     if (feed) feed.innerHTML = "";
     const activeView = document.getElementById("activeView");
@@ -998,6 +1009,7 @@
       if (hostWorkspaceUri) qs.push("workspace=" + encodeURIComponent(hostWorkspaceUri));
       if (convKey) qs.push("conv=" + encodeURIComponent(convKey));
       if (pinnedTaskKey) qs.push("key=" + encodeURIComponent(pinnedTaskKey));
+      if (loadFullTranscript) qs.push("full=1");
       const url = "/api/status" + (qs.length ? ("?" + qs.join("&")) : "");
       const r = await fetcher(url, { method: "GET", cache: "no-store" });
       if (seq !== pollSeq) return;

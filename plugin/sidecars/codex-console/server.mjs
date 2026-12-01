@@ -348,14 +348,15 @@ function findRolloutPath(sessionId) {
   return bestPath;
 }
 
-function parseRolloutFile(filePath) {
+function parseRolloutFile(filePath, fullMode = false) {
   let stat;
   try {
     stat = fs.statSync(filePath);
   } catch {
     return null;
   }
-  const cached = parsedFileCache.get(filePath);
+  const cacheKey = fullMode ? (filePath + "::full") : filePath;
+  const cached = parsedFileCache.get(cacheKey);
   if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
     return cached;
   }
@@ -473,17 +474,18 @@ function parseRolloutFile(filePath) {
 
   const totalCount = items.length;
   const dialogueCount = items.filter((it) => it.kind === "user" || it.kind === "assistant").length;
-  const sliced = totalCount > MAX_RETURN_ITEMS ? items.slice(-MAX_RETURN_ITEMS) : items;
+  const shouldTrunc = !fullMode && totalCount > MAX_RETURN_ITEMS;
+  const sliced = shouldTrunc ? items.slice(-MAX_RETURN_ITEMS) : items;
   const result = {
     mtimeMs: stat.mtimeMs,
     size: stat.size,
     totalCount,
     dialogueCount,
-    truncated: totalCount > MAX_RETURN_ITEMS,
+    truncated: shouldTrunc,
     turnActive,
     items: sliced,
   };
-  parsedFileCache.set(filePath, result);
+  parsedFileCache.set(cacheKey, result);
   if (parsedFileCache.size > 16) {
     const firstKey = parsedFileCache.keys().next().value;
     parsedFileCache.delete(firstKey);
@@ -558,7 +560,7 @@ function parseLiveEventsFile(eventsPath) {
   return { threadId, liveStep, items: items.slice(-MAX_RETURN_ITEMS) };
 }
 
-function buildTranscript(state) {
+function buildTranscript(state, fullMode = false) {
   if (!state || state.status === "exited") {
     return { sessionId: "", source: "none", totalCount: 0, truncated: false, liveStep: "", items: [] };
   }
@@ -578,7 +580,7 @@ function buildTranscript(state) {
   if (sessionId) {
     const rolloutPath = findRolloutPath(sessionId);
     if (rolloutPath) {
-      const parsed = parseRolloutFile(rolloutPath);
+      const parsed = parseRolloutFile(rolloutPath, fullMode);
       if (parsed && parsed.items.length > 0) {
         return {
           sessionId,
@@ -618,7 +620,7 @@ function extractQueryParams(req) {
   try {
     if (req && typeof req === "object") {
       if (req.query && typeof req.query === "object") {
-        return { workspace: req.query.workspace || "", key: req.query.key || "", conv: req.query.conv || "", all: req.query.all || "" };
+        return { workspace: req.query.workspace || "", key: req.query.key || "", conv: req.query.conv || "", all: req.query.all || "", full: req.query.full || "" };
       }
       if (typeof req.url === "string") {
         const u = new URL(req.url, "http://127.0.0.1");
@@ -627,6 +629,7 @@ function extractQueryParams(req) {
           key: u.searchParams.get("key") || "",
           conv: u.searchParams.get("conv") || "",
           all: u.searchParams.get("all") || "",
+          full: u.searchParams.get("full") || "",
         };
       }
       // Antigravity sidecar_sdk passes a flat object merged from URL searchParams & JSON body
@@ -635,11 +638,12 @@ function extractQueryParams(req) {
         key: typeof req.key === "string" ? req.key : "",
         conv: typeof req.conv === "string" ? req.conv : "",
         all: typeof req.all === "string" ? req.all : (req.all === true ? "1" : ""),
+        full: typeof req.full === "string" ? req.full : (req.full === true ? "1" : ""),
       };
     }
-    return { workspace: "", key: "", conv: "", all: "" };
+    return { workspace: "", key: "", conv: "", all: "", full: "" };
   } catch {
-    return { workspace: "", key: "", conv: "", all: "" };
+    return { workspace: "", key: "", conv: "", all: "", full: "" };
   }
 }
 
@@ -749,12 +753,12 @@ function readPickerSessions(workspacePath, allFlag) {
 }
 
 async function buildPayload(req) {
-  const { workspace, key, conv } = extractQueryParams(req);
+  const { workspace, key, conv, full } = extractQueryParams(req);
   const auth = await checkCodexAuth();
   const defaults = readTomlDefaults();
   const store = readStatusStore();
   const selected = selectStateFromStore(store, workspace, key, conv);
-  const transcript = buildTranscript(selected.state);
+  const transcript = buildTranscript(selected.state, full === "1" || full === "true");
   return {
     now: Math.floor(Date.now() / 1000),
     defaults,
