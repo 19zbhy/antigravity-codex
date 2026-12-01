@@ -651,9 +651,9 @@ function extractQueryParams(req) {
 let cachedOptionsData = null;
 let cachedOptionsAt = 0;
 
-function readPickerOptions() {
+function readPickerOptions(forceFresh = false) {
   const now = Date.now();
-  if (cachedOptionsData && now - cachedOptionsAt < 10000) {
+  if (!forceFresh && cachedOptionsData && now - cachedOptionsAt < 5000) {
     return cachedOptionsData;
   }
   const defaults = readTomlDefaults();
@@ -679,9 +679,10 @@ function readPickerOptions() {
     : ["low", "medium", "high", "xhigh"];
 
   let projects = [];
+  let unassigned = [];
   if (fs.existsSync(STATE_DB)) {
     const pyCode = [
-      "import json, sqlite3, sys",
+      "import datetime, json, os, sqlite3, sys",
       "try:",
       "  conn = sqlite3.connect(f'file:{sys.argv[1]}?mode=ro', uri=True)",
       "  conn.execute('SELECT 1 FROM sqlite_master LIMIT 1').fetchone()",
@@ -689,26 +690,60 @@ function readPickerOptions() {
       "  conn = sqlite3.connect(f'file:{sys.argv[1]}?mode=ro&immutable=1', uri=True)",
       "cur = conn.cursor()",
       "tables = {r[0] for r in cur.execute(\"SELECT name FROM sqlite_master WHERE type='table'\").fetchall()}",
-      "out = []",
+      "projects = []",
+      "root_to_proj = {}",
       "if {'projects','project_roots'}.issubset(tables):",
       "  p_cols = {r[1] for r in cur.execute('PRAGMA table_info(projects)').fetchall()}",
       "  pr_cols = {r[1] for r in cur.execute('PRAGMA table_info(project_roots)').fetchall()}",
       "  p_ord = 'ORDER BY p.position ASC' if 'position' in p_cols else 'ORDER BY p.name ASC'",
-      "  pr_wh = 'WHERE pr.position = (SELECT MIN(pr2.position) FROM project_roots pr2 WHERE pr2.project_id = p.id)' if 'position' in pr_cols else ''",
-      "  for n, p in cur.execute(f'SELECT p.name, pr.path FROM projects p JOIN project_roots pr ON p.id = pr.project_id {pr_wh} {p_ord}').fetchall():",
-      "    if n and p: out.append({'name': n, 'path': p})",
+      "  pr_ord = 'ORDER BY pr.position ASC' if 'position' in pr_cols else ''",
+      "  p_rows = cur.execute(f'SELECT p.id, p.name FROM projects p {p_ord}').fetchall()",
+      "  pr_rows = cur.execute(f'SELECT pr.project_id, pr.path FROM project_roots pr {pr_ord}').fetchall()",
+      "  roots_by_pid = {}",
+      "  for pid, rp in pr_rows:",
+      "    if rp: roots_by_pid.setdefault(pid, []).append(rp)",
+      "  for pid, name in p_rows:",
+      "    rps = roots_by_pid.get(pid, [])",
+      "    if not name or not rps: continue",
+      "    idx = len(projects)",
+      "    projects.append({'name': name, 'path': rps[0], 'sessions': []})",
+      "    for rp in rps:",
+      "      root_to_proj[rp.rstrip('\\\\/')] = idx",
+      "      try: root_to_proj[os.path.realpath(rp).rstrip('\\\\/')] = idx",
+      "      except Exception: pass",
+      "unassigned = []",
+      "if 'threads' in tables:",
+      "  cols = {r[1] for r in cur.execute('PRAGMA table_info(threads)').fetchall()}",
+      "  title_parts = [f\"NULLIF({c}, '')\" for c in ('name', 'title', 'preview') if c in cols]",
+      "  title_expr = f\"COALESCE({', '.join(title_parts)}, '')\" if title_parts else \"''\"",
+      "  ts_expr = 'COALESCE(NULLIF(recency_at, 0), updated_at)' if 'recency_at' in cols else 'updated_at'",
+      "  m_flt = \"AND COALESCE(model, '') != 'codex-auto-review'\" if 'model' in cols else ''",
+      "  rows = cur.execute(f\"SELECT id, {ts_expr}, COALESCE(cwd, ''), {title_expr} FROM threads WHERE archived = 0 {m_flt} ORDER BY {ts_expr} DESC\").fetchall()",
+      "  for sid, ts, cwd_v, title in rows:",
+      "    dt = datetime.datetime.fromtimestamp(ts).strftime('%m-%d %H:%M') if isinstance(ts, (int, float)) and ts > 0 else ''",
+      "    item = {'id': sid, 'time': dt, 'cwd': cwd_v or '', 'title': ' '.join(str(title or '').split())[:64] or sid[:12]}",
+      "    norm1 = (cwd_v or '').rstrip('\\\\/')",
+      "    try: norm2 = os.path.realpath(cwd_v).rstrip('\\\\/') if cwd_v else ''",
+      "    except Exception: norm2 = norm1",
+      "    pidx = root_to_proj.get(norm1, root_to_proj.get(norm2, -1))",
+      "    if pidx >= 0:",
+      "      projects[pidx]['sessions'].append(item)",
+      "    elif len(unassigned) < 500:",
+      "      unassigned.append(item)",
       "conn.close()",
-      "print(json.dumps(out, ensure_ascii=False))",
+      "print(json.dumps({'projects': projects, 'unassigned': unassigned}, ensure_ascii=False))",
     ].join("\n");
     for (const pyBin of (process.platform === "win32" ? ["python", "python3"] : ["python3", "/usr/bin/python3"])) {
       try {
-        const res = execFileSync(pyBin, ["-c", pyCode, STATE_DB], { encoding: "utf8", timeout: 3000, cwd: os.homedir() });
-        projects = JSON.parse(res.trim() || "[]");
+        const res = execFileSync(pyBin, ["-c", pyCode, STATE_DB], { encoding: "utf8", timeout: 4000, cwd: os.homedir() });
+        const parsed = JSON.parse(res.trim() || "{}");
+        projects = Array.isArray(parsed.projects) ? parsed.projects : [];
+        unassigned = Array.isArray(parsed.unassigned) ? parsed.unassigned : [];
         break;
       } catch {}
     }
   }
-  cachedOptionsData = { defaults, models: models.slice(0, 8), efforts, projects };
+  cachedOptionsData = { defaults, models: models.slice(0, 8), efforts, projects, unassigned };
   cachedOptionsAt = now;
   return cachedOptionsData;
 }

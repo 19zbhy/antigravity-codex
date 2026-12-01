@@ -149,28 +149,74 @@
     color: #fff;
     font-weight: 600;
   }
-  .cfg-search {
-    width: 100%;
-    border: 1px solid var(--border);
-    background: var(--bg);
-    color: var(--ink);
-    border-radius: 8px;
-    padding: 5px 9px;
-    font-size: 12px;
-    font-family: inherit;
-    outline: none;
-  }
-  .cfg-search:focus { border-color: var(--accent); }
-  .cfg-session-list {
+  .cfg-tree {
     display: flex;
     flex-direction: column;
-    gap: 3px;
-    max-height: 220px;
+    gap: 8px;
+    max-height: 360px;
     overflow-y: auto;
     border: 1px solid var(--border);
     background: var(--bg);
     border-radius: 9px;
-    padding: 4px;
+    padding: 6px;
+  }
+  .cfg-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .cfg-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
+    text-align: left;
+    border: 1px solid transparent;
+    background: var(--muted);
+    color: var(--ink);
+    border-radius: 7px;
+    padding: 5px 8px;
+    font-size: 11.8px;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    transition: all 0.1s ease;
+  }
+  .cfg-group-head:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .cfg-group-head.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .cfg-group-head.static-head {
+    cursor: default;
+    background: transparent;
+    color: var(--ink-soft);
+    padding: 4px 4px 2px;
+    font-size: 11px;
+  }
+  .cfg-group-head.static-head:hover {
+    border-color: transparent;
+    color: var(--ink-soft);
+  }
+  .cfg-group-badge {
+    font-size: 10px;
+    font-weight: 600;
+    opacity: 0.78;
+    flex-shrink: 0;
+  }
+  .cfg-group-children {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-left: 10px;
+    border-left: 2px solid var(--border);
+    margin-left: 7px;
+    margin-top: 2px;
   }
   .cfg-session-item {
     display: flex;
@@ -183,8 +229,8 @@
     background: transparent;
     color: var(--ink);
     border-radius: 7px;
-    padding: 5px 8px;
-    font-size: 11.8px;
+    padding: 4px 8px;
+    font-size: 11.6px;
     font-family: inherit;
     cursor: pointer;
     transition: all 0.1s ease;
@@ -208,6 +254,15 @@
     font-size: 10.5px;
     opacity: 0.72;
     flex-shrink: 0;
+  }
+  .cfg-stale-hint {
+    display: none;
+    font-size: 11px;
+    color: var(--amber-ink);
+    background: var(--amber-bg);
+    border-radius: 7px;
+    padding: 5px 8px;
+    line-height: 1.45;
   }
   .cfg-codex-block {
     display: flex;
@@ -636,14 +691,10 @@
       <span class="card-title">快速配置 /codex</span>
       <button class="icon-btn" id="cfgCloseBtn" type="button">收起</button>
     </div>
+    <div class="cfg-stale-hint" id="cfgStaleHint">检测到后台控制台服务仍是旧版本，未加载出项目与对话列表。请在左侧「自定义」中将 <b>codex-collaborator</b> 关闭再重新打开一次即可生效。</div>
     <div class="cfg-field">
-      <label>项目 / 历史来源</label>
-      <div class="cfg-chips" id="cfgProjectChips"></div>
-    </div>
-    <div class="cfg-field" id="cfgSessionWrap" style="display:none;">
-      <label>历史对话 <span id="cfgSessionCount" style="font-weight:400;opacity:0.75;"></span></label>
-      <input class="cfg-search" id="cfgSessionSearch" type="text" placeholder="搜索历史对话…" />
-      <div class="cfg-session-list" id="cfgSessionList"></div>
+      <label>选择项目 / 历史对话 <span id="cfgSelectionSummary" style="font-weight:500;color:var(--accent);"></span></label>
+      <div class="cfg-tree" id="cfgTree"></div>
     </div>
     <div class="cfg-field">
       <label>执行方式 / 模型</label>
@@ -1192,15 +1243,20 @@
   document.getElementById("refreshBtn").addEventListener("click", function() {
     hostWorkspaceReady = true;
     poll();
+    const drawer = document.getElementById("cfgDrawer");
+    if (drawer && drawer.style.display === "flex") {
+      openConfigDrawer(null, true);
+    }
   });
 
-  // Dynamic inline config form (direct clickable chips, live search, pure-Antigravity toggle)
-  let cfgLoadedSessions = [];
+  // Dynamic inline config form (flat project/session tree + direct clickable chips, zero search/dropdowns)
   let cfgOptionsCache = null;
   const cfgState = {
     projectValue: "__current__",
     projectName: "使用当前工作区",
     sessionId: "",
+    sessionTitle: "",
+    sessionCwd: "",
     model: "",
     effort: "",
     tier: ""
@@ -1230,104 +1286,121 @@
     }
   }
 
-  function renderCfgSessionOptions() {
-    const listEl = document.getElementById("cfgSessionList");
-    const searchEl = document.getElementById("cfgSessionSearch");
-    const countEl = document.getElementById("cfgSessionCount");
-    if (!listEl) return;
-    const val = cfgState.projectValue;
-    const kw = (searchEl && searchEl.value) ? searchEl.value.trim().toLowerCase() : "";
-    const filtered = kw
-      ? cfgLoadedSessions.filter(function(s) {
-          return ((s.title || "") + " " + (s.time || "") + " " + (s.id || "")).toLowerCase().indexOf(kw) !== -1;
-        })
-      : cfgLoadedSessions;
-    if (countEl) {
-      countEl.textContent = filtered.length ? ("（共 " + filtered.length + " 条）") : "";
-    }
-    const rows = [];
-    if (val !== "__unassigned__" && !kw) {
-      rows.push({ id: "", title: "新建对话", time: "" });
-    }
-    for (let i = 0; i < filtered.length; i++) {
-      const s = filtered[i];
-      rows.push({ id: s.id, title: s.title || s.id, time: s.time || "" });
-    }
-    if (rows.length === 0) {
-      listEl.innerHTML = '<div style="padding:8px;text-align:center;font-size:11.5px;color:var(--ink-soft);">' + (kw ? '无匹配历史对话' : '暂无历史对话') + '</div>';
-      cfgState.sessionId = "";
-      return;
-    }
-    const hasCur = rows.some(function(r) { return r.id === cfgState.sessionId; });
-    if (!hasCur) cfgState.sessionId = rows[0].id;
-    listEl.innerHTML = rows.map(function(r) {
-      const active = (r.id === cfgState.sessionId) ? " active" : "";
-      return '<button type="button" class="cfg-session-item' + active + '" data-sid="' + esc(r.id) + '" title="' + esc(r.title) + '">' +
-        '<span class="cfg-session-title">' + esc(r.title) + '</span>' +
-        (r.time ? ('<span class="cfg-session-time">' + esc(r.time) + '</span>') : '') +
-      '</button>';
-    }).join("");
-    const btns = listEl.querySelectorAll(".cfg-session-item");
-    for (let i = 0; i < btns.length; i++) {
-      btns[i].addEventListener("click", function(ev) {
-        cfgState.sessionId = ev.currentTarget.getAttribute("data-sid") || "";
-        const all = listEl.querySelectorAll(".cfg-session-item");
-        for (let j = 0; j < all.length; j++) {
-          all[j].classList.toggle("active", (all[j].getAttribute("data-sid") || "") === cfgState.sessionId);
-        }
-      });
+  function updateCfgSelectionSummary() {
+    const el = document.getElementById("cfgSelectionSummary");
+    if (!el) return;
+    if (cfgState.projectValue === "__current__") {
+      el.textContent = "· 当前工作区";
+    } else if (cfgState.projectValue === "__unassigned__") {
+      el.textContent = cfgState.sessionTitle ? ("· 独立对话：" + cfgState.sessionTitle) : "· 项目外独立对话";
+    } else if (cfgState.sessionId) {
+      el.textContent = "· " + cfgState.projectName + " / " + (cfgState.sessionTitle || cfgState.sessionId.slice(0, 8));
+    } else {
+      el.textContent = "· " + cfgState.projectName + "（新建对话）";
     }
   }
 
-  async function loadCfgSessions() {
-    const sessWrap = document.getElementById("cfgSessionWrap");
-    const listEl = document.getElementById("cfgSessionList");
-    const searchEl = document.getElementById("cfgSessionSearch");
-    if (!sessWrap || !listEl) return;
-    const val = cfgState.projectValue;
-    if (searchEl) searchEl.value = "";
-    if (val === "__current__") {
-      sessWrap.style.display = "none";
-      cfgLoadedSessions = [];
-      cfgState.sessionId = "";
-      return;
+  function renderCfgTree() {
+    const treeEl = document.getElementById("cfgTree");
+    if (!treeEl || !cfgOptionsCache) return;
+    const opts = cfgOptionsCache;
+    const projects = Array.isArray(opts.projects) ? opts.projects : [];
+    const unassigned = Array.isArray(opts.unassigned) ? opts.unassigned : [];
+    const html = [];
+
+    const curActive = (cfgState.projectValue === "__current__" && !cfgState.sessionId) ? " active" : "";
+    html.push(
+      '<div class="cfg-group">' +
+        '<button type="button" class="cfg-group-head' + curActive + '" data-kind="current">' +
+          '<span class="cfg-session-title">使用当前工作区</span>' +
+          '<span class="cfg-group-badge">新建对话</span>' +
+        '</button>' +
+      '</div>'
+    );
+
+    for (let i = 0; i < projects.length; i++) {
+      const p = projects[i];
+      const pSessions = Array.isArray(p.sessions) ? p.sessions : [];
+      const headActive = (cfgState.projectValue === p.path && !cfgState.sessionId) ? " active" : "";
+      const childrenHtml = pSessions.map(function(s) {
+        const sActive = (cfgState.projectValue === p.path && cfgState.sessionId === s.id) ? " active" : "";
+        return '<button type="button" class="cfg-session-item' + sActive + '" data-kind="proj-session" data-path="' + esc(p.path) + '" data-name="' + esc(p.name) + '" data-sid="' + esc(s.id) + '" data-title="' + esc(s.title || s.id) + '" data-cwd="' + esc(s.cwd || p.path) + '" title="' + esc(s.title || s.id) + '">' +
+          '<span class="cfg-session-title">' + esc(s.title || s.id) + '</span>' +
+          (s.time ? ('<span class="cfg-session-time">' + esc(s.time) + '</span>') : '') +
+        '</button>';
+      }).join("");
+      html.push(
+        '<div class="cfg-group">' +
+          '<button type="button" class="cfg-group-head' + headActive + '" data-kind="project" data-path="' + esc(p.path) + '" data-name="' + esc(p.name) + '" title="点击在「' + esc(p.name) + '」中新建对话">' +
+            '<span class="cfg-session-title">' + esc(p.name) + '</span>' +
+            '<span class="cfg-group-badge">+ 新建对话' + (pSessions.length ? (' · ' + pSessions.length + ' 条') : '') + '</span>' +
+          '</button>' +
+          (childrenHtml ? ('<div class="cfg-group-children">' + childrenHtml + '</div>') : '') +
+        '</div>'
+      );
     }
-    sessWrap.style.display = "flex";
-    listEl.innerHTML = '<div style="padding:8px;text-align:center;font-size:11.5px;color:var(--ink-soft);">加载对话列表…</div>';
-    try {
-      const fetcher = (window.sidecar && window.sidecar.fetch) ? window.sidecar.fetch : fetch;
-      const q = (val === "__unassigned__") ? "?all=unassigned" : ("?workspace=" + encodeURIComponent(val));
-      const res = await fetcher("/api/sessions" + q);
-      const data = await res.json();
-      cfgLoadedSessions = Array.isArray(data.sessions) ? data.sessions : [];
-      renderCfgSessionOptions();
-    } catch (_) {
-      cfgLoadedSessions = [];
-      renderCfgSessionOptions();
+
+    if (unassigned.length > 0) {
+      const unHtml = unassigned.map(function(s) {
+        const sActive = (cfgState.projectValue === "__unassigned__" && cfgState.sessionId === s.id) ? " active" : "";
+        return '<button type="button" class="cfg-session-item' + sActive + '" data-kind="unassigned-session" data-sid="' + esc(s.id) + '" data-title="' + esc(s.title || s.id) + '" data-cwd="' + esc(s.cwd || "") + '" title="' + esc(s.title || s.id) + '">' +
+          '<span class="cfg-session-title">' + esc(s.title || s.id) + '</span>' +
+          (s.time ? ('<span class="cfg-session-time">' + esc(s.time) + '</span>') : '') +
+        '</button>';
+      }).join("");
+      html.push(
+        '<div class="cfg-group">' +
+          '<div class="cfg-group-head static-head">' +
+            '<span class="cfg-session-title">项目外独立对话</span>' +
+            '<span class="cfg-group-badge">' + unassigned.length + ' 条</span>' +
+          '</div>' +
+          '<div class="cfg-group-children">' + unHtml + '</div>' +
+        '</div>'
+      );
     }
+
+    treeEl.innerHTML = html.join("");
+    const btns = treeEl.querySelectorAll("button[data-kind]");
+    for (let i = 0; i < btns.length; i++) {
+      btns[i].addEventListener("click", function(ev) {
+        const b = ev.currentTarget;
+        const kind = b.getAttribute("data-kind");
+        if (kind === "current") {
+          cfgState.projectValue = "__current__";
+          cfgState.projectName = "使用当前工作区";
+          cfgState.sessionId = "";
+          cfgState.sessionTitle = "";
+          cfgState.sessionCwd = "";
+        } else if (kind === "project") {
+          cfgState.projectValue = b.getAttribute("data-path") || "";
+          cfgState.projectName = b.getAttribute("data-name") || "";
+          cfgState.sessionId = "";
+          cfgState.sessionTitle = "";
+          cfgState.sessionCwd = cfgState.projectValue;
+        } else if (kind === "proj-session") {
+          cfgState.projectValue = b.getAttribute("data-path") || "";
+          cfgState.projectName = b.getAttribute("data-name") || "";
+          cfgState.sessionId = b.getAttribute("data-sid") || "";
+          cfgState.sessionTitle = b.getAttribute("data-title") || "";
+          cfgState.sessionCwd = b.getAttribute("data-cwd") || cfgState.projectValue;
+        } else if (kind === "unassigned-session") {
+          cfgState.projectValue = "__unassigned__";
+          cfgState.projectName = "项目外独立对话";
+          cfgState.sessionId = b.getAttribute("data-sid") || "";
+          cfgState.sessionTitle = b.getAttribute("data-title") || "";
+          cfgState.sessionCwd = b.getAttribute("data-cwd") || "";
+        }
+        renderCfgTree();
+        updateCfgSelectionSummary();
+      });
+    }
+    updateCfgSelectionSummary();
   }
 
   function renderAllCfgChips() {
     if (!cfgOptionsCache) return;
     const opts = cfgOptionsCache;
     const def = opts.defaults || {};
-
-    const pItems = [
-      { value: "__current__", label: "使用当前工作区", name: "使用当前工作区" },
-      { value: "__unassigned__", label: "项目外历史对话", name: "项目外历史对话" }
-    ];
-    for (let i = 0; i < (opts.projects || []).length; i++) {
-      const p = opts.projects[i];
-      pItems.push({ value: p.path, label: p.name, name: p.name });
-    }
-    renderChipGroup("cfgProjectChips", pItems, cfgState.projectValue, function(val, name) {
-      if (cfgState.projectValue === val) return;
-      cfgState.projectValue = val;
-      cfgState.projectName = name;
-      cfgState.sessionId = "";
-      renderAllCfgChips();
-      loadCfgSessions();
-    });
 
     const defModelName = def.model || "默认";
     const mItems = [
@@ -1377,17 +1450,25 @@
     }
     const closeBtn = document.getElementById("cfgCloseBtn");
     const cancelBtn = document.getElementById("cfgCancelBtn");
+    const staleHint = document.getElementById("cfgStaleHint");
     if (closeBtn) closeBtn.style.display = forceOpen ? "none" : "inline-block";
     if (cancelBtn) cancelBtn.style.display = forceOpen ? "none" : "inline-block";
     try {
       const fetcher = (window.sidecar && window.sidecar.fetch) ? window.sidecar.fetch : fetch;
-      const res = await fetcher("/api/options");
-      const opts = await res.json();
-      cfgOptionsCache = opts;
+      const res = await fetcher("/api/options", { method: "GET", cache: "no-store" });
+      let opts = null;
+      if (res && res.ok) {
+        try { opts = await res.json(); } catch (_) {}
+      }
+      const hasLiveData = !!(opts && typeof opts === "object" && (Array.isArray(opts.projects) || Array.isArray(opts.models)));
+      if (staleHint) staleHint.style.display = hasLiveData ? "none" : "block";
+      cfgOptionsCache = hasLiveData ? opts : { defaults: {}, models: [], efforts: [], projects: [], unassigned: [] };
 
       cfgState.projectValue = "__current__";
       cfgState.projectName = "使用当前工作区";
       cfgState.sessionId = "";
+      cfgState.sessionTitle = "";
+      cfgState.sessionCwd = "";
       cfgState.model = "";
       cfgState.effort = "";
       cfgState.tier = "";
@@ -1395,29 +1476,45 @@
       const curSt = lastData && lastData.state;
       if (curSt && curSt.status !== "exited") {
         if (curSt.workspace) {
-          const hitProj = (opts.projects || []).find(function(p) { return p.path === curSt.workspace; });
+          const hitProj = (cfgOptionsCache.projects || []).find(function(p) { return p.path === curSt.workspace; });
           if (hitProj) {
             cfgState.projectValue = hitProj.path;
             cfgState.projectName = hitProj.name;
+            cfgState.sessionCwd = hitProj.path;
           }
         }
-        if (curSt.session_id) cfgState.sessionId = curSt.session_id;
+        if (curSt.session_id) {
+          cfgState.sessionId = curSt.session_id;
+          cfgState.sessionTitle = curSt.session_title || "";
+          if (cfgState.projectValue === "__current__") {
+            const hitUn = (cfgOptionsCache.unassigned || []).find(function(s) { return s.id === curSt.session_id; });
+            if (hitUn) {
+              cfgState.projectValue = "__unassigned__";
+              cfgState.projectName = "项目外独立对话";
+              cfgState.sessionTitle = hitUn.title || "";
+              cfgState.sessionCwd = hitUn.cwd || "";
+            }
+          }
+        }
         if (curSt.model) cfgState.model = curSt.model;
         if (curSt.effort) cfgState.effort = curSt.effort;
         if (curSt.tier) cfgState.tier = curSt.tier;
       }
 
       drawer.style.display = "flex";
+      renderCfgTree();
       renderAllCfgChips();
       syncCodexFieldsVisibility();
-      await loadCfgSessions();
     } catch (_) {
-      if (fallbackBtn) sendToChat(fallbackBtn, "/codex");
+      if (staleHint) staleHint.style.display = "block";
+      cfgOptionsCache = { defaults: {}, models: [], efforts: [], projects: [], unassigned: [] };
+      drawer.style.display = "flex";
+      renderCfgTree();
+      renderAllCfgChips();
+      syncCodexFieldsVisibility();
     }
   }
 
-  const cfgSearchEl = document.getElementById("cfgSessionSearch");
-  if (cfgSearchEl) cfgSearchEl.addEventListener("input", renderCfgSessionOptions);
   const cfgCloseEl = document.getElementById("cfgCloseBtn");
   if (cfgCloseEl) cfgCloseEl.addEventListener("click", function() { document.getElementById("cfgDrawer").style.display = "none"; });
   const cfgCancelEl = document.getElementById("cfgCancelBtn");
@@ -1430,17 +1527,15 @@
     if (pVal === "__current__") {
       parts.push('项目="使用当前工作区"');
     } else if (pVal === "__unassigned__") {
-      const hit = cfgLoadedSessions.find(function(s) { return s.id === sid; });
-      if (hit && hit.cwd) parts.push('路径="' + hit.cwd + '"');
+      if (cfgState.sessionCwd) parts.push('路径="' + cfgState.sessionCwd + '"');
       if (sid) parts.push('会话ID="' + sid + '"');
-      if (hit && hit.title) parts.push('会话名="' + hit.title + '"');
+      if (cfgState.sessionTitle) parts.push('会话名="' + cfgState.sessionTitle + '"');
     } else {
       parts.push('项目="' + (cfgState.projectName || "") + '"');
       parts.push('路径="' + pVal + '"');
       if (sid) {
-        const hit = cfgLoadedSessions.find(function(s) { return s.id === sid; });
         parts.push('会话ID="' + sid + '"');
-        if (hit && hit.title) parts.push('会话名="' + hit.title + '"');
+        if (cfgState.sessionTitle) parts.push('会话名="' + cfgState.sessionTitle + '"');
       } else {
         parts.push('会话="新建对话"');
       }
