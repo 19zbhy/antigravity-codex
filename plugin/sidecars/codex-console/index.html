@@ -1544,6 +1544,20 @@
         });
       }
 
+      const variantOrder = ["astra", "pro", "max", "sol", "terra", "mini", "luna", "spark"];
+      function variantRank(label) {
+        const low = String(label || "").toLowerCase();
+        for (let k = 0; k < variantOrder.length; k++) {
+          if (low.indexOf(variantOrder[k]) !== -1) return k;
+        }
+        return 99;
+      }
+      for (let i = 0; i < families.length; i++) {
+        families[i].items.sort(function(a, b) {
+          return variantRank(a.label) - variantRank(b.label);
+        });
+      }
+
       const colsHtml = families.map(function(f) {
         const btnsHtml = f.items.map(function(it) {
           const active = (cfgState.model === it.slug) ? " active" : "";
