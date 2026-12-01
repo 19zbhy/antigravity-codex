@@ -194,6 +194,39 @@ Codex 桌面端运行期间会对最近打开过的线程持有独占写锁（`a
 - **安全与权限边界**：纯本地脚本驱动、无第三方中转；写代码与只读审查均走默认安全沙箱，`review` 模式将内部日志/事件隔离在独立临时目录并无条件拒绝覆盖任何已存在的显式输出文件。详细说明见 [docs/SECURITY.md](./docs/SECURITY.md) 与 [docs/COMPATIBILITY.md](./docs/COMPATIBILITY.md)。
 </details>
 
+<details>
+<summary><strong>Q11：这样协同使用会有封号风险吗？</strong></summary>
+
+单人正常使用几乎没有封号风险。插件全程 100% 走 **Antigravity 官方插件接口** + **OpenAI 官方 `codex` CLI**（`codex exec` / `resume` / `fork`），**不逆向私有协议、不抽取或反代任何 OAuth Token / 登录凭证、也不做高频并发刷量**；读取历史记录仅限访问你本机的 `~/.codex/` 文件，不产生额外外部网络请求。
+</details>
+
+<details>
+<summary><strong>Q12：额度怎么消耗？底层是常驻子智能体吗？</strong></summary>
+
+底层不是常驻子智能体，而是按需触发的 Skill + 本地脚本。额度消耗分两种情况：
+- **平时不敲 `/codex`**，或选 **「仅继承上下文 · 纯 Antigravity」**：**0 Codex 额度消耗**，仅消耗正常的 Antigravity（Gemini）额度；
+- **选「Codex 协同」**：会同时用到 Gemini（聊方案、把关）与 Codex（改代码、跑测试）两边额度，与手动双开两个客户端基本持平，核心价值是省去来回切窗口与复制粘贴。
+</details>
+
+<details>
+<summary><strong>Q13：Codex 额度用完了，甚至会员过期不续费了，还能用吗？</strong></summary>
+
+**历史继承功能依然完全可用。** 只要本机 `~/.codex/` 目录下的历史文件仍在，插件直接本地读取 `state_5.sqlite` 及 `.jsonl` / `.jsonl.zst` 归档（无需联网或有效会员），在右侧选择 **「仅继承上下文 · 纯 Antigravity」** 即可零 Codex 额度把全部旧项目与历史对话无缝交给 Gemini 继续。仅在使用「Codex 协同」派活写代码时，才需要有效的 Codex 额度。
+</details>
+
+<details>
+<summary><strong>Q14：直接让 Antigravity 裸调 <code>codex</code> 命令，或者换用多 Agent 聚合客户端不就行了吗？</strong></summary>
+
+- **对比裸喊 `codex exec`**：裸调只能跑单次黑盒命令，插件补齐了 4 项关键体验——**完整读取 Codex 桌面版项目树与 `.jsonl.zst` 压缩历史**（支持原位续聊与停会员后零额度转给 Gemini）、**右侧可视化 `Codex 控制台`**（点选档位、实时看步骤与 Markdown/公式、一键 `■ 停止` 与行内改名）、**写锁冲突三选一与只读审查等工程兜底**，以及同对话自动锁定配置。
+- **对比独立多 Agent 聚合客户端（如 Orca / OpenBot）**：它们适合重型多 Agent 并行总控但需要换用新客户端；本插件主打**留在 Antigravity 内轻量化运行**，专精双引擎按需协同与 Codex 老用户无痛过渡。
+</details>
+
+<details>
+<summary><strong>Q15：可以通过它让 Antigravity 调用 DeepSeek 等其他兼容模型吗？</strong></summary>
+
+理论上可行（暂未做官方适配）。由于插件底层直接调用本机 `codex` CLI，只要在环境变量中配置好对应 API Key，并在 `~/.codex/config.toml` 中将 `model_provider` 配置为对应 OpenAI 兼容服务即可尝试调用（部分模型选单与桌面端历史特性以官方 Codex 为准）。
+</details>
+
 ---
 
 ## 6. 进阶命令与仓库结构

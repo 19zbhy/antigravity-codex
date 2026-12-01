@@ -194,6 +194,39 @@ Yes. If `state_5.sqlite` is absent or incompatible, the plugin degrades cleanly 
 - **Local-only & sandboxed**: Pure local scripts with zero third-party relays; `review` isolates internal logs/events in a dedicated temp directory and unconditionally refuses to overwrite any existing explicit output file. See [SECURITY.md](./SECURITY.md) and [COMPATIBILITY.md](./COMPATIBILITY.md) for full details.
 </details>
 
+<details>
+<summary><strong>Q11: Is there any account ban or ToS violation risk?</strong></summary>
+
+Negligible for normal personal use. The plugin uses 100% official **Antigravity plugin APIs** and the official **OpenAI `codex` CLI** (`codex exec` / `resume` / `fork`) — zero private API reverse-engineering, zero OAuth token extraction/proxying, and zero automated bulk abuse. History reading is strictly local under `~/.codex/` with zero extra external network requests.
+</details>
+
+<details>
+<summary><strong>Q12: How is quota consumed? Is it running a persistent sub-agent in the background?</strong></summary>
+
+No persistent sub-agent — it is an on-demand Skill + local script runner. Quota usage depends on mode:
+- **Normal chats (without `/codex`)** or **Context-Only · Pure Antigravity mode**: **zero Codex quota**; only standard Antigravity (Gemini) usage applies.
+- **Codex Collaboration mode**: uses both Gemini (planning & review) and Codex (coding & testing), comparable to running both apps side-by-side manually, while eliminating window switching and copy-pasting.
+</details>
+
+<details>
+<summary><strong>Q13: Can I still use it if my Codex quota runs out or my Codex subscription expires?</strong></summary>
+
+**Yes — history continuity keeps working completely.** As long as your local `~/.codex/` files remain on disk, the plugin reads `state_5.sqlite` and `.jsonl` / `.jsonl.zst` archives locally (no login or active subscription required). Pick **Context-Only · Pure Antigravity** to hand off all legacy projects and threads to Gemini with zero Codex usage. An active Codex quota is only needed when dispatching coding tasks in Codex Collaboration mode.
+</details>
+
+<details>
+<summary><strong>Q14: Why install a plugin instead of asking Antigravity to run raw <code>codex</code> CLI, or switching to a multi-agent desktop hub?</strong></summary>
+
+- **vs. raw `codex exec` calls**: Raw CLI calls are one-off black-box runs. This plugin adds full **Codex Desktop project tree & `.jsonl.zst` history continuity** (in-place resume + zero-quota Antigravity handoff), a **visual side-pane Codex Console** (click-to-pick settings, live progress, Markdown/LaTeX rendering, `■ Stop`, inline rename), and **engineering safeguards** (3-option write-lock handling, strict `read-only` review, `--worktree` isolation).
+- **vs. standalone multi-agent hubs (e.g. Orca / OpenBot)**: Those target heavy multi-agent orchestration in a separate app; `antigravity-codex` stays lightweight **inside Antigravity** and focuses on on-demand dual-engine collaboration plus seamless transition for Codex Desktop users.
+</details>
+
+<details>
+<summary><strong>Q15: Can it invoke DeepSeek or other OpenAI-compatible providers?</strong></summary>
+
+Theoretically yes (not officially tested). Since the runner delegates directly to your local `codex` CLI, configuring the provider's API key in your environment and setting `model_provider` in `~/.codex/config.toml` should route requests through the same workflow (note that dynamic model pickers and Desktop history features target official Codex).
+</details>
+
 ---
 
 ## 6. Advanced Reference & Repository Structure
