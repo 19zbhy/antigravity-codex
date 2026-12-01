@@ -2264,7 +2264,9 @@
       if (!tb) return -1;
       return tb.localeCompare(ta);
     });
-    const unassigned = Array.isArray(opts.unassigned) ? opts.unassigned : [];
+    const unassigned = (Array.isArray(opts.unassigned) ? opts.unassigned : []).filter(function(s) {
+      return !(s && typeof s.title === "string" && s.title.indexOf("You are the Principal Software E") === 0);
+    });
     const html = [];
 
     const curActive = (cfgState.projectValue === "__current__" && !cfgState.sessionId) ? " active" : "";
