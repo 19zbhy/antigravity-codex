@@ -2262,6 +2262,7 @@ try:
         "git_diff_stat": os.environ.get("ST_GDIFF", ""),
         "summary_preview": summary,
         "events_file": os.environ.get("ST_EVENTS", ""),
+        "runner_pid": os.getppid() if os.environ["ST_STATUS"] == "running" else None,
         "updated_at": now,
     }
     runs[run_key] = entry

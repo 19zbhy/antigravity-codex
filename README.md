@@ -265,6 +265,7 @@ antigravity-codex/
 - [crazyzhang277/codex-antigravity-bridge](https://github.com/crazyzhang277/codex-antigravity-bridge) — 安装脚本预演模式（`--dry-run` / `-DryRun`）与一键干净卸载思路。
 - [IlleJiViN/codex-antigravity-subagent](https://github.com/IlleJiViN/codex-antigravity-subagent) — 独立社区项目合规声明与 `SECURITY.md` / `CHANGELOG.md` 规范。
 - [basicmachines-co/basic-memory](https://github.com/basicmachines-co/basic-memory) — [docs/SHARED_WORKSPACE.md](./docs/SHARED_WORKSPACE.md) 中推荐的可选跨端长期记忆 MCP 方案。
+- [xzha0637-design/token-tracker](https://github.com/xzha0637-design/token-tracker) — 右侧控制台运行中 `■ 停止` 实时中止控制，以及超长 Codex 历史会话交接给纯 Antigravity 时的 `[P0 / P1 / P2]` 分层上下文摘要设计思路。
 
 ## 联系方式
 

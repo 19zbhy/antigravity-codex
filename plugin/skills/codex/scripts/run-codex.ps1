@@ -1681,6 +1681,7 @@ try {
           git_diff_stat   = $GitDiffStr
           summary_preview = $summaryPreview
           events_file     = $EventsFile
+          runner_pid      = if ($Status -eq "running") { $PID } else { $null }
           updated_at      = $now
         }
         $runs[$runKey] = $entry

@@ -906,6 +906,20 @@
     font-weight: 600;
     flex-shrink: 0;
   }
+  .stop-run-btn {
+    border: 1px solid color-mix(in srgb, var(--red-ink) 35%, transparent);
+    background: var(--red-bg);
+    color: var(--red-ink);
+    border-radius: 6px;
+    padding: 2px 7px;
+    font-size: 10.8px;
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: opacity 0.12s ease;
+  }
+  .stop-run-btn:hover { opacity: 0.85; }
+  .stop-run-btn:disabled { opacity: 0.55; cursor: wait; }
   .jump-btn {
     display: none;
     position: absolute;
@@ -1680,11 +1694,31 @@
           '<span class="dot pulse"></span>' +
           '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(liveStep || "Codex 正在执行中…") + '</span>' +
           '<span id="liveElapsed">' + elapsed + 's</span>' +
+          '<button type="button" class="stop-run-btn" id="stopRunBtn" title="中止当前运行中的 Codex 任务">■ 停止</button>' +
         '</div>'
       );
     }
 
     feed.innerHTML = parts.join("");
+    const stopRunBtn = document.getElementById("stopRunBtn");
+    if (stopRunBtn) {
+      stopRunBtn.addEventListener("click", async function() {
+        stopRunBtn.disabled = true;
+        stopRunBtn.textContent = "停止中…";
+        try {
+          const fetcher = (window.sidecar && window.sidecar.fetch) ? window.sidecar.fetch : fetch;
+          const qs = [];
+          const tKey = (lastData && lastData.selectedKey) ? lastData.selectedKey : getHostConvKey();
+          if (tKey) qs.push("key=" + encodeURIComponent(tKey));
+          const convKey = getHostConvKey();
+          if (convKey) qs.push("conv=" + encodeURIComponent(convKey));
+          if (st && st.workspace) qs.push("workspace=" + encodeURIComponent(st.workspace));
+          await fetcher("/api/stop" + (qs.length ? ("?" + qs.join("&")) : ""), { method: "POST" });
+        } catch (_) {}
+        lastFeedKey = "";
+        poll();
+      });
+    }
     const loadFullBtn = document.getElementById("loadFullBtn");
     if (loadFullBtn) {
       loadFullBtn.addEventListener("click", function() {

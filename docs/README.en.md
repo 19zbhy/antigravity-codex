@@ -265,6 +265,7 @@ antigravity-codex/
 - [crazyzhang277/codex-antigravity-bridge](https://github.com/crazyzhang277/codex-antigravity-bridge) — installer dry-run preview (`--dry-run` / `-DryRun`) and clean uninstall workflow.
 - [IlleJiViN/codex-antigravity-subagent](https://github.com/IlleJiViN/codex-antigravity-subagent) — independent community project disclaimer and `SECURITY.md` / `CHANGELOG.md` governance structure.
 - [basicmachines-co/basic-memory](https://github.com/basicmachines-co/basic-memory) — optional cross-agent long-term memory MCP recommended in [SHARED_WORKSPACE.md](./SHARED_WORKSPACE.md).
+- [xzha0637-design/token-tracker](https://github.com/xzha0637-design/token-tracker) — live `■ Stop` run-cancellation control in the sidecar console and `[P0 / P1 / P2]` tiered handoff context summarization when handing off long Codex sessions to pure Antigravity.
 
 ## Contact
 

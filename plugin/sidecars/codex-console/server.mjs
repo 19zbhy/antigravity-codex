@@ -1048,24 +1048,104 @@ function markWorkspaceExited(targetKey, requestedWs) {
   }
 }
 
-function extractCompactHistoryContext(sessionId) {
+function stripUserWrapper(rawText) {
+  let txt = String(rawText || "").trim();
+  if (/^#\s*(?:Files mentioned by the user|Context from my IDE setup)\s*:/m.test(txt)) {
+    const m = txt.match(/\n##\s*My request\s*:\s*\r?\n([\s\S]*)$/);
+    if (m) txt = m[1].trim();
+  }
+  return txt.replace(/\s+/g, " ").trim();
+}
+
+function readGitLiveSnapshot(workspacePath) {
+  if (!workspacePath || !fs.existsSync(workspacePath)) return "";
+  try {
+    const branch = execFileSync("git", ["-C", workspacePath, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8", timeout: 800, stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const st = execFileSync("git", ["-C", workspacePath, "status", "--short"], { encoding: "utf8", timeout: 800, stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const lines = st ? st.split(/\r?\n/).slice(0, 10) : [];
+    const stSummary = lines.length > 0 ? (`未提交改动(${lines.length}${st.split(/\r?\n/).length > 10 ? "+" : ""}): ` + lines.join("; ")) : "工作区干净";
+    return `Git 分支: ${branch || "HEAD"} | ${stSummary}`;
+  } catch {
+    return "";
+  }
+}
+
+function extractCompactHistoryContext(sessionId, opts = {}) {
   if (!sessionId) return { turns: 0, context: "" };
   const rolloutPath = findRolloutPath(sessionId);
   if (!rolloutPath) return { turns: 0, context: "" };
-  const parsed = parseRolloutFile(rolloutPath, false);
+  const isAgyOnly = Boolean(opts.isAgyOnly);
+  const parsed = parseRolloutFile(rolloutPath, isAgyOnly);
   if (!parsed || !Array.isArray(parsed.items)) return { turns: 0, context: "" };
   const dialogues = parsed.items.filter((it) => it && (it.kind === "user" || it.kind === "assistant") && it.text);
   if (dialogues.length === 0) return { turns: 0, context: "" };
+
+  // Tiered [P0/P1/P2] zero-memory-tax handoff when pure Antigravity takes over a long Codex conversation
+  if (isAgyOnly && dialogues.length > 8) {
+    const sections = [];
+    const users = dialogues.filter((it) => it.kind === "user");
+    const assistants = dialogues.filter((it) => it.kind === "assistant");
+    const touchedFiles = [];
+    const fileSeen = new Set();
+    for (const it of parsed.items) {
+      if (it && it.kind === "file" && it.summary) {
+        for (const p of String(it.summary).split(",")) {
+          const clean = p.trim();
+          if (clean && !fileSeen.has(clean)) {
+            fileSeen.add(clean);
+            touchedFiles.push(clean);
+          }
+        }
+      }
+    }
+
+    const p0 = ["[P0 初始目标与工作区实时状态]"];
+    if (users.length > 0) {
+      const firstQ = stripUserWrapper(users[0].text);
+      if (firstQ) p0.push("- 初始需求: " + (firstQ.length > 260 ? firstQ.slice(0, 260) + "…" : firstQ));
+    }
+    const gitSnap = readGitLiveSnapshot(opts.workspace || "");
+    if (gitSnap) p0.push("- " + gitSnap);
+    if (touchedFiles.length > 0) {
+      p0.push("- 会话涉及文件: " + touchedFiles.slice(-10).join(", "));
+    }
+    sections.push(p0.join("\n"));
+
+    const p1 = ["[P1 全部用户提问轨迹（共 " + users.length + " 条）]"];
+    let uBudget = 1600;
+    for (let idx = 0; idx < users.length; idx++) {
+      const uTxt = stripUserWrapper(users[idx].text);
+      if (!uTxt) continue;
+      const line = `${idx + 1}. ` + (uTxt.length > 140 ? uTxt.slice(0, 140) + "…" : uTxt);
+      if (line.length > uBudget && idx < users.length - 3) continue;
+      p1.push(line);
+      uBudget -= line.length;
+      if (uBudget <= 0 && idx < users.length - 3) {
+        p1.push("…（中间省略，仅保留末尾最新诉求）");
+        break;
+      }
+    }
+    p1.push("\n[P1 最近 5 轮 Codex 最终结论]");
+    let aBudget = 2200;
+    for (const a of assistants.slice(-5)) {
+      const aTxt = stripUserWrapper(a.text);
+      if (!aTxt) continue;
+      const row = "[Codex] " + (aTxt.length > 420 ? aTxt.slice(0, 420) + "…" : aTxt);
+      if (row.length > aBudget && p1.length > 2) break;
+      p1.push(row);
+      aBudget -= row.length;
+    }
+    sections.push(p1.join("\n"));
+
+    sections.push(`[P2 原始记录按需回查]\n- 完整对话数: ${dialogues.length} 条 | 本地文件: ${rolloutPath}`);
+    return { turns: dialogues.length, context: sections.join("\n\n") };
+  }
+
   const recent = dialogues.slice(-8);
   const lines = [];
   let budget = 2600;
   for (const it of recent) {
-    let txt = String(it.text || "").trim();
-    if (it.kind === "user" && /^#\s*(?:Files mentioned by the user|Context from my IDE setup)\s*:/m.test(txt)) {
-      const m = txt.match(/\n##\s*My request\s*:\s*\r?\n([\s\S]*)$/);
-      if (m) txt = m[1].trim();
-    }
-    txt = txt.replace(/\s+/g, " ").trim();
+    let txt = stripUserWrapper(it.text);
     if (!txt) continue;
     if (txt.length > 420) txt = txt.slice(0, 420) + "…";
     const row = (it.kind === "user" ? "[用户] " : "[Codex] ") + txt;
@@ -1101,7 +1181,7 @@ function bindConversation(params) {
     const sessionTitle = String(params.session_title || "").trim();
     const project = String(params.project || "").trim() || (normWs ? path.basename(normWs) : "当前工作区");
     const bindingId = "bind-" + Date.now() + "-" + process.pid;
-    const hist = extractCompactHistoryContext(sessionId);
+    const hist = extractCompactHistoryContext(sessionId, { workspace: normWs || wsRaw, isAgyOnly: isAgOnly });
 
     runs[targetKey] = {
       status: "ready",
@@ -1191,6 +1271,77 @@ function renameConversation(params) {
   }
 }
 
+function stopRunningTask(params) {
+  try {
+    const key = String(params.key || "").trim();
+    const conv = String(params.conv || "").trim();
+    const ws = normalizeWsKey(params.workspace || "");
+    const store = readStatusStore();
+    const runs = store.runs || {};
+
+    // Locate the active running entry (either directly keyed or a running child whose conv_id matches)
+    let runKey = "";
+    if (key && runs[key] && runs[key].status === "running") {
+      runKey = key;
+    } else if (conv && runs[conv] && runs[conv].status === "running") {
+      runKey = conv;
+    } else {
+      const parentKey = key || conv;
+      for (const [k, v] of Object.entries(runs)) {
+        if (!v || typeof v !== "object" || v.status !== "running") continue;
+        if (parentKey && String(v.conv_id || "").trim() === parentKey) {
+          runKey = k;
+          break;
+        }
+        if (!parentKey && ws && normalizeWsKey(v.ws_key || v.workspace) === ws) {
+          runKey = k;
+          break;
+        }
+      }
+    }
+    if (!runKey || !runs[runKey]) {
+      return { ok: false, notFound: true, error: "No running Codex task found" };
+    }
+    const entry = runs[runKey];
+    const pid = Number(entry.runner_pid || 0);
+    let killed = false;
+    if (Number.isInteger(pid) && pid > 1 && pid !== process.pid) {
+      if (process.platform === "win32") {
+        try {
+          execFileSync("taskkill", ["/T", "/F", "/PID", String(pid)], { stdio: "ignore", timeout: 3000 });
+          killed = true;
+        } catch {}
+      } else {
+        let cmdline = "";
+        try {
+          cmdline = execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8", timeout: 1500 }).trim();
+        } catch {}
+        if (/run-codex|codex/i.test(cmdline)) {
+          try { execFileSync("pkill", ["-TERM", "-P", String(pid)], { stdio: "ignore", timeout: 1500 }); } catch {}
+          try { process.kill(pid, "SIGTERM"); killed = true; } catch {}
+        }
+      }
+    }
+    const now = Math.floor(Date.now() / 1000);
+    entry.status = "error";
+    entry.exit_code = 130;
+    entry.finished_at = now;
+    entry.updated_at = now;
+    entry.runner_pid = null;
+    entry.summary_preview = "已由用户在控制台手动中止。";
+    const runningKeys = Object.keys(runs).filter((k) => runs[k] && runs[k].status === "running");
+    const activeKey = runningKeys.length > 0 ? runningKeys[0] : (entry.conv_id || runKey);
+    const out = { schema_version: 2, active_key: activeKey, updated_at: now, runs };
+    fs.mkdirSync(path.dirname(STATUS_FILE), { recursive: true });
+    const tmp = STATUS_FILE + ".tmp." + process.pid;
+    fs.writeFileSync(tmp, JSON.stringify(out, null, 2), "utf8");
+    fs.renameSync(tmp, STATUS_FILE);
+    return { ok: true, key: runKey, killed };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+}
+
 async function start() {
   if (process.env.ANTIGRAVITY_LS_ADDRESS && process.env.ANTIGRAVITY_CSRF_TOKEN && process.env.ANTIGRAVITY_SIDECAR_WEB_PORT) {
     const { SidecarApp } = await import("sidecar_sdk");
@@ -1204,6 +1355,7 @@ async function start() {
     }, "GET");
     app.api("/api/bind", async (req) => bindConversation(extractQueryParams(req)), "POST");
     app.api("/api/rename", async (req) => renameConversation(extractQueryParams(req)), "POST");
+    app.api("/api/stop", async (req) => stopRunningTask(extractQueryParams(req)), "POST");
     app.api("/api/exit", async (req) => {
       const { key, workspace } = extractQueryParams(req);
       return markWorkspaceExited(key, workspace);
@@ -1258,6 +1410,18 @@ async function start() {
       }
       const out = renameConversation(extractQueryParams(req));
       const statusCode = out.notFound ? 404 : (out.ok ? 200 : 400);
+      res.writeHead(statusCode, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(JSON.stringify(out));
+      return;
+    }
+    if (urlPath === "/api/stop" || urlPath.endsWith("/api/stop")) {
+      if (req.method !== "POST") {
+        res.writeHead(405, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ ok: false, error: "Method Not Allowed" }));
+        return;
+      }
+      const out = stopRunningTask(extractQueryParams(req));
+      const statusCode = out.notFound ? 404 : (out.ok ? 200 : 500);
       res.writeHead(statusCode, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
       res.end(JSON.stringify(out));
       return;
