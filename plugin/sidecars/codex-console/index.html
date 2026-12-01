@@ -951,7 +951,11 @@
     }
 
     if (items.length === 0 && !isRunning) {
-      parts.push('<div class="feed-empty">当前会话尚无对话记录。<br/>在左侧发送需求后，这里将实时同步 Codex 的历史对话与正式进度。</div>');
+      if (transcript && transcript.source === "missing_local") {
+        parts.push('<div class="feed-empty">该旧对话的历史正文目前保存在 Codex 云端，本地尚未缓存。<br/>在 <b>Codex 桌面版</b> 点开一次该对话即可自动下载，右侧监控会在 2 秒内自动加载全部记录。</div>');
+      } else {
+        parts.push('<div class="feed-empty">当前会话尚无对话记录。<br/>在左侧发送需求后，这里将实时同步 Codex 的历史对话与正式进度。</div>');
+      }
     } else {
       let pendingOps = [];
       function flushOps() {
@@ -1792,6 +1796,38 @@
     if (activeView) activeView.style.display = "none";
     if (exitedView) exitedView.style.display = "none";
     if (applyingView) applyingView.style.display = "flex";
+
+    // Instant local bind (<50ms) so transcript renders immediately without waiting 10-16s for left-side chat
+    (async function() {
+      try {
+        const fetcher = (window.sidecar && window.sidecar.fetch) ? window.sidecar.fetch : fetch;
+        const bindWs = (pVal === "__current__")
+          ? hostWorkspaceUri
+          : (pVal === "__unassigned__" ? (cfgState.sessionCwd || hostWorkspaceUri) : pVal);
+        const projLabel = (pVal === "__current__")
+          ? ""
+          : (pVal === "__unassigned__" ? "项目外独立对话" : (cfgState.projectName || ""));
+        const qs = [];
+        const convKey = getHostConvKey();
+        if (convKey) qs.push("conv=" + encodeURIComponent(convKey));
+        if (bindWs) qs.push("workspace=" + encodeURIComponent(bindWs));
+        if (projLabel) qs.push("project=" + encodeURIComponent(projLabel));
+        if (sid) qs.push("session_id=" + encodeURIComponent(sid));
+        if (sid && cfgState.sessionTitle) qs.push("session_title=" + encodeURIComponent(cfgState.sessionTitle));
+        if (mVal) qs.push("model=" + encodeURIComponent(mVal));
+        if (mVal !== "antigravity-only" && cfgState.effort) qs.push("effort=" + encodeURIComponent(cfgState.effort));
+        if (mVal !== "antigravity-only" && cfgState.tier) qs.push("tier=" + encodeURIComponent(cfgState.tier));
+        const res = await fetcher("/api/bind" + (qs.length ? ("?" + qs.join("&")) : ""), { method: "POST" });
+        const payload = (res && res.ok) ? await res.json() : null;
+        if (payload && payload.ok) {
+          applyingStartedAt = 0;
+          applyingPrevUpdatedAt = 0;
+          lastFeedKey = "";
+          poll();
+        }
+      } catch (_) {}
+    })();
+
     sendToChat(e.currentTarget, parts.join(" "));
   });
 

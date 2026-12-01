@@ -609,7 +609,7 @@ function buildTranscript(state, fullMode = false) {
 
   return {
     sessionId,
-    source: "none",
+    source: sessionId ? "missing_local" : "none",
     totalCount: 0,
     truncated: false,
     liveStep: state.status === "running" ? (liveStep || "Codex 正在启动并读取工作区…") : "",
@@ -618,10 +618,24 @@ function buildTranscript(state, fullMode = false) {
 }
 
 function extractQueryParams(req) {
+  const empty = { workspace: "", key: "", conv: "", all: "", full: "", project: "", session_id: "", session_title: "", model: "", effort: "", tier: "" };
   try {
     if (req && typeof req === "object") {
       if (req.query && typeof req.query === "object") {
-        return { workspace: req.query.workspace || "", key: req.query.key || "", conv: req.query.conv || "", all: req.query.all || "", full: req.query.full || "" };
+        const q = req.query;
+        return {
+          workspace: q.workspace || "",
+          key: q.key || "",
+          conv: q.conv || "",
+          all: q.all || "",
+          full: q.full || "",
+          project: q.project || "",
+          session_id: q.session_id || "",
+          session_title: q.session_title || "",
+          model: q.model || "",
+          effort: q.effort || "",
+          tier: q.tier || "",
+        };
       }
       if (typeof req.url === "string") {
         const u = new URL(req.url, "http://127.0.0.1");
@@ -631,20 +645,33 @@ function extractQueryParams(req) {
           conv: u.searchParams.get("conv") || "",
           all: u.searchParams.get("all") || "",
           full: u.searchParams.get("full") || "",
+          project: u.searchParams.get("project") || "",
+          session_id: u.searchParams.get("session_id") || "",
+          session_title: u.searchParams.get("session_title") || "",
+          model: u.searchParams.get("model") || "",
+          effort: u.searchParams.get("effort") || "",
+          tier: u.searchParams.get("tier") || "",
         };
       }
       // Antigravity sidecar_sdk passes a flat object merged from URL searchParams & JSON body
+      const s = (v) => (typeof v === "string" ? v : "");
       return {
-        workspace: typeof req.workspace === "string" ? req.workspace : "",
-        key: typeof req.key === "string" ? req.key : "",
-        conv: typeof req.conv === "string" ? req.conv : "",
+        workspace: s(req.workspace),
+        key: s(req.key),
+        conv: s(req.conv),
         all: typeof req.all === "string" ? req.all : (req.all === true ? "1" : ""),
         full: typeof req.full === "string" ? req.full : (req.full === true ? "1" : ""),
+        project: s(req.project),
+        session_id: s(req.session_id),
+        session_title: s(req.session_title),
+        model: s(req.model),
+        effort: s(req.effort),
+        tier: s(req.tier),
       };
     }
-    return { workspace: "", key: "", conv: "", all: "", full: "" };
+    return empty;
   } catch {
-    return { workspace: "", key: "", conv: "", all: "", full: "" };
+    return empty;
   }
 }
 
@@ -944,6 +971,62 @@ function markWorkspaceExited(targetKey, requestedWs) {
   }
 }
 
+function bindConversation(params) {
+  try {
+    const conv = String(params.conv || "").trim();
+    const wsRaw = String(params.workspace || "").trim();
+    const normWs = normalizeWsKey(wsRaw);
+    const targetKey = conv || normWs;
+    if (!targetKey) {
+      return { ok: false, error: "Missing conversation id or workspace" };
+    }
+    const store = readStatusStore();
+    const runs = store.runs || {};
+    const existing = runs[targetKey];
+    if (existing && typeof existing === "object" && (existing.status === "running" || hasRunningChildTask(runs, targetKey, existing))) {
+      return { ok: false, running: true, error: "Task is still running" };
+    }
+    const now = Math.floor(Date.now() / 1000);
+    const defaults = readTomlDefaults();
+    const model = String(params.model || "").trim() || defaults.model || "";
+    const isAgOnly = model === "antigravity-only";
+    const effort = isAgOnly ? "" : (String(params.effort || "").trim() || defaults.effort || "medium");
+    const tier = isAgOnly ? "" : (String(params.tier || "").trim() || defaults.tier || "priority");
+    const sessionId = String(params.session_id || "").trim();
+    const sessionTitle = String(params.session_title || "").trim();
+    const project = String(params.project || "").trim() || (normWs ? path.basename(normWs) : "当前工作区");
+    const bindingId = "bind-" + Date.now() + "-" + process.pid;
+
+    runs[targetKey] = {
+      status: "ready",
+      mode: sessionId ? "resume" : "locked",
+      workspace: normWs || wsRaw,
+      ws_key: normWs || wsRaw,
+      project,
+      session_id: sessionId,
+      session_title: sessionTitle,
+      model,
+      effort,
+      tier,
+      binding_id: bindingId,
+      started_at: now,
+      updated_at: now,
+      finished_at: now,
+    };
+
+    const runningKeys = Object.keys(runs).filter((k) => runs[k] && runs[k].status === "running");
+    const activeKey = runningKeys.length > 0 ? runningKeys[0] : targetKey;
+    const out = { schema_version: 2, active_key: activeKey, updated_at: now, runs };
+    fs.mkdirSync(path.dirname(STATUS_FILE), { recursive: true });
+    const tmp = STATUS_FILE + ".tmp." + process.pid;
+    fs.writeFileSync(tmp, JSON.stringify(out, null, 2), "utf8");
+    fs.renameSync(tmp, STATUS_FILE);
+    return { ok: true, key: targetKey, binding_id: bindingId };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+}
+
 async function start() {
   if (process.env.ANTIGRAVITY_LS_ADDRESS && process.env.ANTIGRAVITY_CSRF_TOKEN && process.env.ANTIGRAVITY_SIDECAR_WEB_PORT) {
     const { SidecarApp } = await import("sidecar_sdk");
@@ -955,6 +1038,7 @@ async function start() {
       const { workspace, all } = extractQueryParams(req);
       return readPickerSessions(workspace, all);
     }, "GET");
+    app.api("/api/bind", async (req) => bindConversation(extractQueryParams(req)), "POST");
     app.api("/api/exit", async (req) => {
       const { key, workspace } = extractQueryParams(req);
       return markWorkspaceExited(key, workspace);
@@ -987,6 +1071,18 @@ async function start() {
       const { workspace, all } = extractQueryParams(req);
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
       res.end(JSON.stringify(readPickerSessions(workspace, all)));
+      return;
+    }
+    if (urlPath === "/api/bind" || urlPath.endsWith("/api/bind")) {
+      if (req.method !== "POST") {
+        res.writeHead(405, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ ok: false, error: "Method Not Allowed" }));
+        return;
+      }
+      const out = bindConversation(extractQueryParams(req));
+      const statusCode = out.running ? 409 : (out.ok ? 200 : 400);
+      res.writeHead(statusCode, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(JSON.stringify(out));
       return;
     }
     if (urlPath === "/api/exit" || urlPath.endsWith("/api/exit")) {
