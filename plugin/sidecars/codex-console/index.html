@@ -2241,7 +2241,7 @@
     const el = document.getElementById("cfgSelectionSummary");
     if (!el) return;
     if (cfgState.projectValue === "__current__") {
-      el.textContent = "· 当前工作区";
+      el.textContent = "· 新建对话（不归属项目）";
     } else if (cfgState.projectValue === "__unassigned__") {
       el.textContent = cfgState.sessionTitle ? ("· 独立对话：" + cfgState.sessionTitle) : "· 项目外独立对话";
     } else if (cfgState.sessionId) {
@@ -2273,8 +2273,8 @@
     html.push(
       '<div class="cfg-group">' +
         '<button type="button" class="cfg-group-head' + curActive + '" data-kind="current">' +
-          '<span class="cfg-session-title">使用当前工作区</span>' +
-          '<span class="cfg-group-badge">新建对话</span>' +
+          '<span class="cfg-session-title">+ 新建对话</span>' +
+          '<span class="cfg-group-badge">独立 · 不归属项目</span>' +
         '</button>' +
       '</div>'
     );
@@ -2622,7 +2622,8 @@
     const pVal = cfgState.projectValue;
     const sid = (pVal !== "__current__") ? cfgState.sessionId : "";
     if (pVal === "__current__") {
-      parts.push('项目="使用当前工作区"');
+      parts.push('项目="新建独立对话（不归属 Codex 项目）"');
+      parts.push('会话="新建对话"');
     } else if (pVal === "__unassigned__") {
       if (cfgState.sessionCwd) parts.push('路径="' + cfgState.sessionCwd + '"');
       if (sid) parts.push('会话ID="' + sid + '"');
@@ -2655,7 +2656,7 @@
     applyingStartedAt = Math.floor(Date.now() / 1000);
     applyingPrevUpdatedAt = (lastData && lastData.state && lastData.state.status !== "exited") ? (lastData.state.updated_at || 0) : 0;
     if (applyingKv) {
-      const projLabel = (pVal === "__current__") ? "使用当前工作区" : (pVal === "__unassigned__" ? "项目外独立对话" : (cfgState.projectName || pVal));
+      const projLabel = (pVal === "__current__") ? "独立对话（不归属项目）" : (pVal === "__unassigned__" ? "项目外独立对话" : (cfgState.projectName || pVal));
       const sessLabel = sid ? (cfgState.sessionTitle || sid.slice(0, 8)) : "新建对话";
       applyingKv.innerHTML =
         '<span class="k">项目</span><span class="v">' + esc(projLabel) + '</span>' +
@@ -2682,7 +2683,7 @@
           ? hostWorkspaceUri
           : (pVal === "__unassigned__" ? (cfgState.sessionCwd || hostWorkspaceUri) : pVal);
         const projLabel = (pVal === "__current__")
-          ? ""
+          ? "独立对话（不归属项目）"
           : (pVal === "__unassigned__" ? "项目外独立对话" : (cfgState.projectName || ""));
         const qs = [];
         const convKey = getHostConvKey();
