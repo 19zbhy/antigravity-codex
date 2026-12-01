@@ -637,7 +637,7 @@ function buildTranscript(state, fullMode = false) {
 }
 
 function extractQueryParams(req) {
-  const empty = { workspace: "", key: "", conv: "", all: "", full: "", project: "", session_id: "", session_title: "", model: "", effort: "", tier: "" };
+  const empty = { workspace: "", key: "", conv: "", all: "", full: "", project: "", session_id: "", session_title: "", model: "", effort: "", tier: "", title: "" };
   try {
     if (req && typeof req === "object") {
       if (req.query && typeof req.query === "object") {
@@ -654,6 +654,7 @@ function extractQueryParams(req) {
           model: q.model || "",
           effort: q.effort || "",
           tier: q.tier || "",
+          title: q.title || "",
         };
       }
       if (typeof req.url === "string") {
@@ -670,6 +671,7 @@ function extractQueryParams(req) {
           model: u.searchParams.get("model") || "",
           effort: u.searchParams.get("effort") || "",
           tier: u.searchParams.get("tier") || "",
+          title: u.searchParams.get("title") || "",
         };
       }
       // Antigravity sidecar_sdk passes a flat object merged from URL searchParams & JSON body
@@ -686,6 +688,7 @@ function extractQueryParams(req) {
         model: s(req.model),
         effort: s(req.effort),
         tier: s(req.tier),
+        title: s(req.title),
       };
     }
     return empty;
@@ -894,12 +897,67 @@ function readPickerSessions(workspacePath, modeFlag) {
   return { sessions: [] };
 }
 
+function renameSessionInDb(sessionId, newTitle) {
+  if (!sessionId || !newTitle || !fs.existsSync(STATE_DB)) return { ok: false, updated: 0 };
+  const pyCode = [
+    "import json, sqlite3, sys",
+    "db, sid, title = sys.argv[1], sys.argv[2], sys.argv[3]",
+    "conn = sqlite3.connect(db, timeout=3.0)",
+    "conn.execute('PRAGMA busy_timeout = 3000')",
+    "cols = {r[1] for r in conn.execute('PRAGMA table_info(threads)').fetchall()}",
+    "updated = 0",
+    "if 'name' in cols:",
+    "  cur = conn.execute('UPDATE threads SET name = ? WHERE id = ?', (title, sid))",
+    "  updated = cur.rowcount or 0",
+    "  conn.commit()",
+    "elif 'title' in cols:",
+    "  cur = conn.execute('UPDATE threads SET title = ? WHERE id = ?', (title, sid))",
+    "  updated = cur.rowcount or 0",
+    "  conn.commit()",
+    "conn.close()",
+    "print(json.dumps({'ok': True, 'updated': updated}))",
+  ].join("\n");
+  for (const pyBin of (process.platform === "win32" ? ["python", "python3"] : ["python3", "/usr/bin/python3"])) {
+    try {
+      const res = execFileSync(pyBin, ["-c", pyCode, STATE_DB, sessionId, newTitle], { encoding: "utf8", timeout: 4000, cwd: os.homedir() });
+      const parsed = JSON.parse(res.trim() || "{}");
+      if (parsed.ok) {
+        cachedOptionsAt = 0;
+        return { ok: true, updated: parsed.updated || 0 };
+      }
+    } catch {}
+  }
+  return { ok: false, updated: 0 };
+}
+
+function syncPendingCustomTitle(store, selectedKey, state) {
+  try {
+    if (!selectedKey || !state || !state.session_id || !state.custom_title) return;
+    if (state.custom_title_synced_sid === state.session_id) return;
+    const dbRes = renameSessionInDb(state.session_id, state.custom_title);
+    if (dbRes.ok && dbRes.updated > 0) {
+      const runs = store.runs || {};
+      if (runs[selectedKey] && typeof runs[selectedKey] === "object") {
+        runs[selectedKey].custom_title_synced_sid = state.session_id;
+        runs[selectedKey].session_title = state.custom_title;
+        state.custom_title_synced_sid = state.session_id;
+        state.session_title = state.custom_title;
+        const out = { schema_version: 2, active_key: store.active_key || selectedKey, updated_at: Math.floor(Date.now() / 1000), runs };
+        const tmp = STATUS_FILE + ".tmp." + process.pid;
+        fs.writeFileSync(tmp, JSON.stringify(out, null, 2), "utf8");
+        fs.renameSync(tmp, STATUS_FILE);
+      }
+    }
+  } catch {}
+}
+
 async function buildPayload(req) {
   const { workspace, key, conv, full } = extractQueryParams(req);
   const auth = await checkCodexAuth();
   const defaults = readTomlDefaults();
   const store = readStatusStore();
   const selected = selectStateFromStore(store, workspace, key, conv);
+  syncPendingCustomTitle(store, selected.selectedKey, selected.state);
   const transcript = buildTranscript(selected.state, full === "1" || full === "true");
   return {
     now: Math.floor(Date.now() / 1000),
@@ -1051,6 +1109,7 @@ function bindConversation(params) {
       workspace: normWs || wsRaw,
       ws_key: normWs || wsRaw,
       project,
+      project_name: project,
       session_id: sessionId,
       session_title: sessionTitle,
       model,
@@ -1082,6 +1141,56 @@ function bindConversation(params) {
   }
 }
 
+function renameConversation(params) {
+  try {
+    const newTitle = String(params.title || "").replace(/\s+/g, " ").trim().slice(0, 80);
+    if (!newTitle) return { ok: false, error: "Title cannot be empty" };
+    const key = String(params.key || "").trim();
+    const conv = String(params.conv || "").trim();
+    const ws = normalizeWsKey(params.workspace || "");
+    const store = readStatusStore();
+    const runs = store.runs || {};
+    let targetKey = key && runs[key] ? key : (conv && runs[conv] ? conv : (ws && runs[ws] ? ws : ""));
+    if (!targetKey && ws) {
+      for (const k of Object.keys(runs)) {
+        const e = runs[k];
+        if (e && e.status !== "exited" && normalizeWsKey(e.ws_key || e.workspace) === ws) {
+          targetKey = k;
+          break;
+        }
+      }
+    }
+    if (!targetKey || !runs[targetKey]) {
+      return { ok: false, notFound: true, error: "Active binding not found" };
+    }
+    const entry = runs[targetKey];
+    const now = Math.floor(Date.now() / 1000);
+    entry.session_title = newTitle;
+    entry.custom_title = newTitle;
+    entry.updated_at = now;
+    let dbUpdated = false;
+    if (entry.session_id) {
+      const dbRes = renameSessionInDb(entry.session_id, newTitle);
+      if (dbRes.ok && dbRes.updated > 0) {
+        entry.custom_title_synced_sid = entry.session_id;
+        dbUpdated = true;
+      } else {
+        entry.custom_title_synced_sid = "";
+      }
+    } else {
+      entry.custom_title_synced_sid = "";
+    }
+    const out = { schema_version: 2, active_key: store.active_key || targetKey, updated_at: now, runs };
+    fs.mkdirSync(path.dirname(STATUS_FILE), { recursive: true });
+    const tmp = STATUS_FILE + ".tmp." + process.pid;
+    fs.writeFileSync(tmp, JSON.stringify(out, null, 2), "utf8");
+    fs.renameSync(tmp, STATUS_FILE);
+    return { ok: true, key: targetKey, title: newTitle, dbUpdated };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+}
+
 async function start() {
   if (process.env.ANTIGRAVITY_LS_ADDRESS && process.env.ANTIGRAVITY_CSRF_TOKEN && process.env.ANTIGRAVITY_SIDECAR_WEB_PORT) {
     const { SidecarApp } = await import("sidecar_sdk");
@@ -1094,6 +1203,7 @@ async function start() {
       return readPickerSessions(workspace, all);
     }, "GET");
     app.api("/api/bind", async (req) => bindConversation(extractQueryParams(req)), "POST");
+    app.api("/api/rename", async (req) => renameConversation(extractQueryParams(req)), "POST");
     app.api("/api/exit", async (req) => {
       const { key, workspace } = extractQueryParams(req);
       return markWorkspaceExited(key, workspace);
@@ -1136,6 +1246,18 @@ async function start() {
       }
       const out = bindConversation(extractQueryParams(req));
       const statusCode = out.running ? 409 : (out.ok ? 200 : 400);
+      res.writeHead(statusCode, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(JSON.stringify(out));
+      return;
+    }
+    if (urlPath === "/api/rename" || urlPath.endsWith("/api/rename")) {
+      if (req.method !== "POST") {
+        res.writeHead(405, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ ok: false, error: "Method Not Allowed" }));
+        return;
+      }
+      const out = renameConversation(extractQueryParams(req));
+      const statusCode = out.notFound ? 404 : (out.ok ? 200 : 400);
       res.writeHead(statusCode, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
       res.end(JSON.stringify(out));
       return;

@@ -493,6 +493,70 @@
   }
   .kv .k { color: var(--ink-soft); }
   .kv .v { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .kv-session-wrap {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+  .kv-session-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .rename-icon-btn {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ink-soft);
+    border-radius: 5px;
+    padding: 0 4px;
+    font-size: 11.5px;
+    line-height: 1.3;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: all 0.12s ease;
+  }
+  .rename-icon-btn:hover {
+    border-color: var(--sel-border);
+    background: var(--sel-bg);
+    color: var(--sel-ink);
+  }
+  .rename-inline {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    width: 100%;
+  }
+  .rename-input {
+    flex: 1;
+    min-width: 0;
+    border: 1px solid var(--sel-border);
+    background: var(--bg);
+    color: var(--ink);
+    border-radius: 6px;
+    padding: 2px 6px;
+    font-size: 11.5px;
+    font-family: inherit;
+    outline: none;
+  }
+  .rename-btn {
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink);
+    border-radius: 6px;
+    padding: 2px 6px;
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .rename-btn.save {
+    background: var(--cta);
+    border-color: var(--cta);
+    color: var(--cta-fg);
+  }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; }
 
   .actions { display: flex; gap: 7px; }
@@ -969,6 +1033,7 @@
   let cfgInitializedForEmpty = false;
   let applyingStartedAt = 0;
   let applyingPrevUpdatedAt = 0;
+  let renamingSession = false;
   let pollSeq = 0;
   let workspaceEpoch = 0;
   let hostWorkspaceReady = !(window.sidecar && typeof window.sidecar.getWorkspaceUris === "function");
@@ -1482,18 +1547,31 @@
 
     const opPill = document.getElementById("opPill");
     const projectKv = document.getElementById("projectKv");
-    if (st.workspace || st.project_name) {
+    if (st.workspace || st.project_name || st.project) {
       opPill.className = agyMissingHistory ? "pill amber" : "pill green";
       const label = isAgyOnly ? (agyMissingHistory ? "未导入历史" : "纯 Antigravity") : (MODE_LABEL_MAP[st.mode] || (st.session_id ? "原位续聊" : "新对话"));
       opPill.textContent = label;
-      const sidShort = st.session_id ? st.session_id.slice(0, 12) + "…" : "";
-      const sessionDisplay = st.session_title
-        ? esc(st.session_title)
-        : (sidShort ? '<span class="mono">' + esc(sidShort) + '</span>' : "新建对话");
-      projectKv.innerHTML =
-        '<span class="k">项目</span><span class="v" title="' + esc(st.workspace || "") + '">' + esc(st.project_name || st.workspace) + '</span>' +
-        '<span class="k">会话</span><span class="v" title="' + esc(st.session_id || "") + '">' + sessionDisplay + '</span>';
+      if (!renamingSession) {
+        const sidShort = st.session_id ? st.session_id.slice(0, 12) + "…" : "";
+        const sessionDisplay = st.session_title
+          ? esc(st.session_title)
+          : (sidShort ? '<span class="mono">' + esc(sidShort) + '</span>' : "新建对话");
+        const projDisplay = st.project_name || st.project || st.workspace;
+        projectKv.innerHTML =
+          '<span class="k">项目</span><span class="v" title="' + esc(st.workspace || "") + '">' + esc(projDisplay) + '</span>' +
+          '<span class="k">会话</span><span class="v kv-session-wrap" title="' + esc(st.session_id || "") + '">' +
+            '<span class="kv-session-text">' + sessionDisplay + '</span>' +
+            '<button type="button" class="rename-icon-btn" id="renameSessionBtn" title="重命名当前 Codex 会话（新建与已有对话均支持）">✎</button>' +
+          '</span>';
+        const rBtn = document.getElementById("renameSessionBtn");
+        if (rBtn) {
+          rBtn.addEventListener("click", function() {
+            openInlineRename(st.session_title || "");
+          });
+        }
+      }
     } else {
+      renamingSession = false;
       opPill.className = "pill gray";
       opPill.textContent = "未绑定";
       projectKv.innerHTML = '<span class="k">状态</span><span class="v">在对话中输入 /codex 选定项目后将立即同步</span>';
@@ -1545,6 +1623,64 @@
     renderFeed(st, data.transcript);
   }
 
+  function openInlineRename(initialTitle) {
+    const projectKv = document.getElementById("projectKv");
+    const st = lastData && lastData.state;
+    if (!projectKv || !st) return;
+    renamingSession = true;
+    const projDisplay = st.project_name || st.project || st.workspace || "";
+    projectKv.innerHTML =
+      '<span class="k">项目</span><span class="v" title="' + esc(st.workspace || "") + '">' + esc(projDisplay) + '</span>' +
+      '<span class="k">会话</span><span class="v">' +
+        '<span class="rename-inline">' +
+          '<input type="text" class="rename-input" id="renameInput" maxlength="80" placeholder="输入会话名称…" value="' + esc(initialTitle || "") + '" />' +
+          '<button type="button" class="rename-btn save" id="renameSaveBtn">保存</button>' +
+          '<button type="button" class="rename-btn" id="renameCancelBtn">取消</button>' +
+        '</span>' +
+      '</span>';
+    const input = document.getElementById("renameInput");
+    const saveBtn = document.getElementById("renameSaveBtn");
+    const cancelBtn = document.getElementById("renameCancelBtn");
+    if (input) {
+      input.focus();
+      input.select();
+    }
+    function cancel() {
+      renamingSession = false;
+      if (lastData) render(lastData);
+    }
+    async function save() {
+      const val = input ? input.value.trim() : "";
+      if (!val) { cancel(); return; }
+      if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = "…"; }
+      try {
+        const fetcher = (window.sidecar && window.sidecar.fetch) ? window.sidecar.fetch : fetch;
+        const qs = ["title=" + encodeURIComponent(val)];
+        const tKey = (lastData && lastData.selectedKey) ? lastData.selectedKey : getHostConvKey();
+        if (tKey) qs.push("key=" + encodeURIComponent(tKey));
+        const convKey = getHostConvKey();
+        if (convKey) qs.push("conv=" + encodeURIComponent(convKey));
+        if (st.workspace) qs.push("workspace=" + encodeURIComponent(st.workspace));
+        const res = await fetcher("/api/rename?" + qs.join("&"), { method: "POST" });
+        const payload = (res && res.ok) ? await res.json() : null;
+        if (payload && payload.ok) {
+          st.session_title = payload.title || val;
+        }
+      } catch (_) {}
+      renamingSession = false;
+      if (lastData) render(lastData);
+      poll();
+    }
+    if (cancelBtn) cancelBtn.addEventListener("click", cancel);
+    if (saveBtn) saveBtn.addEventListener("click", save);
+    if (input) {
+      input.addEventListener("keydown", function(ev) {
+        if (ev.key === "Enter") { ev.preventDefault(); save(); }
+        else if (ev.key === "Escape") { ev.preventDefault(); cancel(); }
+      });
+    }
+  }
+
   function getHostConvKey() {
     return (window.sidecar && window.sidecar.conversationId) ? ("conv-" + window.sidecar.conversationId) : "";
   }
@@ -1555,6 +1691,7 @@
     loadFullTranscript = false;
     cfgInitializedForEmpty = false;
     applyingStartedAt = 0;
+    renamingSession = false;
     const feed = document.getElementById("feed");
     if (feed) feed.innerHTML = "";
     const activeView = document.getElementById("activeView");
