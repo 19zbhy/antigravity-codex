@@ -172,11 +172,16 @@
     color: var(--sel-ink);
     font-weight: 600;
   }
-  .cfg-antigravity-btn {
+  .cfg-mode-seg {
+    display: grid;
+    grid-template-columns: 1fr 1.35fr;
+    gap: 5px;
+    margin-bottom: 5px;
+  }
+  .cfg-mode-seg .cfg-chip {
     width: 100%;
     text-align: center;
-    padding: 5px 10px;
-    margin-bottom: 5px;
+    padding: 5px 8px;
   }
   .cfg-model-cols {
     display: grid;
@@ -2157,9 +2162,11 @@
   };
 
   function syncCodexFieldsVisibility() {
+    const isAgy = cfgState.model === "antigravity-only";
     const codexRow = document.getElementById("cfgCodexRow");
-    if (!codexRow) return;
-    codexRow.style.display = (cfgState.model === "antigravity-only") ? "none" : "grid";
+    if (codexRow) codexRow.style.display = isAgy ? "none" : "grid";
+    const colsWrap = document.getElementById("cfgModelColsWrap");
+    if (colsWrap) colsWrap.style.display = isAgy ? "none" : "grid";
   }
 
   function renderChipGroup(containerId, items, currentValue, onSelect) {
@@ -2388,6 +2395,8 @@
         });
       }
 
+      const isAgy = cfgState.model === "antigravity-only";
+      if (!isAgy && cfgState.model) cfgState.lastCodexModel = cfgState.model;
       const colsHtml = families.map(function(f) {
         const btnsHtml = f.items.map(function(it) {
           const active = (cfgState.model === it.slug) ? " active" : "";
@@ -2398,13 +2407,32 @@
       }).join("");
 
       modelArea.innerHTML =
-        '<button type="button" class="cfg-chip cfg-antigravity-btn' + agActive + '" data-model="antigravity-only">仅继承上下文 · 纯 Antigravity</button>' +
-        (colsHtml ? ('<div class="cfg-model-cols">' + colsHtml + '</div>') : '');
+        '<div class="cfg-mode-seg">' +
+          '<button type="button" class="cfg-chip' + (!isAgy ? " active" : "") + '" data-mode-toggle="codex">Codex 协同</button>' +
+          '<button type="button" class="cfg-chip' + (isAgy ? " active" : "") + '" data-mode-toggle="antigravity-only">仅继承上下文 · 纯 Antigravity</button>' +
+        '</div>' +
+        (colsHtml ? ('<div class="cfg-model-cols" id="cfgModelColsWrap" style="display:' + (isAgy ? 'none' : 'grid') + ';">' + colsHtml + '</div>') : '');
+
+      const modeBtns = modelArea.querySelectorAll("button[data-mode-toggle]");
+      for (let i = 0; i < modeBtns.length; i++) {
+        modeBtns[i].addEventListener("click", function(ev) {
+          const nextMode = ev.currentTarget.getAttribute("data-mode-toggle");
+          if (nextMode === "antigravity-only") {
+            if (cfgState.model && cfgState.model !== "antigravity-only") cfgState.lastCodexModel = cfgState.model;
+            cfgState.model = "antigravity-only";
+          } else {
+            cfgState.model = cfgState.lastCodexModel || defModel || (modelsList[0] ? modelsList[0].slug : "");
+          }
+          renderAllCfgChips();
+          syncCodexFieldsVisibility();
+        });
+      }
 
       const mBtns = modelArea.querySelectorAll("button[data-model]");
       for (let i = 0; i < mBtns.length; i++) {
         mBtns[i].addEventListener("click", function(ev) {
           cfgState.model = ev.currentTarget.getAttribute("data-model") || "";
+          cfgState.lastCodexModel = cfgState.model;
           renderAllCfgChips();
           syncCodexFieldsVisibility();
         });
