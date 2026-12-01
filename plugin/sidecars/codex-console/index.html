@@ -560,8 +560,9 @@
       <select class="cfg-select" id="cfgProject"></select>
     </div>
     <div class="cfg-field" id="cfgSessionWrap" style="display:none;">
-      <label for="cfgSession">历史对话</label>
-      <select class="cfg-select" id="cfgSession"></select>
+      <label for="cfgSession">历史对话 <span id="cfgSessionCount" style="font-weight:400;opacity:0.75;"></span></label>
+      <input class="cfg-select" id="cfgSessionSearch" type="text" placeholder="搜索历史对话…" style="margin-bottom:4px;" />
+      <select class="cfg-select" id="cfgSession" size="8" style="height:auto;padding:4px;"></select>
     </div>
     <div class="cfg-field">
       <label for="cfgModel">执行方式 / 模型</label>
@@ -634,6 +635,7 @@
   let hostWorkspaceUri = "";
   let pinnedTaskKey = "";
   let loadFullTranscript = false;
+  let cfgInitializedForEmpty = false;
   let pollSeq = 0;
   let workspaceEpoch = 0;
   let hostWorkspaceReady = !(window.sidecar && typeof window.sidecar.getWorkspaceUris === "function");
@@ -847,21 +849,26 @@
     const exitedView = document.getElementById("exitedView");
     const activeView = document.getElementById("activeView");
     if (!st || st.status === "exited") {
-      exitedView.style.display = "flex";
+      exitedView.style.display = "none";
       activeView.style.display = "none";
       const titleEl = document.getElementById("exitedTitle");
       const descEl = document.getElementById("exitedDesc");
       if (data.matchScope === "unmatched" || data.matchScope === "unscoped") {
         titleEl.textContent = "当前对话尚未开启 /codex";
-        descEl.innerHTML = "侧栏仅展示当前对话绑定的 Codex 任务与记录。<br/>点击下方或在左侧输入 /codex 即可开启。";
+        descEl.innerHTML = "在上方动态表单选择项目、全部历史对话与模式，点「应用配置」即可开始。";
       } else {
         titleEl.textContent = "已退出 /codex 协同模式";
-        descEl.innerHTML = "当前对话由 Antigravity 直接处理。<br/>你可随时关闭右侧侧栏，或点击下方重新切入 Codex。";
+        descEl.innerHTML = "当前对话由 Antigravity 直接处理。<br/>可在上方重新配置进入，或随时关闭右侧栏。";
       }
       lastFeedKey = "";
+      if (!cfgInitializedForEmpty) {
+        cfgInitializedForEmpty = true;
+        openConfigDrawer(null, true);
+      }
       return;
     }
 
+    cfgInitializedForEmpty = false;
     exitedView.style.display = "none";
     activeView.style.display = "flex";
 
@@ -989,6 +996,7 @@
     lastData = null;
     lastFeedKey = "";
     loadFullTranscript = false;
+    cfgInitializedForEmpty = false;
     const feed = document.getElementById("feed");
     if (feed) feed.innerHTML = "";
     const activeView = document.getElementById("activeView");
@@ -1116,12 +1124,48 @@
     codexRow.style.display = (modelSel.value === "antigravity-only") ? "none" : "grid";
   }
 
+  function renderCfgSessionOptions() {
+    const projSel = document.getElementById("cfgProject");
+    const sessSel = document.getElementById("cfgSession");
+    const searchEl = document.getElementById("cfgSessionSearch");
+    const countEl = document.getElementById("cfgSessionCount");
+    if (!projSel || !sessSel) return;
+    const val = projSel.value;
+    const kw = (searchEl && searchEl.value) ? searchEl.value.trim().toLowerCase() : "";
+    const filtered = kw
+      ? cfgLoadedSessions.filter(function(s) {
+          return ((s.title || "") + " " + (s.time || "") + " " + (s.id || "")).toLowerCase().indexOf(kw) !== -1;
+        })
+      : cfgLoadedSessions;
+    if (countEl) {
+      countEl.textContent = filtered.length ? ("（共 " + filtered.length + " 条）") : "";
+    }
+    const opts = [];
+    if (val !== "__unassigned__" && !kw) {
+      opts.push('<option value="">新建对话</option>');
+    }
+    for (let i = 0; i < filtered.length; i++) {
+      const s = filtered[i];
+      const label = (s.title || s.id) + (s.time ? (" · " + s.time) : "");
+      opts.push('<option value="' + esc(s.id) + '">' + esc(label) + '</option>');
+    }
+    if (opts.length === 0) {
+      opts.push('<option value="">' + (kw ? '无匹配历史对话' : '暂无历史对话（新建对话）') + '</option>');
+    }
+    sessSel.innerHTML = opts.join("");
+    if (sessSel.options.length > 0 && sessSel.selectedIndex < 0) {
+      sessSel.selectedIndex = 0;
+    }
+  }
+
   async function loadCfgSessions() {
     const projSel = document.getElementById("cfgProject");
     const sessWrap = document.getElementById("cfgSessionWrap");
     const sessSel = document.getElementById("cfgSession");
+    const searchEl = document.getElementById("cfgSessionSearch");
     if (!projSel || !sessWrap || !sessSel) return;
     const val = projSel.value;
+    if (searchEl) searchEl.value = "";
     if (val === "__current__") {
       sessWrap.style.display = "none";
       cfgLoadedSessions = [];
@@ -1135,34 +1179,27 @@
       const res = await fetcher("/api/sessions" + q);
       const data = await res.json();
       cfgLoadedSessions = Array.isArray(data.sessions) ? data.sessions : [];
-      const opts = [];
-      if (val !== "__unassigned__") {
-        opts.push('<option value="">新建对话</option>');
-      }
-      for (let i = 0; i < cfgLoadedSessions.length; i++) {
-        const s = cfgLoadedSessions[i];
-        const label = (s.title || s.id) + (s.time ? (" · " + s.time) : "");
-        opts.push('<option value="' + esc(s.id) + '">' + esc(label) + '</option>');
-      }
-      if (opts.length === 0) {
-        opts.push('<option value="">暂无历史对话（新建对话）</option>');
-      }
-      sessSel.innerHTML = opts.join("");
+      renderCfgSessionOptions();
     } catch (_) {
-      sessSel.innerHTML = '<option value="">新建对话</option>';
+      cfgLoadedSessions = [];
+      renderCfgSessionOptions();
     }
   }
 
-  async function openConfigDrawer(fallbackBtn) {
+  async function openConfigDrawer(fallbackBtn, forceOpen) {
     const drawer = document.getElementById("cfgDrawer");
     if (!drawer) {
       if (fallbackBtn) sendToChat(fallbackBtn, "/codex");
       return;
     }
-    if (drawer.style.display === "flex") {
+    if (!forceOpen && drawer.style.display === "flex") {
       drawer.style.display = "none";
       return;
     }
+    const closeBtn = document.getElementById("cfgCloseBtn");
+    const cancelBtn = document.getElementById("cfgCancelBtn");
+    if (closeBtn) closeBtn.style.display = forceOpen ? "none" : "inline-block";
+    if (cancelBtn) cancelBtn.style.display = forceOpen ? "none" : "inline-block";
     try {
       const fetcher = (window.sidecar && window.sidecar.fetch) ? window.sidecar.fetch : fetch;
       const res = await fetcher("/api/options");
@@ -1234,6 +1271,8 @@
 
   const cfgProjEl = document.getElementById("cfgProject");
   if (cfgProjEl) cfgProjEl.addEventListener("change", loadCfgSessions);
+  const cfgSearchEl = document.getElementById("cfgSessionSearch");
+  if (cfgSearchEl) cfgSearchEl.addEventListener("input", renderCfgSessionOptions);
   const cfgModelEl = document.getElementById("cfgModel");
   if (cfgModelEl) cfgModelEl.addEventListener("change", syncCodexFieldsVisibility);
   const cfgCloseEl = document.getElementById("cfgCloseBtn");

@@ -6,28 +6,13 @@
 > - **同一对话内再次显式输入 `/codex`**：视为用户主动要求重新切换项目、会话或运行档位，重新弹卡片选择。
 
 当用户输入 `/codex` 时：
-- **若消息以 `/codex [表单已选]` 开头（由右侧 Codex 控制台动态表单一键提交）**：**严禁弹出 `ask_question` 卡片**，并行读取 `SKILL.md` 后直接按消息中的 `项目/路径/会话ID/模式/模型/思考深度/响应速度` 执行绑定与同步！
-- **其他 `/codex` 消息**：**在第 1 轮直接并行调用 `read_file` 读取 `<USER_HOME>/.gemini/config/plugins/codex-collaborator/skills/codex/SKILL.md` 与 `ask_question`**（不要先单独读文件再弹卡片，直接 1 轮出卡片）。
-
-**文案本地化与极简要求**：卡片选项简洁无括号（Phase 3 调用脚本时再映射回对应路径与 CLI 参数）：
-- 思考深度映射（中英对照）：`low`→`低 · Low`、`medium`→`中 · Medium`、`high`→`高 · High`、`xhigh`→`超高 · XHigh`、`max`→`极高 · Max`、`ultra`→`极限 · Ultra`
-- 响应速度映射：`priority`→`极速模式`、`default`→`标准速度`
-
-基于下方快照在第 1 轮一次性弹出 4 题单选（均为第 1 项 `(Recommended)`，选项简洁）：
-1. **进入哪个 Codex 项目或历史对话？**（**始终展示**，直接列出全部项目方便上下滚动选择）：
-   - `(Recommended) 使用当前工作区`
-   - `项目外历史对话`（不选项目，直接从不属于任何已注册项目的独立历史对话中挑选续聊）
-   - 若下方存在 `- projects:`：直接列出全部项目名（只写项目名，不附路径括号；选中后再取对应路径）
-2. **选择执行方式 / Codex 模型**：
-   - `(Recommended) 默认 · <default_model 的展示名>`
-   - `仅继承上下文 · 纯 Antigravity`（只读取 Codex 项目与历史对话上下文，后续完全由 Antigravity 独立开发，不调用 Codex CLI）
-   - 快照中 `- models:` 的前 6 个最新模型友好名称（如 `GPT-6.2-Sol`）
-3. **选择思考深度**：
-   - `(Recommended) 默认 · <default_effort 对应的中英对照名> · 纯 Antigravity 自动忽略`
-   - 按 `低 · Low → 中 · Medium → 高 · High → 超高 · XHigh → 极高 · Max → 极限 · Ultra` 顺序列出快照 `- efforts:` 中包含的档位
-4. **选择响应速度**：
-   - `(Recommended) 默认 · <default_tier 对应的中文名> · 纯 Antigravity 自动忽略`
-   - `极速模式`、`标准速度`
+- **若消息以 `/codex [表单已选]` 开头（由右侧 Codex 控制台动态表单一键提交）**：**严禁弹出 `ask_question` 卡片**，直接读取 `<USER_HOME>/.gemini/config/plugins/codex-collaborator/skills/codex/SKILL.md` 并按消息中的 `项目/路径/会话ID/模式/模型/思考深度/响应速度` 执行绑定与同步！
+- **若用户仅输入裸 `/codex`（或要求重新配置/选项目/选老对话，且未携带 `[表单已选]` 参数）**：**不要弹出任何 `ask_question` 卡片！** 直接在 1 秒内回复一句简短引导并附上右侧控制台胶囊：
+  `请在右侧 [Codex 控制台](sidecar://codex-collaborator/codex-console/) 中选择项目（或「项目外历史对话」）、全部历史会话与执行方式（支持「仅继承上下文 · 纯 Antigravity」），选完点击「应用配置」即可开始。`
+- **文案与参数说明**（供解析表单与执行时参考）：
+  - 执行方式支持 Codex 模型与 **`仅继承上下文 · 纯 Antigravity`**（零 Codex 额度消耗）。
+  - 思考深度映射：`low`→`低 · Low`、`medium`→`中 · Medium`、`high`→`高 · High`、`xhigh`→`超高 · XHigh`、`max`→`极高 · Max`、`ultra`→`极限 · Ultra`
+  - 响应速度映射：`priority`→`极速模式`、`default`→`标准速度`
 
 <!-- CODEX_LIVE_OPTIONS_START -->
 - (not synced yet)
