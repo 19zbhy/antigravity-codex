@@ -2,6 +2,25 @@
 
 All notable changes to `antigravity-codex` are documented in this file.
 
+## [1.4.0] - 2026-12-01
+
+### Added
+- **Interactive Sidecar-First Config Workbench (`Codex 控制台`)**: Retired the static left-side `ask_question` wizard in favor of a live, zero-MCP interactive form right inside the `Codex 控制台` sidecar:
+  - Collapsible project & session tree showing `使用当前工作区`, visually separated `项目外独立对话`, and every Codex project (`+ 新建对话` as the first child of each project), dynamically flex-sized so the `应用配置` CTA button is always visible.
+  - 2-way execution mode toggle (`Codex 协同` vs. `仅继承上下文 · 纯 Antigravity`), automatically hiding GPT model columns, reasoning effort, and service tier when pure Antigravity mode is selected.
+  - GPT models grouped side-by-side by generation (`GPT-6.2`, `GPT-6.1`, `GPT-6`, `GPT-5.6`) sorted strongest-to-lightest (`Astra → Sol → Terra → Luna`), vertical high-to-low reasoning effort, vertical fast-to-slow speed tier, and inline pre-selected defaults with subtle `默认` badges.
+- **Native `.jsonl.zst` Rollout Decompression**: Both Sidecar (`server.mjs` via Node's built-in `zlib.zstdDecompressSync` with `zstd` CLI fallback) and CLI `show-session` (`run-codex.sh` / `run-codex.ps1`) now transparently decompress Codex Desktop's Zstandard-compressed `.jsonl.zst` archives in ~30 ms, unlocking 100% of local Codex history with zero cloud dependency.
+- **Zero-Tool Fast-Path Binding (`POST /api/bind`, 18 s → ~2 s)**: Applying config in the Sidecar writes the binding state, parses history, renders the right-hand transcript in < 0.2 s, and passes a compact context handoff (`[控制台已同步]`) directly to Antigravity so Phase 0 completes in a single LLM turn with zero tool calls.
+- **`[P0 / P1 / P2]` Tiered Handoff for Pure Antigravity**: When handing off a long Codex conversation (> 8 turns) to `仅继承上下文 · 纯 Antigravity`, `server.mjs` builds a structured 3-tier summary (initial goal + live Git status + touched files, full user query trajectory + last 5 Codex answers, and local rollout path) with zero Codex quota consumption.
+- **Rich Transcript Rendering (Markdown + Offline MathML LaTeX + Attachment/Path Chips)**: Added a zero-dependency XSS-safe Markdown renderer, native Chromium MathML LaTeX renderer (`\[...\]`, `$$...$$`, `\(...\)`, `$...$`), Codex attachment wrapper stripping (`🖼 剪贴板图片` / file pills), clickable inline local file path chips, and clickable full-history expansion (`full=1`) for 400+ event sessions.
+- **Live `■ 停止` Run Control & Inline Session Rename (`✎`)**: Added `POST /api/stop` with PID verification to terminate running Codex tasks directly from the live progress bar, plus `POST /api/rename` (`✎`) to rename both new and existing Codex sessions in place (syncing to `state_5.sqlite` `threads.name`).
+- **3-Option Write-Lock Conflict Resolution**: Added `(Recommended) 我去 Codex 桌面端切到别的对话后，原位重试` alongside quitting Codex Desktop and `fork`.
+
+### Changed
+- **Live Antigravity Theme & Typography Sync**: Replaced hardcoded colors and `px` font sizes in `index.html` with Antigravity host CSS tokens (`--background`, `--foreground`, `--card`, `--muted`, `--border`, `--primary`, `--font-sans`, `--font-mono`, `--font-size-base`) and proportional `em` scaling, plus soft-tinted active options visually distinct from the primary CTA button.
+- **Authoritative Codex Project Membership**: `readPickerOptions()` now reads `thread-project-assignments`, `app-server-project-id-by-legacy-project-id-by-host`, and `projectless-thread-ids` from `.codex-global-state.sqlite` (falling back to `.codex-global-state.json` and `cwd`), accurately matching Codex Desktop counts even for moved project folders while filtering out `guardian_review` / remote subagent noise.
+- **Performance & Reliability Hardening**: Added inline `git diff HEAD` preview, `mtime`-gated detached async options sync, native `>64KB` CLI `--help` caching (with GNU-first `stat -c` for Linux CI), `binding_id` generation tokens guarding `session_id` backfill, `imported_turns` snapshots, and updated `plugin.json` / `plugin/README.md` / Acknowledgements (`xzha0637-design/token-tracker`).
+
 ## [1.3.5] - 2026-11-29
 
 ### Added

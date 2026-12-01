@@ -2,7 +2,7 @@
   "name": "codex-collaborator",
   "displayName": "Antigravity × Codex 协同 (/codex)",
   "description": "让 Gemini (Antigravity) 聊需求、定方案、把关，GPT (Codex) 改代码、跑测试。平时不打扰，敲 /codex 即可直接接续 Codex 老项目与历史对话（也支持「仅继承上下文 · 纯 Antigravity」零额度继续），一个窗口搞定。",
-  "version": "1.3.5",
+  "version": "1.4.0",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "/codex",
