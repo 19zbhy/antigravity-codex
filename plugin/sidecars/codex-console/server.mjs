@@ -1351,6 +1351,163 @@ function stopRunningTask(params) {
   }
 }
 
+const MAX_DIFF_BYTES = 131072;
+
+function getWorkspaceDiff(workspaceParam) {
+  const ws = normalizeWsKey(workspaceParam);
+  if (!ws || !fs.existsSync(ws)) {
+    return { ok: false, isGit: false, error: "Workspace directory not found" };
+  }
+  const runGit = (args, maxBuf = 2 * 1024 * 1024) => {
+    try {
+      const out = execFileSync("git", args, {
+        cwd: ws,
+        encoding: "utf8",
+        timeout: 3500,
+        maxBuffer: maxBuf,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      return { ok: true, stdout: out || "" };
+    } catch (err) {
+      return { ok: false, stdout: (err && err.stdout ? String(err.stdout) : ""), stderr: (err && err.stderr ? String(err.stderr) : "") };
+    }
+  };
+
+  const chk = runGit(["rev-parse", "--is-inside-work-tree"]);
+  if (!chk.ok || chk.stdout.trim() !== "true") {
+    return { ok: true, isGit: false, summary: { files: 0, added: 0, deleted: 0 }, files: [], truncated: false };
+  }
+
+  const hasHead = runGit(["rev-parse", "--verify", "HEAD"]).ok;
+  const stRes = runGit(["status", "--porcelain=v1", "-uall"]);
+  const statusMap = new Map();
+  const untracked = [];
+  for (const rawLine of (stRes.stdout || "").split(/\r?\n/)) {
+    if (!rawLine || rawLine.length < 4) continue;
+    const xy = rawLine.slice(0, 2);
+    let filePath = rawLine.slice(3).trim();
+    if (filePath.includes(" -> ")) filePath = filePath.split(" -> ").pop().trim();
+    if (filePath.startsWith('"') && filePath.endsWith('"')) {
+      try { filePath = JSON.parse(filePath); } catch {}
+    }
+    if (!filePath) continue;
+    if (xy === "??") {
+      statusMap.set(filePath, "?");
+      untracked.push(filePath);
+    } else if (xy.includes("D")) {
+      statusMap.set(filePath, "D");
+    } else if (xy.includes("A")) {
+      statusMap.set(filePath, "A");
+    } else if (xy.includes("R")) {
+      statusMap.set(filePath, "R");
+    } else {
+      statusMap.set(filePath, "M");
+    }
+  }
+
+  const numstatArgs = hasHead ? ["diff", "HEAD", "--numstat"] : ["diff", "--numstat"];
+  const numRes = runGit(numstatArgs);
+  const statsMap = new Map();
+  for (const line of (numRes.stdout || "").split(/\r?\n/)) {
+    if (!line) continue;
+    const parts = line.split("\t");
+    if (parts.length < 3) continue;
+    const added = parts[0] === "-" ? null : (parseInt(parts[0], 10) || 0);
+    const deleted = parts[1] === "-" ? null : (parseInt(parts[1], 10) || 0);
+    const fp = parts.slice(2).join("\t");
+    statsMap.set(fp, { added, deleted, binary: parts[0] === "-" && parts[1] === "-" });
+  }
+
+  const diffArgs = hasHead ? ["diff", "HEAD", "--unified=3", "--no-color"] : ["diff", "--unified=3", "--no-color"];
+  const diffRes = runGit(diffArgs, 4 * 1024 * 1024);
+  const rawDiff = diffRes.stdout || "";
+  const patchMap = new Map();
+  if (rawDiff) {
+    const chunks = rawDiff.split(/(?=^diff --git )/m);
+    for (const chunk of chunks) {
+      if (!chunk.startsWith("diff --git ")) continue;
+      const firstLine = chunk.split(/\r?\n/, 1)[0] || "";
+      const m = firstLine.match(/^diff --git a\/(.+?) b\/(.+)$/);
+      const fp = m ? m[2] : "";
+      if (fp) patchMap.set(fp, chunk.trimEnd());
+    }
+  }
+
+  const allPaths = Array.from(new Set([...statusMap.keys(), ...statsMap.keys(), ...patchMap.keys()]));
+  const files = [];
+  let totalAdded = 0;
+  let totalDeleted = 0;
+  let usedBytes = 0;
+  let truncated = false;
+
+  for (const fp of allPaths) {
+    const st = statusMap.get(fp) || "M";
+    const stat = statsMap.get(fp) || { added: 0, deleted: 0, binary: false };
+    let added = stat.added;
+    let deleted = stat.deleted;
+    let patch = patchMap.get(fp) || "";
+    const binary = !!stat.binary;
+
+    if (!patch && st === "?") {
+      try {
+        const abs = path.join(ws, fp);
+        const fstat = fs.statSync(abs);
+        if (fstat.isFile() && fstat.size <= 16384) {
+          const buf = fs.readFileSync(abs);
+          if (!buf.includes(0)) {
+            const lines = buf.toString("utf8").split(/\r?\n/);
+            added = lines.length;
+            deleted = 0;
+            patch = `@@ -0,0 +1,${lines.length} @@ (新文件)\n` + lines.map((l) => "+" + l).join("\n");
+          } else {
+            patch = "(二进制新文件)";
+          }
+        } else if (fstat.isFile()) {
+          patch = `(新文件，${Math.round(fstat.size / 1024)} KB，已跳过正文预览)`;
+        }
+      } catch {}
+    }
+
+    if (typeof added === "number") totalAdded += added;
+    if (typeof deleted === "number") totalDeleted += deleted;
+
+    let fileTruncated = false;
+    if (patch) {
+      const remaining = MAX_DIFF_BYTES - usedBytes;
+      if (remaining <= 0) {
+        patch = "";
+        fileTruncated = true;
+        truncated = true;
+      } else if (Buffer.byteLength(patch, "utf8") > remaining) {
+        patch = patch.slice(0, Math.max(512, Math.floor(remaining * 0.85))) + "\n... (已截断)";
+        fileTruncated = true;
+        truncated = true;
+        usedBytes = MAX_DIFF_BYTES;
+      } else {
+        usedBytes += Buffer.byteLength(patch, "utf8");
+      }
+    }
+
+    files.push({
+      path: fp,
+      status: st,
+      added: typeof added === "number" ? added : 0,
+      deleted: typeof deleted === "number" ? deleted : 0,
+      binary,
+      patch,
+      truncated: fileTruncated,
+    });
+  }
+
+  return {
+    ok: true,
+    isGit: true,
+    summary: { files: files.length, added: totalAdded, deleted: totalDeleted },
+    files,
+    truncated,
+  };
+}
+
 async function start() {
   if (process.env.ANTIGRAVITY_LS_ADDRESS && process.env.ANTIGRAVITY_CSRF_TOKEN && process.env.ANTIGRAVITY_SIDECAR_WEB_PORT) {
     const { SidecarApp } = await import("sidecar_sdk");
@@ -1361,6 +1518,10 @@ async function start() {
     app.api("/api/sessions", (req) => {
       const { workspace, all } = extractQueryParams(req);
       return readPickerSessions(workspace, all);
+    }, "GET");
+    app.api("/api/diff", (req) => {
+      const { workspace } = extractQueryParams(req);
+      return getWorkspaceDiff(workspace);
     }, "GET");
     app.api("/api/bind", async (req) => bindConversation(extractQueryParams(req)), "POST");
     app.api("/api/rename", async (req) => renameConversation(extractQueryParams(req)), "POST");
@@ -1397,6 +1558,12 @@ async function start() {
       const { workspace, all } = extractQueryParams(req);
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
       res.end(JSON.stringify(readPickerSessions(workspace, all)));
+      return;
+    }
+    if ((urlPath === "/api/diff" || urlPath.endsWith("/api/diff")) && req.method === "GET") {
+      const { workspace } = extractQueryParams(req);
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(JSON.stringify(getWorkspaceDiff(workspace)));
       return;
     }
     if (urlPath === "/api/bind" || urlPath.endsWith("/api/bind")) {

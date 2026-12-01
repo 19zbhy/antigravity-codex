@@ -658,6 +658,139 @@
     font-weight: 600;
     user-select: none;
   }
+  .diff-summary-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    list-style: none;
+  }
+  .diff-summary-row::-webkit-details-marker { display: none; }
+  .diff-summary-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+  .diff-summary-left::before {
+    content: "▸";
+    font-size: 0.8em;
+    transition: transform 0.14s ease;
+  }
+  #diffDetails[open] > .diff-summary-row .diff-summary-left::before {
+    transform: rotate(90deg);
+  }
+  .diff-refresh-btn {
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink-soft);
+    border-radius: 5px;
+    padding: 0 5px;
+    font-size: 0.88em;
+    line-height: 1.4;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .diff-refresh-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .diff-list {
+    margin-top: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 260px;
+    overflow-y: auto;
+  }
+  .diff-file {
+    border: 1px solid var(--line);
+    background: var(--bg);
+    border-radius: 7px;
+    overflow: hidden;
+  }
+  .diff-file > summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 7px;
+    font-size: 0.92em;
+    font-weight: 600;
+    color: var(--ink);
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+  }
+  .diff-file > summary::-webkit-details-marker { display: none; }
+  .diff-file > summary:hover { background: var(--muted-bg); }
+  .diff-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 3px;
+    border-radius: 4px;
+    font-size: 0.78em;
+    font-weight: 700;
+    font-family: var(--font-mono, ui-monospace), monospace;
+    flex-shrink: 0;
+  }
+  .diff-badge.m { background: var(--amber-bg); color: var(--amber-ink); }
+  .diff-badge.a { background: var(--green-bg); color: var(--green-ink); }
+  .diff-badge.d { background: var(--red-bg); color: var(--red-ink); }
+  .diff-badge.r { background: var(--sel-bg); color: var(--sel-ink); }
+  .diff-path {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font-mono, ui-monospace), monospace;
+    font-size: 0.9em;
+  }
+  .diff-nums {
+    display: inline-flex;
+    gap: 4px;
+    font-family: var(--font-mono, ui-monospace), monospace;
+    font-size: 0.85em;
+    flex-shrink: 0;
+  }
+  .diff-stat-add { color: var(--green-ink); font-weight: 700; }
+  .diff-stat-del { color: var(--red-ink); font-weight: 700; }
+  .diff-patch {
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+    font-family: var(--font-mono, ui-monospace), SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.82em;
+    line-height: 1.45;
+    overflow-x: auto;
+    max-height: 190px;
+    overflow-y: auto;
+    padding: 3px 0;
+  }
+  .dl {
+    display: block;
+    padding: 0 8px;
+    white-space: pre;
+  }
+  .dl-add {
+    background: color-mix(in srgb, var(--green-bg) 82%, transparent);
+    color: var(--green-ink);
+  }
+  .dl-del {
+    background: color-mix(in srgb, var(--red-bg) 82%, transparent);
+    color: var(--red-ink);
+  }
+  .dl-hunk {
+    background: color-mix(in srgb, var(--sel-bg) 70%, transparent);
+    color: var(--sel-ink);
+    font-weight: 600;
+  }
+  .dl-meta { color: var(--ink-soft); }
+  .dl-ctx { color: var(--ink); }
+  .diff-note {
+    font-size: 0.88em;
+    color: var(--ink-soft);
+    padding: 4px 6px;
+  }
   .diff-box pre {
     margin-top: 5px;
     background: var(--code-bg);
@@ -1107,8 +1240,12 @@
       <div class="diff-box" id="diffBox" style="display:none;">
         <div id="telemetryLine" style="margin-bottom:4px;"></div>
         <details id="diffDetails" style="display:none;">
-          <summary>查看本轮改动 (git diff --stat)</summary>
-          <pre id="diffPre"></pre>
+          <summary class="diff-summary-row">
+            <span class="diff-summary-left" id="diffSummaryText">查看本次改动 Diff</span>
+            <button class="diff-refresh-btn" id="diffRefreshBtn" type="button" title="刷新本次改动 Diff">↻</button>
+          </summary>
+          <div class="diff-list" id="diffList"></div>
+          <pre id="diffPre" style="display:none;"></pre>
         </details>
       </div>
     </div>
@@ -1963,6 +2100,8 @@
     const diffBox = document.getElementById("diffBox");
     const telLine = document.getElementById("telemetryLine");
     const diffDetails = document.getElementById("diffDetails");
+    const diffSummaryText = document.getElementById("diffSummaryText");
+    const diffList = document.getElementById("diffList");
     const diffPre = document.getElementById("diffPre");
 
     if (st.status === "done" || st.status === "error") {
@@ -1975,11 +2114,26 @@
       const blocks = [];
       if (st.git_status) blocks.push("=== git status ===\n" + st.git_status);
       if (st.git_diff_stat) blocks.push("=== git diff --stat ===\n" + st.git_diff_stat);
-      if (blocks.length > 0) {
+      const fallbackText = blocks.join("\n\n");
+      const canShowDiff = blocks.length > 0 || !!st.workspace;
+      if (canShowDiff) {
         diffDetails.style.display = "block";
-        diffPre.textContent = blocks.join("\n\n");
+        diffDetails.dataset.workspace = st.workspace || "";
+        diffDetails.dataset.cacheKey = (st.workspace || "") + "|" + (st.updated_at || st.finished_at || 0);
+        diffDetails.dataset.fallback = fallbackText;
+        if (!diffDetails.open) {
+          if (diffSummaryText && diffDetails.dataset.loadedKey !== diffDetails.dataset.cacheKey) {
+            diffSummaryText.textContent = changedFiles > 0
+              ? ("查看本次改动 Diff（" + changedFiles + " 个文件）")
+              : "查看本次改动 Diff";
+          }
+        } else if (diffDetails.dataset.loadedKey !== diffDetails.dataset.cacheKey) {
+          loadWorkspaceDiff(false);
+        }
       } else {
         diffDetails.style.display = "none";
+        if (diffList) diffList.innerHTML = "";
+        if (diffPre) { diffPre.style.display = "none"; diffPre.textContent = ""; }
       }
       diffBox.style.display = "block";
     } else {
@@ -1988,6 +2142,131 @@
 
     renderFeed(st, data.transcript);
   }
+
+  function renderPatchHtml(patch) {
+    if (!patch) return '<div class="diff-note">（无正文补丁）</div>';
+    const lines = String(patch).split(/\r?\n/);
+    const out = [];
+    for (let i = 0; i < lines.length; i++) {
+      const ln = lines[i];
+      if (ln.startsWith("diff --git ") || ln.startsWith("index ") || ln.startsWith("--- ") || ln.startsWith("+++ ")) {
+        out.push('<span class="dl dl-meta">' + esc(ln) + '</span>');
+      } else if (ln.startsWith("@@")) {
+        out.push('<span class="dl dl-hunk">' + esc(ln) + '</span>');
+      } else if (ln.startsWith("+")) {
+        out.push('<span class="dl dl-add">' + esc(ln) + '</span>');
+      } else if (ln.startsWith("-")) {
+        out.push('<span class="dl dl-del">' + esc(ln) + '</span>');
+      } else {
+        out.push('<span class="dl dl-ctx">' + esc(ln) + '</span>');
+      }
+    }
+    return '<div class="diff-patch">' + out.join("") + '</div>';
+  }
+
+  function renderDiffData(data, fallbackText) {
+    const diffSummaryText = document.getElementById("diffSummaryText");
+    const diffList = document.getElementById("diffList");
+    const diffPre = document.getElementById("diffPre");
+    if (!diffList) return;
+    if (!data || !data.ok) {
+      diffList.innerHTML = "";
+      if (diffPre && fallbackText) {
+        diffPre.style.display = "block";
+        diffPre.textContent = fallbackText;
+      } else {
+        diffList.innerHTML = '<div class="diff-note">暂无法获取 Git Diff（请重启插件后台服务后重试）。</div>';
+      }
+      return;
+    }
+    if (diffPre) { diffPre.style.display = "none"; diffPre.textContent = ""; }
+    if (!data.isGit) {
+      if (diffSummaryText) diffSummaryText.textContent = "本次改动 Diff（非 Git 仓库）";
+      diffList.innerHTML = '<div class="diff-note">当前目录不是 Git 仓库，无法生成 Diff 预览。</div>';
+      return;
+    }
+    const files = Array.isArray(data.files) ? data.files : [];
+    const sum = data.summary || { files: files.length, added: 0, deleted: 0 };
+    if (diffSummaryText) {
+      diffSummaryText.textContent = files.length > 0
+        ? ("本次改动 Diff（" + sum.files + " 文件 · +" + sum.added + " / -" + sum.deleted + "）")
+        : "本次改动 Diff（工作区干净）";
+    }
+    if (files.length === 0) {
+      diffList.innerHTML = '<div class="diff-note">当前工作区没有未提交改动。</div>';
+      return;
+    }
+    const html = files.map(function(f, idx) {
+      const st = String(f.status || "M");
+      const badgeCls = (st === "A" || st === "?") ? "a" : (st === "D" ? "d" : (st === "R" ? "r" : "m"));
+      const nums = f.binary
+        ? '<span class="diff-nums">BIN</span>'
+        : '<span class="diff-nums">' +
+            (f.added ? '<span class="diff-stat-add">+' + f.added + '</span>' : '') +
+            (f.deleted ? '<span class="diff-stat-del">-' + f.deleted + '</span>' : '') +
+          '</span>';
+      const openAttr = (files.length === 1 && idx === 0) ? " open" : "";
+      return '<details class="diff-file"' + openAttr + '>' +
+        '<summary>' +
+          '<span class="diff-badge ' + badgeCls + '">' + esc(st) + '</span>' +
+          '<span class="diff-path" title="' + esc(f.path || "") + '">' + esc(f.path || "") + '</span>' +
+          nums +
+        '</summary>' +
+        renderPatchHtml(f.patch || (f.binary ? "(二进制文件改动)" : "")) +
+      '</details>';
+    }).join("");
+    diffList.innerHTML = html + (data.truncated ? '<div class="diff-note">Diff 总量超过 128 KB，部分内容已截断。</div>' : "");
+  }
+
+  let diffFetchInFlight = false;
+  async function loadWorkspaceDiff(force) {
+    const diffDetails = document.getElementById("diffDetails");
+    const diffList = document.getElementById("diffList");
+    if (!diffDetails || !diffList) return;
+    const ws = diffDetails.dataset.workspace || "";
+    const cacheKey = diffDetails.dataset.cacheKey || "";
+    const fallbackText = diffDetails.dataset.fallback || "";
+    if (!force && diffDetails.dataset.loadedKey === cacheKey && diffList.innerHTML) return;
+    if (diffFetchInFlight) return;
+    if (!ws) {
+      renderDiffData(null, fallbackText);
+      return;
+    }
+    diffFetchInFlight = true;
+    diffList.innerHTML = '<div class="diff-note">正在读取 Git Diff…</div>';
+    try {
+      const fetcher = (window.sidecar && window.sidecar.fetch) ? window.sidecar.fetch : fetch;
+      const res = await fetcher("/api/diff?workspace=" + encodeURIComponent(ws), { method: "GET", cache: "no-store" });
+      let data = null;
+      if (res && res.ok) {
+        try { data = await res.json(); } catch (_) {}
+      }
+      diffDetails.dataset.loadedKey = cacheKey;
+      renderDiffData(data, fallbackText);
+    } catch (_) {
+      renderDiffData(null, fallbackText);
+    } finally {
+      diffFetchInFlight = false;
+    }
+  }
+
+  (function bindDiffControls() {
+    const diffDetails = document.getElementById("diffDetails");
+    const diffRefreshBtn = document.getElementById("diffRefreshBtn");
+    if (diffDetails) {
+      diffDetails.addEventListener("toggle", function() {
+        if (diffDetails.open) loadWorkspaceDiff(false);
+      });
+    }
+    if (diffRefreshBtn) {
+      diffRefreshBtn.addEventListener("click", function(ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (diffDetails && !diffDetails.open) diffDetails.open = true;
+        loadWorkspaceDiff(true);
+      });
+    }
+  })();
 
   function openInlineRename(initialTitle) {
     const projectKv = document.getElementById("projectKv");

@@ -24,7 +24,7 @@ Usage:
   run-codex.sh cleanup-worktree <worktree_path> [--delete-branch] [--force]
   run-codex.sh execute <workspace_dir> [<plan_file> [output_last_message_file]] [--prompt <text>] [--output <file>] [--model <name>] [--effort <level>] [--tier <priority|default|flex|fast>] [--worktree] [--structured | --schema <file>] [--no-isolate] [--verbose]
   run-codex.sh review  <workspace_dir> [<spec_file> [output_last_message_file]] [--prompt <text>] [--output <file>] [--base <branch>] [--adversarial] [--model <name>] [--effort <level>] [--tier <priority|default|flex|fast>] [--structured | --schema <file>] [--no-isolate] [--verbose]
-  run-codex.sh resume  <workspace_dir> [<fix_file>  [output_last_message_file]] [--prompt <text>] [--output <file>] [--session <id> | --last] [--model <name>] [--effort <level>] [--tier <priority|default|flex|fast>] [--quit-app-on-lock] [--no-isolate] [--verbose]
+  run-codex.sh resume  <workspace_dir> [<fix_file>  [output_last_message_file]] [--prompt <text>] [--output <file>] [--session <id> | --last] [--model <name>] [--effort <level>] [--tier <priority|default|flex|fast>] [--quit-app-on-lock] [--no-queue-on-lock] [--no-isolate] [--verbose]
   run-codex.sh fork    <workspace_dir> [<plan_file> [output_last_message_file]] [--prompt <text>] [--output <file>] [--session <id>] [--model <name>] [--effort <level>] [--tier <priority|default|flex|fast>] [--no-isolate] [--verbose]
 
 Environment variables (overridden by CLI flags):
@@ -34,6 +34,8 @@ Environment variables (overridden by CLI flags):
   CODEX_ISOLATE=0   Disable --ignore-user-config whitelist isolation (load full desktop config.toml)
   CODEX_VERBOSE=1   Stream full codex process output to stdout instead of quiet log-summary mode.
   CODEX_QUIT_APP_ON_LOCK=1  Allow resume to gracefully close Codex Desktop App and retry once when hitting 'already has an active writer'.
+  CODEX_QUEUE_ON_LOCK=0     Disable automatic 'codex queue --thread' fallback when hitting 'already has an active writer' (default: 1).
+  CODEX_QUEUE_TIMEOUT_S     Seconds to wait for Codex Desktop to complete a queued turn (default: 600).
 EOF
   exit 2
 }
@@ -637,6 +639,12 @@ if [[ "$MODE" == "doctor" ]]; then
     echo "$DOC_HELP" | grep -q -- '--ignore-user-config' && CAPS+=("--ignore-user-config")
     echo "$DOC_HELP" | grep -q -- '--approve-for-me' && CAPS+=("--approve-for-me")
     echo "  [OK]   codex exec flags: ${CAPS[*]:-basic}"
+    DOC_QUEUE_HELP="$(codex queue --help </dev/null 2>&1 || true)"
+    if printf '%s' "$DOC_QUEUE_HELP" | grep -q -- '--thread' && printf '%s' "$DOC_QUEUE_HELP" | grep -q -- '--message'; then
+      echo "  [OK]   codex queue: available (auto-queues locked Desktop threads)"
+    else
+      echo "  [INFO] codex queue: not available in this CLI version"
+    fi
   else
     echo "  [FAIL] codex CLI: not found in PATH"
     FAILURES=$((FAILURES + 1))
@@ -1737,6 +1745,7 @@ ADVERSARIAL="0"
 BASE_REF=""
 CONV_ID="${CODEX_CONV_ID:-}"
 QUIT_APP_ON_LOCK="${CODEX_QUIT_APP_ON_LOCK:-0}"
+QUEUE_ON_LOCK="${CODEX_QUEUE_ON_LOCK:-1}"
 VERBOSE="${CODEX_VERBOSE:-0}"
 
 # Optional positional args: <input_file> [output_last_message_file] (when not starting with --)
@@ -1818,6 +1827,14 @@ while [[ $# -gt 0 ]]; do
       ;;
     --quit-app-on-lock)
       QUIT_APP_ON_LOCK="1"
+      shift
+      ;;
+    --queue-on-lock)
+      QUEUE_ON_LOCK="1"
+      shift
+      ;;
+    --no-queue-on-lock)
+      QUEUE_ON_LOCK="0"
       shift
       ;;
     --verbose)
@@ -2304,6 +2321,161 @@ finally:
 PY
 }
 
+queue_and_wait_for_thread() {
+  local sid="$1" ws="$2" in_file="$3" out_file="$4" ev_file="$5" lg_file="$6"
+  local q_help=""
+  q_help="$(codex queue --help </dev/null 2>&1 || true)"
+  if ! printf '%s' "$q_help" | grep -q -- '--thread' || ! printf '%s' "$q_help" | grep -q -- '--message'; then
+    return 2
+  fi
+  local has_resume="0"
+  if printf '%s' "$q_help" | grep -q -- '--resume'; then
+    has_resume="1"
+  fi
+  local py_bin=""
+  py_bin="$(find_python 2>/dev/null || true)"
+  if [[ -z "$py_bin" ]]; then
+    return 2
+  fi
+  local timeout_s="${CODEX_QUEUE_TIMEOUT_S:-600}"
+  local poll_ms="${CODEX_QUEUE_POLL_MS:-800}"
+  "$py_bin" - "$CODEX_DIR" "$sid" "$ws" "$in_file" "$out_file" "$ev_file" "$lg_file" "$has_resume" "$timeout_s" "$poll_ms" <<'PY'
+import glob, json, os, sqlite3, subprocess, sys, time
+
+codex_dir, sid, ws, in_file, out_file, ev_file, lg_file, has_resume, timeout_s_raw, poll_ms_raw = sys.argv[1:11]
+timeout_s = max(5.0, float(timeout_s_raw or 600))
+poll_s = max(0.05, float(poll_ms_raw or 800) / 1000.0)
+
+def find_rollout_jsonl():
+    sdb = os.path.join(codex_dir, "state_5.sqlite")
+    if os.path.exists(sdb):
+        try:
+            try:
+                conn = sqlite3.connect(f"file:{sdb}?mode=ro", uri=True)
+                conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+            except sqlite3.OperationalError:
+                conn = sqlite3.connect(f"file:{sdb}?mode=ro&immutable=1", uri=True)
+            row = conn.execute("SELECT rollout_path FROM threads WHERE id = ?", (sid,)).fetchone()
+            conn.close()
+            if row and row[0]:
+                rp = str(row[0])
+                if rp.endswith(".jsonl") and os.path.isfile(rp):
+                    return rp
+                if rp.endswith(".jsonl.zst"):
+                    plain = rp[:-4]
+                    if os.path.isfile(plain):
+                        return plain
+        except Exception:
+            pass
+    matches = glob.glob(os.path.join(codex_dir, "sessions", "*", "*", "*", f"*{sid}*.jsonl"))
+    if matches:
+        matches.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+        return matches[0]
+    return ""
+
+def extract_text_from_msg(payload):
+    content = payload.get("content")
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        parts = []
+        for c in content:
+            if isinstance(c, dict):
+                t = c.get("text") or c.get("output_text") or ""
+                if t:
+                    parts.append(str(t))
+        return "\n".join(parts).strip()
+    return ""
+
+rollout_path = find_rollout_jsonl()
+baseline_offset = 0
+if rollout_path and os.path.isfile(rollout_path):
+    try:
+        baseline_offset = os.path.getsize(rollout_path)
+    except OSError:
+        baseline_offset = 0
+
+with open(in_file, "r", encoding="utf-8", errors="replace") as f:
+    prompt_text = f.read().strip()
+
+cmd = ["codex", "queue"]
+if has_resume == "1":
+    cmd.append("--resume")
+cmd.extend(["--thread", sid, "-C", ws, "--message", prompt_text])
+
+proc = subprocess.run(cmd, cwd=ws, capture_output=True, text=True)
+if proc.returncode != 0:
+    msg = (proc.stderr or proc.stdout or "").strip()
+    if msg:
+        sys.stderr.write(f"==> [Codex Engineer] codex queue failed ({proc.returncode}): {msg}\n")
+    sys.exit(3)
+
+sys.stderr.write("==> [Codex Engineer] Thread is open in Codex Desktop; queued message via 'codex queue' and waiting for Desktop completion...\n")
+sys.stderr.flush()
+
+deadline = time.monotonic() + timeout_s
+offset = baseline_offset
+last_assistant_msg = ""
+
+while time.monotonic() < deadline:
+    if not rollout_path or not os.path.isfile(rollout_path):
+        rollout_path = find_rollout_jsonl()
+        if rollout_path and os.path.isfile(rollout_path):
+            offset = 0
+    if rollout_path and os.path.isfile(rollout_path):
+        try:
+            size = os.path.getsize(rollout_path)
+            if size < offset:
+                offset = 0
+            if size > offset:
+                with open(rollout_path, "r", encoding="utf-8", errors="replace") as rf:
+                    rf.seek(offset)
+                    chunk = rf.read()
+                    offset = rf.tell()
+                for ln in chunk.splitlines():
+                    ln = ln.strip()
+                    if not ln or not ln.startswith("{"):
+                        continue
+                    try:
+                        rec = json.loads(ln)
+                    except Exception:
+                        continue
+                    rtype = rec.get("type")
+                    payload = rec.get("payload") if isinstance(rec.get("payload"), dict) else {}
+                    if rtype == "response_item" and payload.get("type") == "message" and payload.get("role") == "assistant":
+                        txt = extract_text_from_msg(payload)
+                        if txt:
+                            last_assistant_msg = txt
+                    elif rtype == "event_msg":
+                        pt = payload.get("type")
+                        if pt == "agent_message" and payload.get("message"):
+                            last_assistant_msg = str(payload.get("message")).strip()
+                        elif pt == "task_complete":
+                            final_msg = str(payload.get("last_agent_message") or last_assistant_msg or "").strip()
+                            if out_file:
+                                os.makedirs(os.path.dirname(os.path.abspath(out_file)), exist_ok=True)
+                                with open(out_file, "w", encoding="utf-8") as of:
+                                    of.write(final_msg + ("\n" if final_msg else ""))
+                            if ev_file:
+                                try:
+                                    with open(ev_file, "w", encoding="utf-8") as ef:
+                                        ef.write(json.dumps({"type": "thread.started", "thread_id": sid}) + "\n")
+                                        ef.write(json.dumps({"type": "turn.completed", "via": "codex_queue"}) + "\n")
+                                except Exception:
+                                    pass
+                            sys.exit(0)
+                        elif pt == "turn_aborted":
+                            sys.stderr.write("==> [Codex Engineer] Queued turn was aborted in Codex Desktop.\n")
+                            sys.exit(130)
+        except OSError:
+            pass
+    time.sleep(poll_s)
+
+sys.stderr.write(f"ERROR: Timed out after {int(timeout_s)}s waiting for Codex Desktop to complete queued turn on thread {sid}.\n")
+sys.exit(124)
+PY
+}
+
 run_codex_cmd() {
   local exit_code=0
   local start_ts end_ts elapsed_s
@@ -2345,8 +2517,20 @@ run_codex_cmd() {
           release_codex_app_lock
           attempt=2
           continue
+        elif [[ "$QUEUE_ON_LOCK" == "1" ]] && [[ -n "${SESSION_ID:-}" ]]; then
+          local q_rc=0
+          queue_and_wait_for_thread "$SESSION_ID" "$WORKSPACE_DIR" "$INPUT_FILE" "$OUTPUT_FILE" "$EVENTS_FILE" "$LOG_FILE" || q_rc=$?
+          if [[ "$q_rc" -eq 0 ]]; then
+            exit_code=0
+            break
+          elif [[ "$q_rc" -eq 124 ]] || [[ "$q_rc" -eq 130 ]]; then
+            exit_code="$q_rc"
+            break
+          else
+            echo "HINT_THREAD_LOCKED: Thread is locked by Codex Desktop App ('already has an active writer') and 'codex queue' was unavailable or failed. Ask the user to switch threads in Codex Desktop, confirm quitting Codex App (--quit-app-on-lock), or fall back to 'fork'." >&2
+          fi
         else
-          echo "HINT_THREAD_LOCKED: Thread is locked by Codex Desktop App ('already has an active writer'). Ask the user to confirm quitting Codex App (--quit-app-on-lock) or fall back to 'fork'." >&2
+          echo "HINT_THREAD_LOCKED: Thread is locked by Codex Desktop App ('already has an active writer'). Ask the user to switch threads in Codex Desktop, confirm quitting Codex App (--quit-app-on-lock), or fall back to 'fork'." >&2
         fi
       fi
     fi

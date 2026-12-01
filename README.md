@@ -140,9 +140,9 @@ pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\co
 </details>
 
 <details>
-<summary><strong>Q3：续聊 Codex 老对话时，为什么偶尔会提示“正在被 Codex 桌面端占用”？</strong></summary>
+<summary><strong>Q3：续聊 Codex 老对话时，如果 Codex 桌面端正开着同一条对话怎么办？</strong></summary>
 
-Codex 桌面端运行期间会对最近打开过的线程持有独占写锁（`already has an active writer`）。为了避免擅自关掉你正在用的桌面端，插件会先弹窗让你三选一：**去 Codex 桌面端切到别的对话后原位重试（推荐）**、**优雅关闭 Codex 桌面端并原位续聊**（`--quit-app-on-lock`），或**不关闭桌面端、无损分叉（`fork`）继承全部历史继续**。
+Codex 桌面端运行期间会对最近打开的线程持有独占写锁（`already has an active writer`）。插件会**自动优先尝试 `codex queue --thread`** 将任务直接投递到 Codex 桌面端当前会话并等待完成——**无需关闭桌面端、无需切换对话**。仅当旧版 CLI 不支持 `codex queue` 或投递失败时，才会弹窗让你三选一：**去 Codex 桌面端切到别的对话后原位重试（推荐）**、**优雅关闭 Codex 桌面端并原位续聊**（`--quit-app-on-lock`），或**不关闭桌面端、无损分叉（`fork`）继续**。
 </details>
 
 <details>
@@ -297,6 +297,8 @@ antigravity-codex/
 - [IlleJiViN/codex-antigravity-subagent](https://github.com/IlleJiViN/codex-antigravity-subagent) — 独立社区项目合规声明与 `SECURITY.md` / `CHANGELOG.md` 规范。
 - [basicmachines-co/basic-memory](https://github.com/basicmachines-co/basic-memory) — [docs/SHARED_WORKSPACE.md](./docs/SHARED_WORKSPACE.md) 中推荐的可选跨端长期记忆 MCP 方案。
 - [xzha0637-design/token-tracker](https://github.com/xzha0637-design/token-tracker) — 右侧控制台运行中 `■ 停止` 实时中止控制，以及超长 Codex 历史会话交接给纯 Antigravity 时的 `[P0 / P1 / P2]` 分层上下文摘要设计思路。
+- [DoubleQuartzer/antigravity-codex-bridge](https://github.com/DoubleQuartzer/antigravity-codex-bridge) — 利用 `codex queue --thread` 向已打开的 Codex 桌面端线程投递消息、避免写锁冲突的思路。
+- [CraneBW/codex-relay](https://github.com/CraneBW/codex-relay) — 右侧控制台内嵌可折叠着色 `git diff` 改动预览的设计思路。
 
 ## 联系方式
 

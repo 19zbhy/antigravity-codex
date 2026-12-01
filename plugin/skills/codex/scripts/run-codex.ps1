@@ -88,6 +88,7 @@ param(
   [switch]$DeleteBranch,
   [switch]$Force,
   [switch]$QuitAppOnLock,
+  [switch]$NoQueueOnLock,
   [switch]$NoIsolate,
   [switch]$Last,
   [switch]$VerboseOutput
@@ -386,6 +387,12 @@ if ($Mode -eq "doctor") {
       if ($docHelp -match "--ignore-user-config") { $caps += "--ignore-user-config" }
       if ($docHelp -match "--approve-for-me") { $caps += "--approve-for-me" }
       Write-Output "  [OK]   codex exec flags: $(if ($caps.Count -gt 0) { $caps -join ' ' } else { 'basic' })"
+      $docQueueHelp = (@(& codex queue --help 2>&1)) -join "`n"
+      if (($docQueueHelp -match "--thread") -and ($docQueueHelp -match "--message")) {
+        Write-Output "  [OK]   codex queue: available (auto-queues locked Desktop threads)"
+      } else {
+        Write-Output "  [INFO] codex queue: not available in this CLI version"
+      }
     } else {
       Write-Output "  [FAIL] codex CLI: not found in PATH"
       $failures++
@@ -1755,13 +1762,139 @@ try {
       }
       if ($lockHit) {
         $allowQuit = $QuitAppOnLock -or ($env:CODEX_QUIT_APP_ON_LOCK -eq "1")
+        $allowQueue = (-not $NoQueueOnLock) -and ($env:CODEX_QUEUE_ON_LOCK -ne "0")
         if ($allowQuit) {
           [Console]::Error.WriteLine("==> [Codex Engineer] Thread is locked by Codex Desktop App ('already has an active writer'). Closing Codex App gracefully and retrying resume...")
           Release-CodexAppLock
           $attempt = 2
           continue
+        } elseif ($allowQueue -and (-not [string]::IsNullOrWhiteSpace($Session))) {
+          $qHelp = ""
+          try {
+            $prevEapQ = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            $qHelp = (@(& codex queue --help 2>&1)) -join "`n"
+          } finally {
+            $ErrorActionPreference = $prevEapQ
+          }
+          if (($qHelp -match "--thread") -and ($qHelp -match "--message")) {
+            $qHasResume = ($qHelp -match "--resume")
+            $rolloutPath = ""
+            $sessRoot = Join-Path $codexDir "sessions"
+            if (Test-Path -LiteralPath $sessRoot) {
+              $found = Get-ChildItem -LiteralPath $sessRoot -Recurse -File -Filter "*$Session*.jsonl" -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+              if ($found) { $rolloutPath = $found.FullName }
+            }
+            $baseOffset = 0L
+            if ($rolloutPath -and (Test-Path -LiteralPath $rolloutPath)) {
+              $baseOffset = (Get-Item -LiteralPath $rolloutPath).Length
+            }
+            $qArgs = @("queue")
+            if ($qHasResume) { $qArgs += "--resume" }
+            $qArgs += @("--thread", $Session, "-C", $WorkspaceDir, "--message", $stdinContent.Trim())
+            $qRc = 1
+            try {
+              $prevEapQ2 = $ErrorActionPreference
+              $ErrorActionPreference = "Continue"
+              $qOut = (@(& codex @qArgs 2>&1)) -join "`n"
+              $qRc = $LASTEXITCODE
+            } finally {
+              $ErrorActionPreference = $prevEapQ2
+            }
+            if ($qRc -eq 0) {
+              [Console]::Error.WriteLine("==> [Codex Engineer] Thread is open in Codex Desktop; queued message via 'codex queue' and waiting for Desktop completion...")
+              $timeoutS = if ($env:CODEX_QUEUE_TIMEOUT_S -and ($env:CODEX_QUEUE_TIMEOUT_S -as [int])) { [Math]::Max(5, [int]$env:CODEX_QUEUE_TIMEOUT_S) } else { 600 }
+              $pollMs = if ($env:CODEX_QUEUE_POLL_MS -and ($env:CODEX_QUEUE_POLL_MS -as [int])) { [Math]::Max(50, [int]$env:CODEX_QUEUE_POLL_MS) } else { 800 }
+              $deadline = [DateTime]::UtcNow.AddSeconds($timeoutS)
+              $offset = $baseOffset
+              $lastAssistant = ""
+              $qDone = $false
+              $qAborted = $false
+              while ([DateTime]::UtcNow -lt $deadline) {
+                if ((-not $rolloutPath) -or (-not (Test-Path -LiteralPath $rolloutPath))) {
+                  if (Test-Path -LiteralPath $sessRoot) {
+                    $found = Get-ChildItem -LiteralPath $sessRoot -Recurse -File -Filter "*$Session*.jsonl" -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+                    if ($found) { $rolloutPath = $found.FullName; $offset = 0L }
+                  }
+                }
+                if ($rolloutPath -and (Test-Path -LiteralPath $rolloutPath)) {
+                  try {
+                    $curLen = (Get-Item -LiteralPath $rolloutPath).Length
+                    if ($curLen -lt $offset) { $offset = 0L }
+                    if ($curLen -gt $offset) {
+                      $fs = [System.IO.File]::Open($rolloutPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+                      try {
+                        $null = $fs.Seek($offset, [System.IO.SeekOrigin]::Begin)
+                        $sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8)
+                        $chunk = $sr.ReadToEnd()
+                        $offset = $fs.Position
+                      } finally {
+                        $fs.Close()
+                      }
+                      foreach ($ln in ($chunk -split "`r?`n")) {
+                        $t = $ln.Trim()
+                        if (-not $t.StartsWith("{")) { continue }
+                        try { $rec = $t | ConvertFrom-Json } catch { continue }
+                        $pl = $rec.payload
+                        if (($rec.type -eq "response_item") -and $pl -and ($pl.type -eq "message") -and ($pl.role -eq "assistant")) {
+                          if ($pl.content -is [string] -and $pl.content.Trim()) { $lastAssistant = $pl.content.Trim() }
+                          elseif ($pl.content -is [System.Array]) {
+                            $parts = @()
+                            foreach ($c in $pl.content) {
+                              if ($c.text) { $parts += [string]$c.text } elseif ($c.output_text) { $parts += [string]$c.output_text }
+                            }
+                            if ($parts.Count -gt 0) { $lastAssistant = ($parts -join "`n").Trim() }
+                          }
+                        } elseif (($rec.type -eq "event_msg") -and $pl) {
+                          if (($pl.type -eq "agent_message") -and $pl.message) {
+                            $lastAssistant = ([string]$pl.message).Trim()
+                          } elseif ($pl.type -eq "task_complete") {
+                            $finalMsg = if ($pl.last_agent_message) { ([string]$pl.last_agent_message).Trim() } else { $lastAssistant }
+                            if ($OutputFile) {
+                              $outParent = Split-Path -Parent $OutputFile
+                              if ($outParent -and (-not (Test-Path -LiteralPath $outParent))) { New-Item -ItemType Directory -Path $outParent -Force | Out-Null }
+                              [System.IO.File]::WriteAllText($OutputFile, ($finalMsg + $(if ($finalMsg) { "`n" } else { "" })), [System.Text.UTF8Encoding]::new($false))
+                            }
+                            if ($eventsFile) {
+                              $evJson = (@(
+                                (ConvertTo-Json @{ type = "thread.started"; thread_id = $Session } -Compress),
+                                (ConvertTo-Json @{ type = "turn.completed"; via = "codex_queue" } -Compress)
+                              ) -join "`n") + "`n"
+                              [System.IO.File]::WriteAllText($eventsFile, $evJson, [System.Text.UTF8Encoding]::new($false))
+                            }
+                            $capturedSid = $Session
+                            $exitCode = 0
+                            $qDone = $true
+                            break
+                          } elseif ($pl.type -eq "turn_aborted") {
+                            [Console]::Error.WriteLine("==> [Codex Engineer] Queued turn was aborted in Codex Desktop.")
+                            $exitCode = 130
+                            $qAborted = $true
+                            break
+                          }
+                        }
+                      }
+                    }
+                  } catch {}
+                }
+                if ($qDone -or $qAborted) { break }
+                Start-Sleep -Milliseconds $pollMs
+              }
+              if ($qDone -or $qAborted) { break }
+              [Console]::Error.WriteLine("ERROR: Timed out after ${timeoutS}s waiting for Codex Desktop to complete queued turn on thread $Session.")
+              $exitCode = 124
+              break
+            } else {
+              if (-not [string]::IsNullOrWhiteSpace($qOut)) {
+                [Console]::Error.WriteLine("==> [Codex Engineer] codex queue failed ($qRc): $qOut")
+              }
+              [Console]::Error.WriteLine("HINT_THREAD_LOCKED: Thread is locked by Codex Desktop App ('already has an active writer') and 'codex queue' failed. Ask the user to switch threads in Codex Desktop, confirm quitting Codex App (-QuitAppOnLock), or fall back to 'fork'.")
+            }
+          } else {
+            [Console]::Error.WriteLine("HINT_THREAD_LOCKED: Thread is locked by Codex Desktop App ('already has an active writer'). Ask the user to switch threads in Codex Desktop, confirm quitting Codex App (-QuitAppOnLock), or fall back to 'fork'.")
+          }
         } else {
-          [Console]::Error.WriteLine("HINT_THREAD_LOCKED: Thread is locked by Codex Desktop App ('already has an active writer'). Ask the user to confirm quitting Codex App (-QuitAppOnLock) or fall back to 'fork'.")
+          [Console]::Error.WriteLine("HINT_THREAD_LOCKED: Thread is locked by Codex Desktop App ('already has an active writer'). Ask the user to switch threads in Codex Desktop, confirm quitting Codex App (-QuitAppOnLock), or fall back to 'fork'.")
         }
       }
     }

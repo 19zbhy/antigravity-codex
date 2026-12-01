@@ -89,6 +89,15 @@ if [[ "${1:-}" == "exec" ]] && [[ "${2:-}" == "--help" ]]; then
   exit 0
 fi
 
+if [[ "${1:-}" == "queue" ]] && [[ "${2:-}" == "--help" ]]; then
+  if [[ "${MOCK_SUPPORT_QUEUE:-0}" == "1" ]]; then
+    echo "Usage: codex queue --resume --thread <THREAD> --message <TEXT>"
+    exit 0
+  fi
+  echo "error: unrecognized subcommand 'queue'" >&2
+  exit 2
+fi
+
 # Record all arguments for assertions
 printf '%s\n' "$*" >> "${MOCK_ARGS_LOG}"
 
@@ -1895,6 +1904,76 @@ HELP_CALLS="$(wc -l < "$HELP_COUNT_FILE" | tr -d ' ')"
 assert_contains "execute prints inline git diff HEAD preview" "--- git diff HEAD (inline preview) ---" "$PERF_OUT1"
 assert_contains "inline git diff HEAD contains added line" "+line2" "$PERF_OUT1"
 assert_eq ">64KB codex binary caches exec --help across runs (1 call for 2 runs)" "1" "$HELP_CALLS"
+
+echo "=== Test 22: codex queue auto-fallback on write lock & /api/diff endpoint ==="
+Q_HOME="${TMP_ROOT}/queue_home"
+Q_WS="${TMP_ROOT}/queue_ws"
+Q_BIN="${TMP_ROOT}/queue_bin"
+Q_ROLLOUT_DIR="${Q_HOME}/sessions/2026/12/01"
+Q_ROLLOUT="${Q_ROLLOUT_DIR}/rollout-2026-12-01T10-00-00-sess-queue-1.jsonl"
+Q_ARGS_LOG="${TMP_ROOT}/queue_args.log"
+mkdir -p "$Q_HOME" "$Q_WS" "$Q_BIN" "$Q_ROLLOUT_DIR"
+printf '%s\n' '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"initial"}]}}' > "$Q_ROLLOUT"
+: > "$Q_ARGS_LOG"
+cat > "${Q_BIN}/codex" <<MOCK
+#!/usr/bin/env bash
+if [[ "\${1:-}" == "exec" ]] && [[ "\${2:-}" == "--help" ]]; then
+  echo "Usage: codex exec --json --approve-for-me --ignore-user-config"
+  exit 0
+fi
+if [[ "\${1:-}" == "queue" ]] && [[ "\${2:-}" == "--help" ]]; then
+  echo "Usage: codex queue --resume --thread <THREAD> --message <TEXT>"
+  exit 0
+fi
+if [[ "\${1:-}" == "queue" ]]; then
+  printf '%s\n' "\$*" >> "$Q_ARGS_LOG"
+  printf '%s\n' '{"type":"event_msg","payload":{"type":"task_complete","last_agent_message":"Queued reply from Desktop!"}}' >> "$Q_ROLLOUT"
+  echo "Queued message"
+  exit 0
+fi
+echo "ERROR: thread sess-queue-1 already has an active writer" >&2
+exit 1
+MOCK
+chmod +x "${Q_BIN}/codex"
+
+Q_OUT_FILE="${TMP_ROOT}/queue_out/last.md"
+Q_RUN_OUT="$(PATH="${Q_BIN}:${PATH}" CODEX_HOME="$Q_HOME" CODEX_QUEUE_POLL_MS=50 "$RUNNER" resume "$Q_WS" --session "sess-queue-1" --prompt "Fix header" --output "$Q_OUT_FILE" 2>&1)"
+Q_RUN_RC=$?
+assert_eq "resume auto-queues locked thread via codex queue and exits 0" "0" "$Q_RUN_RC"
+assert_contains "resume announces codex queue wait" "queued message via 'codex queue'" "$Q_RUN_OUT"
+assert_contains "queued reply written to output file" "Queued reply from Desktop!" "$(cat "$Q_OUT_FILE")"
+assert_contains "codex queue received --thread sess-queue-1" "--thread sess-queue-1" "$(cat "$Q_ARGS_LOG")"
+
+set +e
+Q_NOQ_OUT="$(PATH="${Q_BIN}:${PATH}" CODEX_HOME="$Q_HOME" "$RUNNER" resume "$Q_WS" --session "sess-queue-1" --prompt "Fix header" --no-queue-on-lock 2>&1)"
+Q_NOQ_RC=$?
+set -e
+assert_eq "--no-queue-on-lock skips codex queue and exits 1" "1" "$Q_NOQ_RC"
+assert_contains "--no-queue-on-lock prints HINT_THREAD_LOCKED" "HINT_THREAD_LOCKED" "$Q_NOQ_OUT"
+
+if command -v node >/dev/null 2>&1; then
+  printf 'hello new\nsecond line\n' > "${PERF_WS}/new_file.txt"
+  DIFF_PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
+  CODEX_HOME="$Q_HOME" CODEX_CONSOLE_STANDALONE=1 PORT="$DIFF_PORT" \
+    node "${REPO_ROOT}/plugin/sidecars/codex-console/server.mjs" >/dev/null 2>&1 &
+  DIFF_PID=$!
+  for _ in $(seq 1 30); do
+    if curl -fsS "http://127.0.0.1:${DIFF_PORT}/healthz" >/dev/null 2>&1; then break; fi
+    sleep 0.1
+  done
+  DIFF_JSON="$(curl -fsS "http://127.0.0.1:${DIFF_PORT}/api/diff?workspace=${PERF_WS}")"
+  DIFF_CHECK="$(python3 -c '
+import json, sys
+d = json.loads(sys.argv[1])
+by_p = {f["path"]: f for f in d.get("files", [])}
+app = by_p.get("app.txt", {})
+nf = by_p.get("new_file.txt", {})
+print(d.get("ok"), d.get("isGit"), d.get("summary", {}).get("files"), "+line2" in app.get("patch", ""), nf.get("status"), "+hello new" in nf.get("patch", ""))
+' "$DIFF_JSON")"
+  assert_eq "/api/diff returns modified and untracked colored patches" "True True 2 True ? True" "$DIFF_CHECK"
+  kill "$DIFF_PID" >/dev/null 2>&1 || true
+  wait "$DIFF_PID" >/dev/null 2>&1 || true
+fi
 
 echo ""
 echo "Summary: ${PASS_COUNT} passed, ${FAIL_COUNT} failed."

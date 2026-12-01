@@ -140,9 +140,9 @@ No. Once you pick a project, thread, and settings on the first `/codex` in a con
 </details>
 
 <details>
-<summary><strong>Q3: Why does resuming an existing Codex thread sometimes say "already has an active writer"?</strong></summary>
+<summary><strong>Q3: What happens when resuming a Codex thread that is currently open in Codex Desktop?</strong></summary>
 
-Codex Desktop holds an exclusive write lock on threads it has loaded in memory. `antigravity-codex` never force-quits your app silently — it gives you 3 choices: **switch to another thread in Codex Desktop and retry in-place (Recommended)**, **gracefully close Codex Desktop (`--quit-app-on-lock`) to resume in-place**, or **keep Codex Desktop open and non-destructively `fork` the thread with full history preserved**.
+Codex Desktop holds an exclusive write lock on threads it has loaded in memory (`already has an active writer`). The plugin **automatically tries `codex queue --thread` first** to queue your turn directly into the open Codex Desktop thread and wait for completion — **no app restart or thread switching required**. Only if your CLI version lacks `codex queue` or queueing fails does it fall back to the 3-choice prompt: **switch to another thread in Codex Desktop and retry in-place (Recommended)**, **gracefully close Codex Desktop (`--quit-app-on-lock`)**, or **non-destructively `fork` the thread**.
 </details>
 
 <details>
@@ -297,6 +297,8 @@ antigravity-codex/
 - [IlleJiViN/codex-antigravity-subagent](https://github.com/IlleJiViN/codex-antigravity-subagent) — independent community project disclaimer and `SECURITY.md` / `CHANGELOG.md` governance structure.
 - [basicmachines-co/basic-memory](https://github.com/basicmachines-co/basic-memory) — optional cross-agent long-term memory MCP recommended in [SHARED_WORKSPACE.md](./SHARED_WORKSPACE.md).
 - [xzha0637-design/token-tracker](https://github.com/xzha0637-design/token-tracker) — live `■ Stop` run-cancellation control in the sidecar console and `[P0 / P1 / P2]` tiered handoff context summarization when handing off long Codex sessions to pure Antigravity.
+- [DoubleQuartzer/antigravity-codex-bridge](https://github.com/DoubleQuartzer/antigravity-codex-bridge) — using `codex queue --thread` to dispatch turns into an open Codex Desktop session without hitting write-lock conflicts.
+- [CraneBW/codex-relay](https://github.com/CraneBW/codex-relay) — collapsible syntax-colored `git diff` preview inside the side-pane console.
 
 ## Contact
 
