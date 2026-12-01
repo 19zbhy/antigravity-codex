@@ -7,16 +7,20 @@
 <script src="/preload.js"></script>
 <style>
   :root {
-    --bg: var(--background, #f7f3e8);
-    --surface: #fffdf7;
-    --muted: #f0ead9;
-    --border: #e3dbc7;
-    --ink: var(--foreground, #1e2722);
-    --ink-soft: #5b6860;
-    --accent: #b85328;
-    --user-bg: #dbeafe;
-    --user-border: #bfdbfe;
-    --user-ink: #1e3a8a;
+    --bg: var(--background, #ffffff);
+    --ink: var(--foreground, #18181b);
+    --surface: var(--card, var(--background, #ffffff));
+    --muted-bg: var(--muted, color-mix(in srgb, var(--ink) 5%, var(--bg)));
+    --line: var(--border, color-mix(in srgb, var(--ink) 12%, var(--bg)));
+    --ink-soft: var(--muted-foreground, color-mix(in srgb, var(--ink) 56%, var(--bg)));
+    --cta: var(--primary, var(--accent, #2563eb));
+    --cta-fg: var(--primary-foreground, #ffffff);
+    --sel-bg: color-mix(in srgb, var(--cta) 11%, var(--surface));
+    --sel-border: color-mix(in srgb, var(--cta) 42%, var(--line));
+    --sel-ink: var(--cta);
+    --user-bg: color-mix(in srgb, var(--cta) 10%, var(--surface));
+    --user-border: color-mix(in srgb, var(--cta) 28%, var(--line));
+    --user-ink: var(--ink);
     --green-bg: #e5f3ea;
     --green-ink: #157342;
     --amber-bg: #fef3c7;
@@ -29,15 +33,19 @@
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: var(--background, #15191d);
-      --surface: #1d2329;
-      --muted: #262e36;
-      --border: #313b45;
       --ink: var(--foreground, #eef2f6);
-      --ink-soft: #9aa7b4;
-      --accent: #e07a52;
-      --user-bg: #1e3a5f;
-      --user-border: #2b4c7e;
-      --user-ink: #e0f2fe;
+      --surface: var(--card, color-mix(in srgb, var(--ink) 4%, var(--bg)));
+      --muted-bg: var(--muted, color-mix(in srgb, var(--ink) 8%, var(--bg)));
+      --line: var(--border, color-mix(in srgb, var(--ink) 14%, var(--bg)));
+      --ink-soft: var(--muted-foreground, color-mix(in srgb, var(--ink) 62%, var(--bg)));
+      --cta: var(--primary, var(--accent, #3b82f6));
+      --cta-fg: var(--primary-foreground, #ffffff);
+      --sel-bg: color-mix(in srgb, var(--cta) 18%, var(--surface));
+      --sel-border: color-mix(in srgb, var(--cta) 50%, var(--line));
+      --sel-ink: color-mix(in srgb, var(--cta) 85%, #ffffff);
+      --user-bg: color-mix(in srgb, var(--cta) 18%, var(--surface));
+      --user-border: color-mix(in srgb, var(--cta) 38%, var(--line));
+      --user-ink: var(--ink);
       --green-bg: #123322;
       --green-ink: #4ade80;
       --amber-bg: #3b2a10;
@@ -78,7 +86,7 @@
     font-size: 14px;
   }
   .icon-btn {
-    border: 1px solid var(--border);
+    border: 1px solid var(--line);
     background: var(--surface);
     color: var(--ink-soft);
     border-radius: 8px;
@@ -87,7 +95,7 @@
     font-weight: 600;
     cursor: pointer;
   }
-  .icon-btn:hover { color: var(--ink); border-color: var(--accent); }
+  .icon-btn:hover { color: var(--ink); border-color: var(--sel-border); }
 
   .alert-bar {
     display: none;
@@ -125,8 +133,8 @@
     gap: 5px;
   }
   .cfg-chip {
-    border: 1px solid var(--border);
-    background: var(--bg);
+    border: 1px solid var(--line);
+    background: var(--surface);
     color: var(--ink);
     border-radius: 8px;
     padding: 4px 9px;
@@ -141,13 +149,13 @@
     white-space: nowrap;
   }
   .cfg-chip:hover {
-    border-color: var(--accent);
-    color: var(--accent);
+    border-color: var(--sel-border);
+    background: var(--muted-bg);
   }
   .cfg-chip.active {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #fff;
+    background: var(--sel-bg);
+    border-color: var(--sel-border);
+    color: var(--sel-ink);
     font-weight: 600;
   }
   .cfg-antigravity-btn {
@@ -167,7 +175,7 @@
     flex-direction: column;
     gap: 4px;
     background: var(--bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--line);
     border-radius: 9px;
     padding: 5px;
   }
@@ -177,7 +185,7 @@
     color: var(--ink-soft);
     text-align: center;
     padding-bottom: 2px;
-    border-bottom: 1px dashed var(--border);
+    border-bottom: 1px dashed var(--line);
   }
   .cfg-vlist {
     display: flex;
@@ -199,12 +207,12 @@
     font-weight: 700;
     padding: 0 4px;
     border-radius: 4px;
-    background: var(--muted);
+    background: var(--muted-bg);
     color: var(--ink-soft);
   }
   .cfg-chip.active .cfg-def-tag {
-    background: rgba(255, 255, 255, 0.24);
-    color: #fff;
+    background: color-mix(in srgb, var(--sel-ink) 15%, transparent);
+    color: var(--sel-ink);
   }
   .cfg-codex-grid {
     display: grid;
@@ -218,7 +226,7 @@
     gap: 5px;
     max-height: 290px;
     overflow-y: auto;
-    border: 1px solid var(--border);
+    border: 1px solid var(--line);
     background: var(--bg);
     border-radius: 9px;
     padding: 6px;
@@ -243,7 +251,7 @@
     width: 100%;
     text-align: left;
     border: 1px solid transparent;
-    background: var(--muted);
+    background: var(--muted-bg);
     color: var(--ink);
     border-radius: 7px;
     padding: 5px 8px;
@@ -254,17 +262,17 @@
     transition: all 0.1s ease;
   }
   .cfg-group-head:hover {
-    border-color: var(--accent);
-    color: var(--accent);
+    border-color: var(--sel-border);
+    color: var(--sel-ink);
   }
   .cfg-group-head.active {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #fff;
+    background: var(--sel-bg);
+    border-color: var(--sel-border);
+    color: var(--sel-ink);
   }
   .cfg-group-head.has-sel {
-    border-color: var(--accent);
-    color: var(--accent);
+    border-color: var(--sel-border);
+    color: var(--sel-ink);
   }
   .cfg-group-badge {
     font-size: 10px;
@@ -277,7 +285,7 @@
     flex-direction: column;
     gap: 2px;
     padding-left: 10px;
-    border-left: 2px solid var(--border);
+    border-left: 2px solid var(--line);
     margin-left: 7px;
     margin-top: 2px;
   }
@@ -299,11 +307,12 @@
     transition: all 0.1s ease;
   }
   .cfg-session-item:hover {
-    background: var(--muted);
+    background: var(--muted-bg);
   }
   .cfg-session-item.active {
-    background: var(--accent);
-    color: #fff;
+    background: var(--sel-bg);
+    border-color: var(--sel-border);
+    color: var(--sel-ink);
     font-weight: 600;
   }
   .cfg-session-title {
@@ -335,7 +344,7 @@
 
   .card {
     background: var(--surface);
-    border: 1px solid var(--border);
+    border: 1px solid var(--line);
     border-radius: 13px;
     padding: 11px 12px;
   }
@@ -400,8 +409,8 @@
   }
   .primary-btn {
     border: none;
-    background: var(--accent);
-    color: #fff;
+    background: var(--cta);
+    color: var(--cta-fg);
     border-radius: 9px;
     padding: 7px 16px;
     font-size: 12.5px;
