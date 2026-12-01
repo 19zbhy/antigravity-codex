@@ -600,8 +600,8 @@
     font-size: 12.2px;
     line-height: 1.55;
     word-break: break-word;
-    white-space: pre-wrap;
-    max-width: 90%;
+    white-space: normal;
+    max-width: 92%;
   }
   .msg.user {
     background: var(--user-bg);
@@ -610,18 +610,128 @@
     border-bottom-right-radius: 4px;
   }
   .msg.assistant {
-    background: var(--bg);
-    border: 1px solid var(--border);
+    background: var(--surface);
+    border: 1px solid var(--line);
     color: var(--ink);
     border-bottom-left-radius: 4px;
   }
   .msg.commentary {
-    background: var(--muted);
+    background: var(--muted-bg);
     color: var(--ink-soft);
     border-radius: 9px;
     padding: 6px 10px;
     font-size: 11.6px;
     max-width: 92%;
+  }
+  .att-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-bottom: 6px;
+  }
+  .att-chip, .path-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+    border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--surface) 82%, var(--muted-bg));
+    color: var(--ink);
+    border-radius: 6px;
+    padding: 1px 6px;
+    font-size: 11px;
+    font-weight: 500;
+    font-family: inherit;
+    line-height: 1.45;
+    cursor: pointer;
+    vertical-align: middle;
+    transition: border-color 0.12s ease, background 0.12s ease;
+  }
+  .att-chip {
+    padding: 2px 7px;
+    font-weight: 600;
+  }
+  .att-chip:hover, .path-chip:hover {
+    border-color: var(--sel-border);
+    background: var(--sel-bg);
+    color: var(--sel-ink);
+  }
+  .att-chip span:last-child, .path-chip span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .md-body > *:first-child { margin-top: 0; }
+  .md-body > *:last-child { margin-bottom: 0; }
+  .md-body p { margin: 0 0 6px 0; }
+  .md-h1, .md-h2, .md-h3 {
+    font-weight: 700;
+    line-height: 1.35;
+    margin: 8px 0 4px 0;
+  }
+  .md-h1 { font-size: 14px; }
+  .md-h2 { font-size: 13px; }
+  .md-h3 { font-size: 12.2px; }
+  .md-list {
+    margin: 4px 0 6px 0;
+    padding-left: 18px;
+  }
+  .md-list li { margin: 2px 0; }
+  .md-quote {
+    margin: 5px 0;
+    padding: 3px 9px;
+    border-left: 3px solid var(--sel-border);
+    background: color-mix(in srgb, var(--muted-bg) 70%, transparent);
+    border-radius: 0 6px 6px 0;
+    color: var(--ink-soft);
+  }
+  .md-hr {
+    border: none;
+    border-top: 1px dashed var(--line);
+    margin: 7px 0;
+  }
+  .md-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    background: color-mix(in srgb, var(--ink) 8%, transparent);
+    border-radius: 4px;
+    padding: 1px 4px;
+  }
+  .md-pre {
+    margin: 6px 0;
+    background: var(--code-bg);
+    color: var(--code-ink);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    line-height: 1.45;
+    overflow-x: auto;
+    white-space: pre;
+    max-height: 260px;
+  }
+  .md-table-wrap {
+    margin: 6px 0;
+    overflow-x: auto;
+  }
+  .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11.4px;
+  }
+  .md-table th, .md-table td {
+    border: 1px solid var(--line);
+    padding: 4px 7px;
+    text-align: left;
+  }
+  .md-table th {
+    background: var(--muted-bg);
+    font-weight: 700;
+  }
+  .md-link {
+    color: var(--sel-ink);
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
   .ops-group {
     align-self: flex-start;
@@ -886,6 +996,204 @@
     });
   }
 
+  function fileIconForPath(p) {
+    const low = String(p || "").toLowerCase();
+    if (/\.(png|jpe?g|webp|gif|svg|bmp|heic)$/.test(low)) return "🖼";
+    if (/\.(pdf|docx?|xlsx?|pptx?|md|txt|csv|rtf)$/.test(low)) return "📄";
+    if (/\.(js|mjs|cjs|ts|tsx|jsx|py|sh|ps1|html|css|json|toml|ya?ml|sql)$/.test(low)) return "💻";
+    if (/\.(zip|tar|gz|7z|rar)$/.test(low)) return "📦";
+    return "📁";
+  }
+
+  function basenameOfPath(p) {
+    const s = String(p || "").replace(/[\\/]+$/, "");
+    const parts = s.split(/[\\/]/);
+    return parts[parts.length - 1] || s;
+  }
+
+  function extractUserAttachments(rawText) {
+    const text = String(rawText || "");
+    const attachments = [];
+    let body = text;
+    if (/^#\s*(?:Files mentioned by the user|Context from my IDE setup)\s*:/m.test(text)) {
+      const reqMatch = text.match(/\n##\s*My request\s*:\s*\r?\n([\s\S]*)$/);
+      if (reqMatch) {
+        const headerPart = text.slice(0, reqMatch.index);
+        body = reqMatch[1].trim();
+        const fileRe = /^##\s*([^:\r\n]+?)\s*:\s*(?:\r?\n)?([^\r\n]+)?/gm;
+        let fm;
+        while ((fm = fileRe.exec(headerPart)) !== null) {
+          const rawName = (fm[1] || "").trim();
+          const rawPath = (fm[2] || "").trim();
+          if (!rawName || /^My request$/i.test(rawName)) continue;
+          const isClipboard = /^codex-clipboard-[0-9a-f-]+\.(png|jpe?g|webp|gif)$/i.test(rawName);
+          const displayLabel = isClipboard ? "剪贴板图片" : rawName;
+          const copyVal = rawPath || rawName;
+          attachments.push({
+            label: displayLabel,
+            path: copyVal,
+            icon: fileIconForPath(rawName || rawPath)
+          });
+        }
+      }
+    }
+    return { attachments, body };
+  }
+
+  function renderPathChip(fullPath) {
+    const base = basenameOfPath(fullPath);
+    const ico = fileIconForPath(base);
+    return '<button type="button" class="path-chip" data-copy-path="' + esc(fullPath) + '" title="点击复制路径：' + esc(fullPath) + '"><span>' + ico + '</span><span>' + esc(base) + '</span></button>';
+  }
+
+  function renderInlineMd(escapedLine) {
+    const tokens = [];
+    function hold(html) {
+      const id = "\x00T" + tokens.length + "\x00";
+      tokens.push(html);
+      return id;
+    }
+    let s = escapedLine;
+    // Inline code spans
+    s = s.replace(/`([^`\n]+)`/g, function(_, code) {
+      return hold('<code class="md-code">' + code + '</code>');
+    });
+    // Markdown links [text](url) — allow http/https/mailto only
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)/g, function(_, label, href) {
+      return hold('<a class="md-link" href="' + href + '" target="_blank" rel="noopener noreferrer">' + label + '</a>');
+    });
+    // Bare URLs
+    s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)"']+)/g, function(_, pre, url) {
+      return pre + hold('<a class="md-link" href="' + url + '" target="_blank" rel="noopener noreferrer">' + url + '</a>');
+    });
+    // Local Unix absolute file paths (Plan A: compact clickable file chip)
+    s = s.replace(/(^|[\s(（:：])((?:\/(?:Users|home|var|tmp|private|Applications|opt|etc|Volumes)|~\/)[^\s<>'"，。！？；：、）)】》]+)/g, function(_, pre, rawPath) {
+      const cleanPath = rawPath.replace(/[.,;:!?]+$/, "");
+      const tail = rawPath.slice(cleanPath.length);
+      if (cleanPath.length < 4) return pre + rawPath;
+      // Unescape &amp; etc. for clipboard copy value
+      const decoded = cleanPath.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"');
+      return pre + hold(renderPathChip(decoded)) + tail;
+    });
+    // Bold, italic, strikethrough
+    s = s.replace(/\*\*([^*\n]+?)\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/~~([^~\n]+?)~~/g, "<del>$1</del>");
+    s = s.replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, "$1<em>$2</em>");
+    // Restore held tokens
+    s = s.replace(/\x00T(\d+)\x00/g, function(_, idx) {
+      return tokens[Number(idx)] || "";
+    });
+    return s;
+  }
+
+  function renderMarkdown(rawText) {
+    const src = String(rawText || "").replace(/\r\n/g, "\n");
+    // Protect fenced code blocks first
+    const codeBlocks = [];
+    const withHolders = src.replace(/```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g, function(_, lang, code) {
+      const id = "\x00CB" + codeBlocks.length + "\x00";
+      codeBlocks.push('<pre class="md-pre"><code>' + esc(code.replace(/\n$/, "")) + '</code></pre>');
+      return "\n" + id + "\n";
+    });
+
+    const lines = withHolders.split("\n");
+    const out = [];
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      const trimmed = line.trim();
+      if (!trimmed) { i++; continue; }
+
+      const cbMatch = trimmed.match(/^\x00CB(\d+)\x00$/);
+      if (cbMatch) {
+        out.push(codeBlocks[Number(cbMatch[1])] || "");
+        i++;
+        continue;
+      }
+      // Horizontal rule
+      if (/^([-*_])\1{2,}$/.test(trimmed)) {
+        out.push('<hr class="md-hr" />');
+        i++;
+        continue;
+      }
+      // Headings
+      const hMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+      if (hMatch) {
+        const lvl = Math.min(3, hMatch[1].length);
+        out.push('<div class="md-h' + lvl + '">' + renderInlineMd(esc(hMatch[2])) + '</div>');
+        i++;
+        continue;
+      }
+      // Blockquote
+      if (/^>\s?/.test(trimmed)) {
+        const qLines = [];
+        while (i < lines.length && /^>\s?/.test(lines[i].trim())) {
+          qLines.push(renderInlineMd(esc(lines[i].trim().replace(/^>\s?/, ""))));
+          i++;
+        }
+        out.push('<blockquote class="md-quote">' + qLines.join("<br/>") + '</blockquote>');
+        continue;
+      }
+      // Markdown table
+      if (trimmed.indexOf("|") !== -1 && i + 1 < lines.length && /^\|?[\s:-]+\|[\s|:-]+\|?$/.test(lines[i + 1].trim())) {
+        const parseRow = function(r) {
+          return r.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(function(c) { return c.trim(); });
+        };
+        const headers = parseRow(lines[i]);
+        i += 2;
+        const rows = [];
+        while (i < lines.length && lines[i].trim().indexOf("|") !== -1) {
+          rows.push(parseRow(lines[i]));
+          i++;
+        }
+        const thHtml = headers.map(function(c) { return "<th>" + renderInlineMd(esc(c)) + "</th>"; }).join("");
+        const tbHtml = rows.map(function(r) {
+          return "<tr>" + r.map(function(c) { return "<td>" + renderInlineMd(esc(c)) + "</td>"; }).join("") + "</tr>";
+        }).join("");
+        out.push('<div class="md-table-wrap"><table class="md-table"><thead><tr>' + thHtml + '</tr></thead><tbody>' + tbHtml + '</tbody></table></div>');
+        continue;
+      }
+      // Unordered list
+      if (/^[-*•]\s+/.test(trimmed)) {
+        const lis = [];
+        while (i < lines.length && /^\s*[-*•]\s+/.test(lines[i])) {
+          lis.push("<li>" + renderInlineMd(esc(lines[i].replace(/^\s*[-*•]\s+/, ""))) + "</li>");
+          i++;
+        }
+        out.push('<ul class="md-list">' + lis.join("") + '</ul>');
+        continue;
+      }
+      // Ordered list
+      if (/^\d+\.\s+/.test(trimmed)) {
+        const lis = [];
+        while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+          lis.push("<li>" + renderInlineMd(esc(lines[i].replace(/^\s*\d+\.\s+/, ""))) + "</li>");
+          i++;
+        }
+        out.push('<ol class="md-list">' + lis.join("") + '</ol>');
+        continue;
+      }
+      // Paragraph (group consecutive normal lines)
+      const pLines = [];
+      while (i < lines.length) {
+        const l = lines[i];
+        const t = l.trim();
+        if (!t || /^\x00CB\d+\x00$/.test(t) || /^(#{1,4})\s+/.test(t) || /^>\s?/.test(t) || /^([-*_])\1{2,}$/.test(t) || /^\s*[-*•]\s+/.test(l) || /^\s*\d+\.\s+/.test(l)) {
+          break;
+        }
+        if (t.indexOf("|") !== -1 && i + 1 < lines.length && /^\|?[\s:-]+\|[\s|:-]+\|?$/.test(lines[i + 1].trim())) {
+          break;
+        }
+        pLines.push(renderInlineMd(esc(l)));
+        i++;
+      }
+      if (pLines.length > 0) {
+        out.push("<p>" + pLines.join("<br/>") + "</p>");
+      }
+    }
+    return '<div class="md-body">' + out.join("") + '</div>';
+  }
+
   function formatTime(ts) {
     if (!ts) return "";
     try {
@@ -1006,24 +1314,30 @@
         flushOps();
         const t = formatTime(it.ts);
         if (it.kind === "user") {
+          const parsedUser = extractUserAttachments(it.text);
+          const attHtml = parsedUser.attachments.length > 0
+            ? ('<div class="att-row">' + parsedUser.attachments.map(function(a) {
+                return '<button type="button" class="att-chip" data-copy-path="' + esc(a.path) + '" title="点击复制路径：' + esc(a.path) + '"><span>' + a.icon + '</span><span>' + esc(a.label) + '</span></button>';
+              }).join("") + '</div>')
+            : '';
           parts.push(
             '<div class="msg-row user-row">' +
               '<div class="msg-who"><span>' + esc(t) + '</span><span>你</span></div>' +
-              '<div class="msg user">' + esc(it.text) + '</div>' +
+              '<div class="msg user">' + attHtml + renderMarkdown(parsedUser.body) + '</div>' +
             '</div>'
           );
         } else if (it.kind === "commentary") {
           parts.push(
             '<div class="msg-row codex-row">' +
               '<div class="msg-who"><span>Codex · 进度说明</span><span>' + esc(t) + '</span></div>' +
-              '<div class="msg commentary">' + esc(it.text) + '</div>' +
+              '<div class="msg commentary">' + renderMarkdown(it.text) + '</div>' +
             '</div>'
           );
         } else if (it.kind === "assistant") {
           parts.push(
             '<div class="msg-row codex-row">' +
               '<div class="msg-who"><span>Codex</span><span>' + esc(t) + '</span></div>' +
-              '<div class="msg assistant">' + esc(it.text) + '</div>' +
+              '<div class="msg assistant">' + renderMarkdown(it.text) + '</div>' +
             '</div>'
           );
         }
@@ -1310,6 +1624,22 @@
   feedEl.addEventListener("scroll", function() {
     stickToBottom = isNearBottom(feedEl);
     if (stickToBottom) jumpBtnEl.style.display = "none";
+  });
+  feedEl.addEventListener("click", function(ev) {
+    const btn = ev.target && ev.target.closest ? ev.target.closest("[data-copy-path]") : null;
+    if (!btn) return;
+    const copyPath = btn.getAttribute("data-copy-path") || "";
+    if (!copyPath) return;
+    const labelSpan = btn.querySelector("span:last-child");
+    const orig = labelSpan ? labelSpan.textContent : "";
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(copyPath).then(function() {
+        if (labelSpan) {
+          labelSpan.textContent = "已复制路径 ✓";
+          setTimeout(function() { labelSpan.textContent = orig; }, 1200);
+        }
+      }).catch(function() {});
+    }
   });
   jumpBtnEl.addEventListener("click", function() {
     stickToBottom = true;
