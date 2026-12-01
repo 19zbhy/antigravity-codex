@@ -91,20 +91,20 @@ pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\co
 
 ## 3. 核心功能
 
-### 1. Gemini（Antigravity）× GPT（Codex）各司其职
-- **平时零打扰，按需召唤**：日常聊天照常由 Antigravity 原生完成；需要 Codex 出手时敲一句 `/codex`，1 轮选好项目、模型、思考深度与速度，同一对话自动锁定，**后续直接发需求免重复敲 `/codex`**（说 `退出 /codex` 随时切回）。
-- **说人话写方案 + 闷头干活 + 独立把关**：前期发散聊需求、用人话出方案卡片等你点 **Proceed**，全部交给 Antigravity（Gemini）；拍板后交给 Codex（GPT）自主改代码、跑编译与单测；交卷后由 Antigravity 拉取真实 `git diff` 独立复核并说人话汇报（纯本地安全沙箱运行，详见 [安全说明](./docs/SECURITY.md) 与 [兼容矩阵](./docs/COMPATIBILITY.md)）。
+### 1. 让 Gemini 指挥 Codex 干活（双引擎分工协同）
+- **平时完全隐形，按需一键唤醒**：日常聊天 100% 由 Antigravity 原生处理；需要时敲 `/codex`，在右侧 **Codex 控制台**直接展开「独立对话 / Codex 项目」两段列表、按同代分列点选 GPT 模型与思考深度/响应速度，点击「应用配置」后 **2 秒极速直连绑定**，同一对话自动锁定，后续无需重复敲 `/codex`。
+- **说人话定方案 + 自主写代码自测 + 独立把关**：左侧与 Gemini 聊清需求、定好方案，拍板后自动派活给 Codex 改代码、跑编译与单测；右侧实时同步执行进度（支持运行中一键 **`■ 停止`**、原位续聊与写锁冲突三选一）；完成后由 Gemini 拉取真实 `git diff` 二次把关汇报（纯本地安全沙箱运行，详见 [安全说明](./docs/SECURITY.md) 与 [兼容矩阵](./docs/COMPATIBILITY.md)）。
 
 <p align="center">
-  <img src="./docs/assets/codex-picker-preview.png" alt="/codex 1 轮秒弹点选卡片效果预览" width="96%" />
+  <img src="./docs/assets/codex-picker-preview.png" alt="Codex 控制台动态配置工作台预览" width="96%" />
 </p>
 
-### 2. 让 Codex 老用户在 Antigravity 无缝继续原来的项目与对话
-- **直接带走老项目与老对话**：原生读取本机 Codex 桌面端已有的项目列表和历史对话，选好即可原位续聊（切回 Codex 桌面端也能看到新增回合）；也可以在选单里选 **「仅继承上下文 · 纯 Antigravity」**，只拉取历史上下文，后续完全由 Antigravity 独立开发（**零 Codex 额度消耗**）。
-- **右侧「Codex 控制台」实时监控**：不用来回切窗口打开 Codex，点开右侧面板即可像看聊天记录一样上下滑动查看该对话的历史上下文、实时进度与改动摘要（命令细节默认收起，点开可查）。
+### 2. 无缝衔接 Codex 历史项目与对话（含零额度纯 Antigravity 接手）
+- **全部历史秒开，停会员也能平滑过渡**：原生读取本机 Codex 桌面端的全部项目（按最新对话时间倒序）与项目外独立对话，并支持毫秒级解压 `.jsonl.zst` 压缩历史，点选即可原位续聊（切回 Codex 桌面端也能同步看到新增回合）；如果 **Codex 额度用完或会员过期**，只需切到 **「仅继承上下文 · 纯 Antigravity」**，自动将超长历史按 `[P0 / P1 / P2]` 分层摘要交给 Gemini 继续开发，**后续零 Codex 通信时延与零 Codex 额度消耗**。
+- **右侧「Codex 控制台」实时监控与管理**：无需来回切客户端，右侧面板实时跟随 Antigravity 主题色与字号缩放，完整渲染 **Markdown、表格、离线原生 MathML 数学公式、附件与本地文件路径胶囊**，还支持顶部 **`✎`** 原地给新旧会话同步改名。
 
 <p align="center">
-  <img src="./docs/assets/codex-console-preview.png" alt="Codex 控制台与实时对话监控预览" width="96%" />
+  <img src="./docs/assets/codex-console-preview.png" alt="Antigravity × Codex 实时协同与对话监控预览" width="96%" />
 </p>
 
 ---
@@ -113,13 +113,13 @@ pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\co
 
 | 你想做什么 | 在 Antigravity 里怎么说 |
 | --- | --- |
-| **开发新功能 / 跨文件重构** | `/codex 帮我重构鉴权模块并补齐单测` → 选项目与档位 → 审阅方案点 **Proceed** |
-| **接力 Codex 桌面端老对话** | `/codex` → 选 Codex 项目 → 点选已有对话名 → 自动承接历史上下文并原位续聊 |
-| **只继承上下文，纯 Antigravity 干活** | `/codex` → 选项目 → 模型选 **「仅继承上下文 · 纯 Antigravity」** → 选老对话（或直接说「继承 Codex 的 XX 项目对话，你直接干活」），零 Codex 额度消耗 |
+| **开发新功能 / 跨文件重构** | `/codex` → 右侧选项目与模型档位点「应用配置」→ 聊清方案后交给 Codex 落地自测 |
+| **接力 Codex 桌面端老对话** | `/codex` → 右侧展开项目或「历史独立对话」点选会话 → 自动承接历史并原位续聊 |
+| **零 Codex 额度，纯 Antigravity 接手老对话** | `/codex` → 选任意老对话 → 执行方式切到 **「仅继承上下文 · 纯 Antigravity」** → 点「应用配置」（0 Codex 额度，会员过期也可用） |
 | **轻量操作快车道** | 已锁定 `/codex` 的对话里直接发「跑一下测试 / 重启本地服务」（免敲 `/codex`、免审批直达） |
 | **红队对抗式代码审查** | `/codex 对抗式审查当前分支相对 main 的改动`（强制 `read-only` + `--adversarial --base main`） |
-| **中途切换项目 / 模型** | 在同一对话里**再次输入 `/codex`** 重新弹出选择卡片 |
-| **当前对话退出 `/codex`** | 直接发 **`退出 /codex`**（或「关闭协同，后面由你直接改」）切回纯 Antigravity |
+| **中途切换项目 / 模型 / 会话改名** | 点右侧控制台 **`切换配置 (/codex)`** 随时切换，点会话名旁 **`✎`** 同步重命名 |
+| **中止任务 / 退出 `/codex`** | 运行中点底部 **`■ 停止`** 随时中止；发 **`退出 /codex`** 或点右侧退出按钮切回纯 Antigravity |
 
 > **首次放行提示（可选）**：第一次触发 `run-codex.sh`（或 `run-codex.ps1`）弹出命令确认框时，你可以保持**每次手动审批**以确保逐次知情；若已核对脚本内容并希望后续全程无感运行，也可以勾选 **Always Allow（始终允许）**（注意该选项会授予免确认调用该脚本的持久权限）。
 
@@ -142,7 +142,7 @@ pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\co
 <details>
 <summary><strong>Q3：续聊 Codex 老对话时，为什么偶尔会提示“正在被 Codex 桌面端占用”？</strong></summary>
 
-Codex 桌面端运行期间会对最近打开过的线程持有独占写锁（`already has an active writer`）。为了避免擅自关掉你正在用的桌面端，插件会先弹窗让你二选一：**同意优雅关闭 Codex 桌面端并原位续聊**（`--quit-app-on-lock`），或**不关闭桌面端、无损分叉（`fork`）继承全部历史继续**。
+Codex 桌面端运行期间会对最近打开过的线程持有独占写锁（`already has an active writer`）。为了避免擅自关掉你正在用的桌面端，插件会先弹窗让你三选一：**去 Codex 桌面端切到别的对话后原位重试（推荐）**、**优雅关闭 Codex 桌面端并原位续聊**（`--quit-app-on-lock`），或**不关闭桌面端、无损分叉（`fork`）继承全部历史继续**。
 </details>
 
 <details>

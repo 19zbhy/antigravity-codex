@@ -89,37 +89,37 @@ Both **Google Antigravity** and **OpenAI Codex** are strong on their own — and
 
 ---
 
-## 3. Features
+## 3. Core Capabilities
 
-### 1. Clear Division of Labor: Gemini (Antigravity) × GPT (Codex)
-- **Zero intrusion, on-demand `/codex`**: Regular chats stay 100% native Antigravity. Type `/codex` when you want Codex to step in, pick project/model/depth/speed in 1 turn, and settings stay locked for follow-up messages (say `exit /codex` anytime).
-- **Plan in plain language, build & test, review independently**: Antigravity (Gemini) handles brainstorming, plain-language specs, and `Proceed` approval cards; Codex (GPT) autonomously writes code and runs local builds/tests; Antigravity then independently reviews the real `git diff` before sign-off (pure local safe sandboxes — see [SECURITY.md](./SECURITY.md) & [COMPATIBILITY.md](./COMPATIBILITY.md)).
+### 1. Let Gemini Direct Codex (Dual-Engine Collaboration)
+- **Invisible until needed, instant `/codex` launch**: Everyday chats stay 100% native Antigravity. Type `/codex` to open the live **Codex Console** on the right, pick any standalone thread or Codex project, choose GPT models grouped by generation plus reasoning effort & speed tier, and bind in **~2 seconds with zero tool calls** — settings stay locked for the rest of the conversation.
+- **Plan in plain language, build & test autonomously, review independently**: Antigravity (Gemini) aligns goals and specifications in plain language; Codex (GPT) implements changes and runs local builds/tests (with live **`■ Stop`** cancellation, in-place `resume`, and 3-option write-lock handling); Antigravity then verifies the real `git diff` before reporting back (safe local sandboxes — see [SECURITY.md](./SECURITY.md) & [COMPATIBILITY.md](./COMPATIBILITY.md)).
 
 <p align="center">
-  <img src="./assets/codex-picker-preview.png" alt="/codex 1-Turn Instant Picker Preview" width="96%" />
+  <img src="./assets/codex-picker-preview.png" alt="Codex Console Interactive Config Workbench Preview" width="96%" />
 </p>
 
-### 2. Continue Existing Codex Projects & Threads Seamlessly
-- **Bring your Codex history with you**: Reads your local Codex Desktop projects and existing threads so you can resume in-place (new turns appear right back in Codex Desktop) — or pick **"Context Only · Antigravity Only"** to import the project and thread history and let Antigravity develop independently with **zero Codex quota usage**.
-- **Built-in Live Codex Console**: Scroll through full thread history, real-time execution progress, and diff summaries right in the side panel (command details stay collapsed until clicked) — no window switching needed.
+### 2. Seamless Codex Project & History Continuity (Even with Zero Codex Quota)
+- **Full local history in milliseconds — works even after Codex subscription expires**: Reads all local Codex Desktop projects (sorted by latest conversation recency) and standalone threads, natively decompressing `.jsonl.zst` archives in ~30 ms for instant in-place `resume` (new turns sync right back to Codex Desktop). When **Codex hits quota limits or expires**, switch to **"Context Only · Antigravity Only"** to hand off long conversations via deterministic `[P0 / P1 / P2]` tiered summaries to Gemini with **zero Codex latency and zero Codex quota usage**.
+- **Built-in Live Codex Console**: Adapts live to your Antigravity theme and font scale, renders **Markdown, tables, offline native MathML LaTeX formulas, attachment pills, and clickable file-path chips**, and supports inline **`✎`** session renaming synced to Codex Desktop.
 
 <p align="center">
-  <img src="./assets/codex-console-preview.png" alt="Codex Console & Real-Time Conversation Monitor Preview" width="96%" />
+  <img src="./assets/codex-console-preview.png" alt="Antigravity × Codex Live Collaboration & Monitor Preview" width="96%" />
 </p>
 
 ---
 
 ## 4. How to Use
 
-| What you want to do | What to type in Antigravity |
+| What you want to do | What to do in Antigravity |
 | --- | --- |
-| **Build a feature / refactor** | `/codex Refactor the auth module and add unit tests` → pick project & settings → click **Proceed** |
-| **Continue a Codex Desktop thread** | `/codex` → pick your Codex project → pick the existing thread title → Antigravity loads history and resumes in-place |
-| **Import Codex context, Antigravity-only** | `/codex` → pick project → choose **"Context Only · Antigravity Only"** → pick a thread (zero Codex quota usage; all edits run natively in Antigravity) |
+| **Build a feature / refactor** | `/codex` → pick project & model in the right Codex Console → align plan with Gemini → Codex builds & self-tests |
+| **Continue a Codex Desktop thread** | `/codex` → expand a project or **Standalone Threads** → pick the thread → loads history and resumes in-place |
+| **Zero-quota Antigravity handoff** | `/codex` → pick any Codex thread → switch mode to **"Context Only · Antigravity Only"** → click Apply (0 Codex quota; works even if Codex membership expired) |
 | **Quick operational task (Fast Path)** | Inside an active `/codex` chat, just say `Run the test suite and fix any lint warning` (no `/codex` prefix or plan gate needed) |
 | **Red-team branch review** | `/codex Run an adversarial review against main` (strict `read-only` via `--adversarial --base main`) |
-| **Switch project / model mid-chat** | Type `/codex` again in the same conversation to re-open the picker |
-| **Exit `/codex` in current chat** | Say `exit /codex` (or `退出 /codex`) to return to pure native Antigravity |
+| **Switch settings / rename session** | Click **Switch Config (`/codex`)** in the right console, or click **`✎`** beside the session name to rename in-place |
+| **Stop task / exit `/codex`** | Click **`■ Stop`** on the live progress bar to abort; say `exit /codex` or click **Exit `/codex`** to return to pure Antigravity |
 
 > **First-time permission tip (optional)**: The first time Antigravity asks to run `run-codex.sh` (or `run-codex.ps1`), you can keep **per-run manual approval** for stricter control, or click **Always Allow** after reviewing the script if you prefer seamless hands-free runs (note that Always Allow grants persistent permission to invoke the runner without further prompts).
 
@@ -142,7 +142,7 @@ No. Once you pick a project, thread, and settings on the first `/codex` in a con
 <details>
 <summary><strong>Q3: Why does resuming an existing Codex thread sometimes say "already has an active writer"?</strong></summary>
 
-Codex Desktop holds an exclusive write lock on threads it has loaded in memory. `antigravity-codex` never force-quits your app silently — it asks whether you want to gracefully close Codex Desktop (`--quit-app-on-lock`) to resume in-place, or keep Codex Desktop open and non-destructively `fork` the thread with full history preserved.
+Codex Desktop holds an exclusive write lock on threads it has loaded in memory. `antigravity-codex` never force-quits your app silently — it gives you 3 choices: **switch to another thread in Codex Desktop and retry in-place (Recommended)**, **gracefully close Codex Desktop (`--quit-app-on-lock`) to resume in-place**, or **keep Codex Desktop open and non-destructively `fork` the thread with full history preserved**.
 </details>
 
 <details>
