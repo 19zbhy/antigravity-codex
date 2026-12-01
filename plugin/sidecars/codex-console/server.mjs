@@ -126,14 +126,17 @@ function selectStateFromStore(store, requestedWs, pinnedKey, requestedConv) {
         .filter((v) => {
           if (!v || typeof v !== "object" || v.run_id === normConv || v.conv_id !== normConv) return false;
           const vBid = String(v.binding_id || "").trim();
-          if (eBid && vBid && vBid !== eBid) return false;
+          const exactBinding = !!(eBid && vBid && vBid === eBid);
+          if (eBid && vBid && !exactBinding) return false;
           const vWs = normalizeWsKey(v.ws_key || v.workspace || "");
-          if (eWs && vWs && vWs !== eWs) return false;
+          // Allow cross-directory runs when binding_id matches this exact binding;
+          // only require matching workspace for legacy entries without binding_id.
+          if (!exactBinding && eWs && vWs && vWs !== eWs) return false;
           const vSid = String(v.session_id || "").trim();
           if (eSid && vSid && vSid !== eSid) return false;
           // If the binding was reset/rebound after this child run started and doesn't match the same session, ignore stale child
           const vStarted = v.started_at || v.updated_at || 0;
-          if ((!eSid || !vSid) && eUpdated > 0 && vStarted > 0 && vStarted < eUpdated) return false;
+          if ((!eSid || !vSid) && !exactBinding && eUpdated > 0 && vStarted > 0 && vStarted < eUpdated) return false;
           return true;
         })
         .sort((a, b) => {
@@ -146,11 +149,13 @@ function selectStateFromStore(store, requestedWs, pinnedKey, requestedConv) {
       if (childRuns.length > 0 && e.status !== "exited") {
         const child = childRuns[0];
         const childIsNewer = (child.updated_at || child.started_at || 0) >= (e.updated_at || 0);
-        if (child.status === "running" || childIsNewer) {
+        const exactChildBinding = !!(eBid && child.binding_id && String(child.binding_id).trim() === eBid);
+        if (child.status === "running" || childIsNewer || exactChildBinding) {
           merged = {
             ...e,
             status: child.status || e.status,
             mode: child.mode || e.mode,
+            workspace: child.workspace || e.workspace,
             session_id: child.session_id || e.session_id,
             started_at: child.started_at ?? e.started_at,
             finished_at: child.status === "running" ? null : (child.finished_at ?? e.finished_at),
@@ -166,6 +171,18 @@ function selectStateFromStore(store, requestedWs, pinnedKey, requestedConv) {
         }
       }
       return { state: merged, selectedKey: normConv, matchScope: "workspace", workspaces };
+    }
+    // Recover gracefully if the conv-* binding was evicted by older LRU logic but child runs still exist
+    const orphanChildren = Object.values(runs)
+      .filter((v) => v && typeof v === "object" && v.conv_id === normConv)
+      .sort((a, b) => {
+        const ra = a.status === "running" ? 1 : 0;
+        const rb = b.status === "running" ? 1 : 0;
+        if (ra !== rb) return rb - ra;
+        return (b.updated_at || b.finished_at || b.started_at || 0) - (a.updated_at || a.finished_at || a.started_at || 0);
+      });
+    if (orphanChildren.length > 0) {
+      return { state: orphanChildren[0], selectedKey: normConv, matchScope: "workspace", workspaces };
     }
     // If host conversation ID was provided but has no binding of its own, never auto-bind to another conv-* entry
     if (normReq) {

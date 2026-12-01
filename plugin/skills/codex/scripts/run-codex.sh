@@ -2284,14 +2284,17 @@ try:
     }
     runs[run_key] = entry
     conv_id_val = os.environ.get("ST_CONV_ID", "").strip()
-    if conv_id_val and cur_sid and isinstance(runs.get(conv_id_val), dict):
+    if conv_id_val and isinstance(runs.get(conv_id_val), dict):
         conv_entry = runs[conv_id_val]
         conv_ws = conv_entry.get("ws_key") or (os.path.realpath(conv_entry["workspace"]).rstrip("/") if conv_entry.get("workspace") else "")
         conv_bid = str(conv_entry.get("binding_id") or "").strip()
+        exact_bid = bool(conv_bid and child_binding_id and conv_bid == child_binding_id)
         same_ws = (not conv_ws) or (conv_ws == ws_key)
-        same_binding = (conv_bid == child_binding_id) if conv_bid else ((entry.get("started_at") or 0) >= (conv_entry.get("updated_at") or 0))
-        if conv_entry.get("status") != "exited" and not conv_entry.get("session_id") and same_ws and same_binding:
-            conv_entry["session_id"] = cur_sid
+        same_binding = exact_bid if conv_bid else ((entry.get("started_at") or 0) >= (conv_entry.get("updated_at") or 0))
+        if conv_entry.get("status") != "exited" and same_binding:
+            conv_entry["updated_at"] = max(conv_entry.get("updated_at") or 0, now)
+            if cur_sid and not conv_entry.get("session_id") and (exact_bid or same_ws):
+                conv_entry["session_id"] = cur_sid
 
     other_running = [k for k, v in runs.items() if k != run_key and isinstance(v, dict) and v.get("status") == "running"]
     if entry["status"] == "running":
@@ -2302,8 +2305,16 @@ try:
     else:
         active_key = run_key
 
-    if len(runs) > 16:
-        keep = sorted(runs.keys(), key=lambda k: (1 if runs[k].get("status") == "running" else 0, runs[k].get("updated_at") or 0), reverse=True)[:16]
+    if len(runs) > 24:
+        keep = sorted(
+            runs.keys(),
+            key=lambda k: (
+                1 if runs[k].get("status") == "running" else 0,
+                1 if (k.startswith("conv-") and runs[k].get("status") != "exited") else 0,
+                runs[k].get("updated_at") or 0,
+            ),
+            reverse=True,
+        )[:24]
         runs = {k: runs[k] for k in keep}
 
     out = {"schema_version": 2, "active_key": active_key, "updated_at": now, "runs": runs}

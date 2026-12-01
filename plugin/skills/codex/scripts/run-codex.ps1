@@ -1692,20 +1692,24 @@ try {
           updated_at      = $now
         }
         $runs[$runKey] = $entry
-        if ($effConvId -and (-not [string]::IsNullOrWhiteSpace($Sid)) -and $runs.Contains($effConvId)) {
+        if ($effConvId -and $runs.Contains($effConvId)) {
           $convEntry = $runs[$effConvId]
           $convWs = if ($convEntry.ws_key) { [string]$convEntry.ws_key } else { "" }
           $convBid = if ($convEntry.binding_id) { [string]$convEntry.binding_id } else { "" }
+          $exactBid = (-not [string]::IsNullOrWhiteSpace($convBid)) -and ($convBid -eq $script:RunBindingId)
           $sameWs = [string]::IsNullOrWhiteSpace($convWs) -or ($convWs -eq $wsKey)
-          $sameBinding = if (-not [string]::IsNullOrWhiteSpace($convBid)) { ($convBid -eq $script:RunBindingId) } else { ($StartedAt -ge [long]($convEntry.updated_at)) }
-          if (($convEntry.status -ne "exited") -and [string]::IsNullOrWhiteSpace($convEntry.session_id) -and $sameWs -and $sameBinding) {
-            $convEntry.session_id = $Sid
+          $sameBinding = if (-not [string]::IsNullOrWhiteSpace($convBid)) { $exactBid } else { ($StartedAt -ge [long]($convEntry.updated_at)) }
+          if (($convEntry.status -ne "exited") -and $sameBinding) {
+            if ($now -gt [long]($convEntry.updated_at)) { $convEntry.updated_at = $now }
+            if ((-not [string]::IsNullOrWhiteSpace($Sid)) -and [string]::IsNullOrWhiteSpace($convEntry.session_id) -and ($exactBid -or $sameWs)) {
+              $convEntry.session_id = $Sid
+            }
           }
         }
         $otherRunning = @($runs.Keys | Where-Object { ($_ -ne $runKey) -and ($runs[$_].status -eq "running") })
         $activeKey = if ($Status -eq "running") { $runKey } elseif ($otherRunning.Count -gt 0) { $otherRunning[0] } else { $runKey }
-        if ($runs.Count -gt 16) {
-          $sortedKeys = @($runs.Keys | Sort-Object -Descending -Property @{ Expression = { if ($runs[$_].status -eq "running") { 1 } else { 0 } } }, @{ Expression = { if ($runs[$_].updated_at) { [long]$runs[$_].updated_at } else { 0 } } } | Select-Object -First 16)
+        if ($runs.Count -gt 24) {
+          $sortedKeys = @($runs.Keys | Sort-Object -Descending -Property @{ Expression = { if ($runs[$_].status -eq "running") { 1 } else { 0 } } }, @{ Expression = { if ($_.StartsWith("conv-") -and ($runs[$_].status -ne "exited")) { 1 } else { 0 } } }, @{ Expression = { if ($runs[$_].updated_at) { [long]$runs[$_].updated_at } else { 0 } } } | Select-Object -First 24)
           $trimmed = [ordered]@{}
           foreach ($k in $sortedKeys) { $trimmed[$k] = $runs[$k] }
           $runs = $trimmed

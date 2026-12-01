@@ -1973,6 +1973,36 @@ print(d.get("ok"), d.get("isGit"), d.get("summary", {}).get("files"), "+line2" i
   assert_eq "/api/diff returns modified and untracked colored patches" "True True 2 True ? True" "$DIFF_CHECK"
   kill "$DIFF_PID" >/dev/null 2>&1 || true
   wait "$DIFF_PID" >/dev/null 2>&1 || true
+
+  # Verify cross-directory child run merging under exact binding_id & orphan recovery
+  XDIR_OUT="$(node - "${REPO_ROOT}/plugin/sidecars/codex-console/server.mjs" <<'NODE'
+const fs = require("fs");
+const path = require("path");
+const src = fs.readFileSync(process.argv[2], "utf8");
+const normFn = src.slice(src.indexOf("function normalizeWsKey"), src.indexOf("function readStatusStore"));
+const selFn = src.slice(src.indexOf("function selectStateFromStore"), src.indexOf("function extractQueryParams"));
+const fn = new Function("fs", "path", normFn + "\n" + selFn + "\nreturn selectStateFromStore;");
+const selectStateFromStore = fn(fs, path);
+
+const store1 = {
+  active_key: "run-2",
+  runs: {
+    "conv-xdir": { run_id: "conv-xdir", binding_id: "b-1", status: "ready", workspace: "/tmp/dir-a", ws_key: "/tmp/dir-a", session_id: "", updated_at: 100 },
+    "run-2": { run_id: "run-2", conv_id: "conv-xdir", binding_id: "b-1", status: "running", workspace: "/tmp/dir-b", ws_key: "/tmp/dir-b", session_id: "sid-b", updated_at: 120 },
+  },
+};
+const r1 = selectStateFromStore(store1, "/tmp/dir-a", "", "conv-xdir");
+const store2 = {
+  active_key: "run-2",
+  runs: {
+    "run-2": { run_id: "run-2", conv_id: "conv-xdir", binding_id: "b-1", status: "done", workspace: "/tmp/dir-b", ws_key: "/tmp/dir-b", session_id: "sid-b", updated_at: 130 },
+  },
+};
+const r2 = selectStateFromStore(store2, "/tmp/dir-a", "", "conv-xdir");
+console.log(r1.state.status, r1.state.workspace, r1.state.session_id, r2.state.status, r2.state.session_id);
+NODE
+  )"
+  assert_eq "cross-dir child run merges under exact binding_id and recovers if conv-* evicted" "running /tmp/dir-b sid-b done sid-b" "$XDIR_OUT"
 fi
 
 echo ""
