@@ -618,7 +618,7 @@ function extractQueryParams(req) {
   try {
     if (req && typeof req === "object") {
       if (req.query && typeof req.query === "object") {
-        return { workspace: req.query.workspace || "", key: req.query.key || "", conv: req.query.conv || "" };
+        return { workspace: req.query.workspace || "", key: req.query.key || "", conv: req.query.conv || "", all: req.query.all || "" };
       }
       if (typeof req.url === "string") {
         const u = new URL(req.url, "http://127.0.0.1");
@@ -626,6 +626,7 @@ function extractQueryParams(req) {
           workspace: u.searchParams.get("workspace") || "",
           key: u.searchParams.get("key") || "",
           conv: u.searchParams.get("conv") || "",
+          all: u.searchParams.get("all") || "",
         };
       }
       // Antigravity sidecar_sdk passes a flat object merged from URL searchParams & JSON body
@@ -633,12 +634,118 @@ function extractQueryParams(req) {
         workspace: typeof req.workspace === "string" ? req.workspace : "",
         key: typeof req.key === "string" ? req.key : "",
         conv: typeof req.conv === "string" ? req.conv : "",
+        all: typeof req.all === "string" ? req.all : (req.all === true ? "1" : ""),
       };
     }
-    return { workspace: "", key: "", conv: "" };
+    return { workspace: "", key: "", conv: "", all: "" };
   } catch {
-    return { workspace: "", key: "", conv: "" };
+    return { workspace: "", key: "", conv: "", all: "" };
   }
+}
+
+let cachedOptionsData = null;
+let cachedOptionsAt = 0;
+
+function readPickerOptions() {
+  const now = Date.now();
+  if (cachedOptionsData && now - cachedOptionsAt < 10000) {
+    return cachedOptionsData;
+  }
+  const defaults = readTomlDefaults();
+  const models = [];
+  const effortSet = new Set();
+  const cachePath = path.join(CODEX_DIR, "models_cache.json");
+  try {
+    if (fs.existsSync(cachePath)) {
+      const parsed = JSON.parse(fs.readFileSync(cachePath, "utf8"));
+      for (const m of (parsed.models || [])) {
+        if (m && m.visibility === "list" && m.slug) {
+          models.push({ slug: m.slug, name: m.display_name || m.slug });
+          for (const lvl of (m.supported_reasoning_levels || [])) {
+            if (lvl && lvl.effort) effortSet.add(lvl.effort);
+          }
+        }
+      }
+    }
+  } catch {}
+  const effortOrder = ["low", "medium", "high", "xhigh", "max", "ultra"];
+  const efforts = effortSet.size > 0
+    ? effortOrder.filter((e) => effortSet.has(e))
+    : ["low", "medium", "high", "xhigh"];
+
+  let projects = [];
+  if (fs.existsSync(STATE_DB)) {
+    const pyCode = [
+      "import json, sqlite3, sys",
+      "try:",
+      "  conn = sqlite3.connect(f'file:{sys.argv[1]}?mode=ro', uri=True)",
+      "  conn.execute('SELECT 1 FROM sqlite_master LIMIT 1').fetchone()",
+      "except sqlite3.OperationalError:",
+      "  conn = sqlite3.connect(f'file:{sys.argv[1]}?mode=ro&immutable=1', uri=True)",
+      "cur = conn.cursor()",
+      "tables = {r[0] for r in cur.execute(\"SELECT name FROM sqlite_master WHERE type='table'\").fetchall()}",
+      "out = []",
+      "if {'projects','project_roots'}.issubset(tables):",
+      "  p_cols = {r[1] for r in cur.execute('PRAGMA table_info(projects)').fetchall()}",
+      "  pr_cols = {r[1] for r in cur.execute('PRAGMA table_info(project_roots)').fetchall()}",
+      "  p_ord = 'ORDER BY p.position ASC' if 'position' in p_cols else 'ORDER BY p.name ASC'",
+      "  pr_wh = 'WHERE pr.position = (SELECT MIN(pr2.position) FROM project_roots pr2 WHERE pr2.project_id = p.id)' if 'position' in pr_cols else ''",
+      "  for n, p in cur.execute(f'SELECT p.name, pr.path FROM projects p JOIN project_roots pr ON p.id = pr.project_id {pr_wh} {p_ord}').fetchall():",
+      "    if n and p: out.append({'name': n, 'path': p})",
+      "conn.close()",
+      "print(json.dumps(out, ensure_ascii=False))",
+    ].join("\n");
+    for (const pyBin of (process.platform === "win32" ? ["python", "python3"] : ["python3", "/usr/bin/python3"])) {
+      try {
+        const res = execFileSync(pyBin, ["-c", pyCode, STATE_DB], { encoding: "utf8", timeout: 3000, cwd: os.homedir() });
+        projects = JSON.parse(res.trim() || "[]");
+        break;
+      } catch {}
+    }
+  }
+  cachedOptionsData = { defaults, models: models.slice(0, 8), efforts, projects };
+  cachedOptionsAt = now;
+  return cachedOptionsData;
+}
+
+function readPickerSessions(workspacePath, allFlag) {
+  if (!fs.existsSync(STATE_DB)) return { sessions: [] };
+  const isAll = allFlag === "1" || allFlag === "true" || !workspacePath;
+  const pyCode = [
+    "import datetime, json, os, sqlite3, sys",
+    "db, ws, is_all = sys.argv[1], sys.argv[2], sys.argv[3] == '1'",
+    "try:",
+    "  conn = sqlite3.connect(f'file:{db}?mode=ro', uri=True)",
+    "  conn.execute('SELECT 1 FROM sqlite_master LIMIT 1').fetchone()",
+    "except sqlite3.OperationalError:",
+    "  conn = sqlite3.connect(f'file:{db}?mode=ro&immutable=1', uri=True)",
+    "cur = conn.cursor()",
+    "tables = {r[0] for r in cur.execute(\"SELECT name FROM sqlite_master WHERE type='table'\").fetchall()}",
+    "if 'threads' not in tables: conn.close(); print('[]'); sys.exit(0)",
+    "cols = {r[1] for r in cur.execute('PRAGMA table_info(threads)').fetchall()}",
+    "title_parts = [f\"NULLIF({c}, '')\" for c in ('name', 'title', 'preview') if c in cols]",
+    "title_expr = f\"COALESCE({', '.join(title_parts)}, '')\" if title_parts else \"''\"",
+    "ts_expr = 'COALESCE(NULLIF(recency_at, 0), updated_at)' if 'recency_at' in cols else 'updated_at'",
+    "m_flt = \"AND COALESCE(model, '') != 'codex-auto-review'\" if 'model' in cols else ''",
+    "if is_all:",
+    "  rows = cur.execute(f\"SELECT id, {ts_expr}, COALESCE(cwd, ''), {title_expr} FROM threads WHERE archived = 0 {m_flt} ORDER BY {ts_expr} DESC LIMIT 150\").fetchall()",
+    "else:",
+    "  norm = os.path.realpath(ws).rstrip('\\\\/')",
+    "  rows = cur.execute(f\"SELECT id, {ts_expr}, COALESCE(cwd, ''), {title_expr} FROM threads WHERE archived = 0 {m_flt} AND (rtrim(rtrim(cwd, '/'), '\\\\') = ? OR rtrim(rtrim(cwd, '/'), '\\\\') = ?) ORDER BY {ts_expr} DESC LIMIT 150\", (ws.rstrip('\\\\/'), norm)).fetchall()",
+    "conn.close()",
+    "out = []",
+    "for sid, ts, cwd_v, title in rows:",
+    "  dt = datetime.datetime.fromtimestamp(ts).strftime('%m-%d %H:%M') if isinstance(ts, (int, float)) and ts > 0 else ''",
+    "  out.append({'id': sid, 'time': dt, 'cwd': cwd_v or '', 'title': ' '.join(str(title or '').split())[:64] or sid[:12]})",
+    "print(json.dumps(out, ensure_ascii=False))",
+  ].join("\n");
+  for (const pyBin of (process.platform === "win32" ? ["python", "python3"] : ["python3", "/usr/bin/python3"])) {
+    try {
+      const res = execFileSync(pyBin, ["-c", pyCode, STATE_DB, workspacePath || "", isAll ? "1" : "0"], { encoding: "utf8", timeout: 3000, cwd: os.homedir() });
+      return { sessions: JSON.parse(res.trim() || "[]") };
+    } catch {}
+  }
+  return { sessions: [] };
 }
 
 async function buildPayload(req) {
@@ -743,6 +850,11 @@ async function start() {
     const app = new SidecarApp();
     app.page("/", () => readHtml());
     app.api("/api/status", async (req) => buildPayload(req), "GET");
+    app.api("/api/options", () => readPickerOptions(), "GET");
+    app.api("/api/sessions", (req) => {
+      const { workspace, all } = extractQueryParams(req);
+      return readPickerSessions(workspace, all);
+    }, "GET");
     app.api("/api/exit", async (req) => {
       const { key, workspace } = extractQueryParams(req);
       return markWorkspaceExited(key, workspace);
@@ -764,6 +876,17 @@ async function start() {
       const payload = await buildPayload(req);
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
       res.end(JSON.stringify(payload));
+      return;
+    }
+    if ((urlPath === "/api/options" || urlPath.endsWith("/api/options")) && req.method === "GET") {
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(JSON.stringify(readPickerOptions()));
+      return;
+    }
+    if ((urlPath === "/api/sessions" || urlPath.endsWith("/api/sessions")) && req.method === "GET") {
+      const { workspace, all } = extractQueryParams(req);
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(JSON.stringify(readPickerSessions(workspace, all)));
       return;
     }
     if (urlPath === "/api/exit" || urlPath.endsWith("/api/exit")) {

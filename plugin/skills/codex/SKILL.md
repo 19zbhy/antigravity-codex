@@ -12,7 +12,7 @@ description: >-
 
 ## Phase 0：1 轮秒弹项目与 Codex 运行档位选择
 
-1. **1 轮秒弹选择卡片（若已在第 1 轮通过 `rules/AGENTS.md` 预热弹出，直接承接用户选择，勿重复弹卡片）**：
+1. **1 轮秒弹选择卡片（若已在第 1 轮通过 `rules/AGENTS.md` 预热弹出，直接承接用户选择，勿重复弹卡片；若消息以 `/codex [表单已选]` 开头，严禁再弹任何 `ask_question`，直接按表单参数跳至「选中某条老会话」或步骤 3 同步控制台）**：
    - 直接读取下方由安装脚本与 `run-codex.sh` 自动同步好的本机实时快照（**不要在弹卡片前额外跑终端或读 `config.toml`**；仅当下方快照为 `- (not synced yet)` 时，才先跑一次 `run-codex.sh sync-options`）。
    - **选项文案简洁无括号**：思考深度采用中英对照，响应速度使用自然中文，Phase 3 传参时再映射回路径与 CLI 参数（`--model <slug>`、`--effort <low|medium|high|xhigh|max|ultra>`、`--tier <priority|default>`）：
      - 思考深度映射（中英对照）：`low`→`低 · Low`、`medium`→`中 · Medium`、`high`→`高 · High`、`xhigh`→`超高 · XHigh`、`max`→`极高 · Max`、`ultra`→`极限 · Ultra`

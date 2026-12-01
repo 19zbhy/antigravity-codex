@@ -100,6 +100,39 @@
     font-weight: 600;
     flex-shrink: 0;
   }
+  .cfg-drawer {
+    display: none;
+    flex-shrink: 0;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .cfg-field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .cfg-field label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink-soft);
+  }
+  .cfg-select {
+    width: 100%;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--ink);
+    border-radius: 8px;
+    padding: 5px 8px;
+    font-size: 12px;
+    font-family: inherit;
+    outline: none;
+  }
+  .cfg-select:focus { border-color: var(--accent); }
+  .cfg-row-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 7px;
+  }
 
   .card {
     background: var(--surface);
@@ -516,6 +549,39 @@
   </div>
 
   <div class="alert-bar" id="authAlert"></div>
+
+  <div class="card cfg-drawer" id="cfgDrawer">
+    <div class="card-head" style="margin-bottom:2px;">
+      <span class="card-title">快速配置 /codex</span>
+      <button class="icon-btn" id="cfgCloseBtn" type="button">收起</button>
+    </div>
+    <div class="cfg-field">
+      <label for="cfgProject">项目 / 历史来源</label>
+      <select class="cfg-select" id="cfgProject"></select>
+    </div>
+    <div class="cfg-field" id="cfgSessionWrap" style="display:none;">
+      <label for="cfgSession">历史对话</label>
+      <select class="cfg-select" id="cfgSession"></select>
+    </div>
+    <div class="cfg-field">
+      <label for="cfgModel">执行方式 / 模型</label>
+      <select class="cfg-select" id="cfgModel"></select>
+    </div>
+    <div class="cfg-row-2" id="cfgCodexRow">
+      <div class="cfg-field">
+        <label for="cfgEffort">思考深度</label>
+        <select class="cfg-select" id="cfgEffort"></select>
+      </div>
+      <div class="cfg-field">
+        <label for="cfgTier">响应速度</label>
+        <select class="cfg-select" id="cfgTier"></select>
+      </div>
+    </div>
+    <div class="actions" style="margin-top:2px;">
+      <button class="action-btn" id="cfgCancelBtn" type="button">取消</button>
+      <button class="primary-btn" id="cfgApplyBtn" type="button" style="flex:1;padding:6px 10px;font-size:12px;">应用配置</button>
+    </div>
+  </div>
 
   <div class="exited-wrap" id="exitedView">
     <div class="card exited-card">
@@ -1026,8 +1092,186 @@
     hostWorkspaceReady = true;
     poll();
   });
+
+  // Dynamic inline config form (zero-MCP, instant project -> session & pure-Antigravity toggle)
+  let cfgLoadedSessions = [];
+  let cfgOptionsCache = null;
+
+  function syncCodexFieldsVisibility() {
+    const modelSel = document.getElementById("cfgModel");
+    const codexRow = document.getElementById("cfgCodexRow");
+    if (!modelSel || !codexRow) return;
+    codexRow.style.display = (modelSel.value === "antigravity-only") ? "none" : "grid";
+  }
+
+  async function loadCfgSessions() {
+    const projSel = document.getElementById("cfgProject");
+    const sessWrap = document.getElementById("cfgSessionWrap");
+    const sessSel = document.getElementById("cfgSession");
+    if (!projSel || !sessWrap || !sessSel) return;
+    const val = projSel.value;
+    if (val === "__current__") {
+      sessWrap.style.display = "none";
+      cfgLoadedSessions = [];
+      return;
+    }
+    sessWrap.style.display = "flex";
+    sessSel.innerHTML = '<option value="">加载对话列表…</option>';
+    try {
+      const fetcher = (window.sidecar && window.sidecar.fetch) ? window.sidecar.fetch : fetch;
+      const q = (val === "__all__") ? "?all=1" : ("?workspace=" + encodeURIComponent(val));
+      const res = await fetcher("/api/sessions" + q);
+      const data = await res.json();
+      cfgLoadedSessions = Array.isArray(data.sessions) ? data.sessions : [];
+      const opts = [];
+      if (val !== "__all__") {
+        opts.push('<option value="">新建对话</option>');
+      }
+      for (let i = 0; i < cfgLoadedSessions.length; i++) {
+        const s = cfgLoadedSessions[i];
+        const label = (s.title || s.id) + (s.time ? (" · " + s.time) : "");
+        opts.push('<option value="' + esc(s.id) + '">' + esc(label) + '</option>');
+      }
+      if (opts.length === 0) {
+        opts.push('<option value="">暂无历史对话（新建对话）</option>');
+      }
+      sessSel.innerHTML = opts.join("");
+    } catch (_) {
+      sessSel.innerHTML = '<option value="">新建对话</option>';
+    }
+  }
+
+  async function openConfigDrawer(fallbackBtn) {
+    const drawer = document.getElementById("cfgDrawer");
+    if (!drawer) {
+      if (fallbackBtn) sendToChat(fallbackBtn, "/codex");
+      return;
+    }
+    if (drawer.style.display === "flex") {
+      drawer.style.display = "none";
+      return;
+    }
+    try {
+      const fetcher = (window.sidecar && window.sidecar.fetch) ? window.sidecar.fetch : fetch;
+      const res = await fetcher("/api/options");
+      const opts = await res.json();
+      cfgOptionsCache = opts;
+      const def = opts.defaults || {};
+
+      const projSel = document.getElementById("cfgProject");
+      const pOpts = [
+        '<option value="__current__">使用当前工作区</option>',
+        '<option value="__all__">直接选历史对话 · 含项目外</option>'
+      ];
+      for (let i = 0; i < (opts.projects || []).length; i++) {
+        const p = opts.projects[i];
+        pOpts.push('<option value="' + esc(p.path) + '" data-name="' + esc(p.name) + '">' + esc(p.name) + '</option>');
+      }
+      projSel.innerHTML = pOpts.join("");
+
+      const modelSel = document.getElementById("cfgModel");
+      const defModelName = def.model || "默认";
+      const mOpts = [
+        '<option value="">默认 · ' + esc(defModelName) + '</option>',
+        '<option value="antigravity-only">仅继承上下文 · 纯 Antigravity</option>'
+      ];
+      for (let i = 0; i < (opts.models || []).length; i++) {
+        const m = opts.models[i];
+        mOpts.push('<option value="' + esc(m.slug) + '">' + esc(m.name || m.slug) + '</option>');
+      }
+      modelSel.innerHTML = mOpts.join("");
+
+      const effortSel = document.getElementById("cfgEffort");
+      const eOpts = ['<option value="">默认 · ' + esc(EFFORT_MAP[def.effort] || def.effort || "中 · Medium") + '</option>'];
+      for (let i = 0; i < (opts.efforts || []).length; i++) {
+        const ef = opts.efforts[i];
+        eOpts.push('<option value="' + esc(ef) + '">' + esc(EFFORT_MAP[ef] || ef) + '</option>');
+      }
+      effortSel.innerHTML = eOpts.join("");
+
+      const tierSel = document.getElementById("cfgTier");
+      tierSel.innerHTML = [
+        '<option value="">默认 · ' + esc(TIER_MAP[def.tier] || "极速模式") + '</option>',
+        '<option value="priority">极速模式</option>',
+        '<option value="default">标准速度</option>'
+      ].join("");
+
+      const curSt = lastData && lastData.state;
+      if (curSt && curSt.status !== "exited") {
+        if (curSt.workspace) {
+          for (let i = 0; i < projSel.options.length; i++) {
+            if (projSel.options[i].value === curSt.workspace) { projSel.selectedIndex = i; break; }
+          }
+        }
+        if (curSt.model) modelSel.value = curSt.model;
+        if (curSt.effort) effortSel.value = curSt.effort;
+        if (curSt.tier) tierSel.value = curSt.tier;
+      }
+
+      drawer.style.display = "flex";
+      syncCodexFieldsVisibility();
+      await loadCfgSessions();
+      if (curSt && curSt.session_id) {
+        const sessSel = document.getElementById("cfgSession");
+        if (sessSel) sessSel.value = curSt.session_id;
+      }
+    } catch (_) {
+      if (fallbackBtn) sendToChat(fallbackBtn, "/codex");
+    }
+  }
+
+  const cfgProjEl = document.getElementById("cfgProject");
+  if (cfgProjEl) cfgProjEl.addEventListener("change", loadCfgSessions);
+  const cfgModelEl = document.getElementById("cfgModel");
+  if (cfgModelEl) cfgModelEl.addEventListener("change", syncCodexFieldsVisibility);
+  const cfgCloseEl = document.getElementById("cfgCloseBtn");
+  if (cfgCloseEl) cfgCloseEl.addEventListener("click", function() { document.getElementById("cfgDrawer").style.display = "none"; });
+  const cfgCancelEl = document.getElementById("cfgCancelBtn");
+  if (cfgCancelEl) cfgCancelEl.addEventListener("click", function() { document.getElementById("cfgDrawer").style.display = "none"; });
+  const cfgApplyEl = document.getElementById("cfgApplyBtn");
+  if (cfgApplyEl) cfgApplyEl.addEventListener("click", function(e) {
+    const projSel = document.getElementById("cfgProject");
+    const sessSel = document.getElementById("cfgSession");
+    const modelSel = document.getElementById("cfgModel");
+    const effortSel = document.getElementById("cfgEffort");
+    const tierSel = document.getElementById("cfgTier");
+    const parts = ["/codex [表单已选]"];
+    const pVal = projSel.value;
+    const sid = (pVal !== "__current__" && sessSel) ? sessSel.value : "";
+    if (pVal === "__current__") {
+      parts.push('项目="使用当前工作区"');
+    } else if (pVal === "__all__") {
+      const hit = cfgLoadedSessions.find(function(s) { return s.id === sid; });
+      if (hit && hit.cwd) parts.push('路径="' + hit.cwd + '"');
+      if (sid) parts.push('会话ID="' + sid + '"');
+      if (hit && hit.title) parts.push('会话名="' + hit.title + '"');
+    } else {
+      const opt = projSel.options[projSel.selectedIndex];
+      const pName = (opt && opt.getAttribute("data-name")) || (opt && opt.textContent) || "";
+      parts.push('项目="' + pName + '"');
+      parts.push('路径="' + pVal + '"');
+      if (sid) {
+        const hit = cfgLoadedSessions.find(function(s) { return s.id === sid; });
+        parts.push('会话ID="' + sid + '"');
+        if (hit && hit.title) parts.push('会话名="' + hit.title + '"');
+      } else {
+        parts.push('会话="新建对话"');
+      }
+    }
+    const mVal = modelSel.value;
+    if (mVal === "antigravity-only") {
+      parts.push('模式="antigravity-only"');
+    } else {
+      parts.push('模型="' + (mVal || "默认") + '"');
+      parts.push('思考深度="' + (effortSel.value || "默认") + '"');
+      parts.push('响应速度="' + (tierSel.value || "默认") + '"');
+    }
+    document.getElementById("cfgDrawer").style.display = "none";
+    sendToChat(e.currentTarget, parts.join(" "));
+  });
+
   document.getElementById("reenterBtn").addEventListener("click", function(e) {
-    sendToChat(e.currentTarget, "/codex");
+    openConfigDrawer(e.currentTarget);
   });
   document.getElementById("exitBtn").addEventListener("click", async function(e) {
     const btn = e.currentTarget;
@@ -1086,7 +1330,7 @@
     }
   });
   document.getElementById("switchBtn").addEventListener("click", function(e) {
-    sendToChat(e.currentTarget, "/codex");
+    openConfigDrawer(e.currentTarget);
   });
 
   if (hostWorkspaceReady) {
