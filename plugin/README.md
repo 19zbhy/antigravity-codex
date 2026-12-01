@@ -1,8 +1,5 @@
-# Antigravity × Codex 协同工作台 (`/codex` 按需触发)
+# 让 Gemini 指挥 Codex 干活并继承其历史对话
 
-- **平时完全隐形**：无需任何开关，普通对话由 **Antigravity** 直接处理，零打扰、零 Codex 额度消耗。
-- **右侧 Codex 控制台一站式配置**：输入 `/codex` 打开右侧控制台，直接展开全部 Codex 项目与项目外独立对话（原生毫秒级解压 `.jsonl.zst`）、按同代分列点选 GPT 模型、竖排点选思考深度与响应速度，界面实时跟随 Antigravity 主题色。
-- **双引擎协同 & 零额度无缝接手**：
-  - **协同模式**：Antigravity 负责方案对齐与终审，Codex CLI 负责自主编码与自测，支持原位续聊、写锁冲突三选一、运行中一键 **`■ 停止`** 与 `--worktree` 隔离开发；
-  - **纯 Antigravity 模式**：选中任意 Codex 老对话 + `仅继承上下文 · 纯 Antigravity`，通过 `[P0 / P1 / P2]` 分层上下文秒级接手，后续零 Codex 通信时延与零额度消耗。
-- **实时对话监控与快捷管理**：内置安全 Markdown + 原生 MathML 数学公式渲染、附件与本地文件路径胶囊、以及顶部 `✎` 新旧会话同步改名。
+- **平时默认**：正常使用 Antigravity，零打扰、零 Codex 额度消耗。
+- **按需唤醒**：输入 **`/codex`**，在右侧控制台选择项目或历史对话，即可让 Gemini 指挥 Codex 干活，或纯 Antigravity 零额度接手继续聊。
+- **`/codex` is all you need.**
