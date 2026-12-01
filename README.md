@@ -30,8 +30,6 @@
   <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg" alt="Platforms" />
 </p>
 
-https://github.com/user-attachments/assets/f5c1a63c-cc3d-402e-a47c-b5ddc15b8832
-
 > [!NOTE]
 > 本项目为独立开源社区作品，与 Google、Antigravity 或 OpenAI 无官方关联或背书。安全边界与版本记录见 [SECURITY.md](./docs/SECURITY.md) 和 [CHANGELOG.md](./docs/CHANGELOG.md)。
 

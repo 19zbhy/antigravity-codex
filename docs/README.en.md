@@ -30,8 +30,6 @@
   <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg" alt="Platforms" />
 </p>
 
-https://github.com/user-attachments/assets/f5c1a63c-cc3d-402e-a47c-b5ddc15b8832
-
 > [!NOTE]
 > Independent community project. Not affiliated with or endorsed by Google, Antigravity, or OpenAI. See [SECURITY.md](./SECURITY.md) and [CHANGELOG.md](./CHANGELOG.md).
 
