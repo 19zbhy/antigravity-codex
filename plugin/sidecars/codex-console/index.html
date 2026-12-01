@@ -2270,11 +2270,11 @@
     const html = [];
 
     const curActive = (cfgState.projectValue === "__current__" && !cfgState.sessionId) ? " active" : "";
+    html.push('<div class="cfg-tree-divider" style="margin-top:0;"><span>独立对话（不归属项目）</span></div>');
     html.push(
       '<div class="cfg-group">' +
         '<button type="button" class="cfg-group-head' + curActive + '" data-kind="current">' +
           '<span class="cfg-session-title">+ 新建对话</span>' +
-          '<span class="cfg-group-badge">独立 · 不归属项目</span>' +
         '</button>' +
       '</div>'
     );
@@ -2301,7 +2301,7 @@
           '<button type="button" class="cfg-group-head unassigned-head' + (unHasSel ? " has-sel" : "") + '" data-kind="toggle-unassigned">' +
             '<span class="cfg-arrow">' + (unOpen ? '▾' : '▸') + '</span>' +
             chatIco +
-            '<span class="cfg-session-title">项目外独立对话</span>' +
+            '<span class="cfg-session-title">历史独立对话</span>' +
             '<span class="cfg-group-badge">' + unassigned.length + ' 条</span>' +
           '</button>' +
           unBlock +
