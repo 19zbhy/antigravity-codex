@@ -2,6 +2,7 @@ import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 import { execFile, execFileSync } from "node:child_process";
 
 const CODEX_DIR = process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
@@ -327,7 +328,7 @@ function findRolloutPath(sessionId) {
             continue;
           }
           for (const f of files) {
-            if (f.endsWith(".jsonl") && f.includes(sessionId)) {
+            if ((f.endsWith(".jsonl") || f.endsWith(".jsonl.zst")) && f.includes(sessionId)) {
               const full = path.join(dDir, f);
               try {
                 const st = fs.statSync(full);
@@ -349,6 +350,24 @@ function findRolloutPath(sessionId) {
   return bestPath;
 }
 
+function readRolloutText(filePath) {
+  if (!filePath.endsWith(".zst")) {
+    return fs.readFileSync(filePath, "utf8");
+  }
+  if (typeof zlib.zstdDecompressSync === "function") {
+    return zlib.zstdDecompressSync(fs.readFileSync(filePath)).toString("utf8");
+  }
+  const bins = process.platform === "win32"
+    ? ["zstd", "zstd.exe"]
+    : ["zstd", "/opt/homebrew/bin/zstd", "/usr/local/bin/zstd", "/usr/bin/zstd"];
+  for (const bin of bins) {
+    try {
+      return execFileSync(bin, ["-dc", filePath], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+    } catch {}
+  }
+  return "";
+}
+
 function parseRolloutFile(filePath, fullMode = false) {
   let stat;
   try {
@@ -364,7 +383,7 @@ function parseRolloutFile(filePath, fullMode = false) {
 
   let raw = "";
   try {
-    raw = fs.readFileSync(filePath, "utf8");
+    raw = readRolloutText(filePath);
   } catch {
     return null;
   }

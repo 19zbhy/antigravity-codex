@@ -1260,7 +1260,7 @@
 
     if (items.length === 0 && !isRunning) {
       if (transcript && transcript.source === "missing_local") {
-        parts.push('<div class="feed-empty">该旧对话的历史正文目前保存在 Codex 云端，本地尚未缓存。<br/>在 <b>Codex 桌面版</b> 点开一次该对话即可自动下载，右侧监控会在 2 秒内自动加载全部记录。</div>');
+        parts.push('<div class="feed-empty">未在本地找到该会话的历史记录文件（可能已被清理或属于远程会话）。</div>');
       } else {
         parts.push('<div class="feed-empty">当前会话尚无对话记录。<br/>在左侧发送需求后，这里将实时同步 Codex 的历史对话与正式进度。</div>');
       }

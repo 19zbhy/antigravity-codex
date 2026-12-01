@@ -1513,28 +1513,32 @@ if not rollout_path or not os.path.isfile(rollout_path):
             sys.exit(1)
         except OSError:
             pass
-    # Fallback: scan CODEX_DIR/sessions/**/rollout-*<sid>*.jsonl (mirrors Sidecar server.mjs)
-    sessions_root = os.path.join(os.path.dirname(db_path), "sessions")
-    best_path, best_mtime = "", -1.0
-    if os.path.isdir(sessions_root):
-        try:
-            os.listdir(sessions_root)
-        except PermissionError:
-            sys.stderr.write(f"ERROR: Permission denied listing Codex sessions directory (sandbox blocked): {sessions_root}\n")
-            sys.exit(1)
-        for root, _, files in os.walk(sessions_root):
-            for fn in files:
-                if fn.endswith(".jsonl") and sid in fn:
-                    full = os.path.join(root, fn)
-                    try:
-                        st_info = os.stat(full)
-                        if st_info.st_size > 0 and st_info.st_mtime > best_mtime:
-                            best_mtime = st_info.st_mtime
-                            best_path = full
-                    except Exception:
-                        pass
-    if best_path:
-        rollout_path = best_path
+    # Codex Desktop compresses older rollouts as .jsonl.zst right beside the original path
+    if rollout_path and os.path.isfile(rollout_path + ".zst"):
+        rollout_path = rollout_path + ".zst"
+    else:
+        # Fallback: scan CODEX_DIR/sessions/**/rollout-*<sid>*.jsonl(.zst) (mirrors Sidecar server.mjs)
+        sessions_root = os.path.join(os.path.dirname(db_path), "sessions")
+        best_path, best_mtime = "", -1.0
+        if os.path.isdir(sessions_root):
+            try:
+                os.listdir(sessions_root)
+            except PermissionError:
+                sys.stderr.write(f"ERROR: Permission denied listing Codex sessions directory (sandbox blocked): {sessions_root}\n")
+                sys.exit(1)
+            for root, _, files in os.walk(sessions_root):
+                for fn in files:
+                    if (fn.endswith(".jsonl") or fn.endswith(".jsonl.zst")) and sid in fn:
+                        full = os.path.join(root, fn)
+                        try:
+                            st_info = os.stat(full)
+                            if st_info.st_size > 0 and st_info.st_mtime > best_mtime:
+                                best_mtime = st_info.st_mtime
+                                best_path = full
+                        except Exception:
+                            pass
+        if best_path:
+            rollout_path = best_path
 
 SKIP_PREFIXES = (
     "# AGENTS.md instructions for ",
@@ -1544,11 +1548,52 @@ SKIP_PREFIXES = (
     "<app-context>",
     "<collaboration_mode>",
 )
+
+def iter_rollout_lines(path):
+    if not path.endswith(".zst"):
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                yield line
+        return
+    # 1. Python 3.14+ stdlib compression.zstd or third-party zstandard
+    try:
+        from compression import zstd as _zstd
+        data = _zstd.decompress(open(path, "rb").read()).decode("utf-8", errors="replace")
+        for line in data.splitlines():
+            yield line
+        return
+    except Exception:
+        pass
+    try:
+        import zstandard as _zstandard
+        with open(path, "rb") as fh:
+            data = _zstandard.ZstdDecompressor().stream_reader(fh).read().decode("utf-8", errors="replace")
+        for line in data.splitlines():
+            yield line
+        return
+    except Exception:
+        pass
+    # 2. zstd CLI or Node.js built-in zlib.zstdDecompressSync
+    import subprocess
+    for cmd in (
+        ["zstd", "-dc", path],
+        ["/opt/homebrew/bin/zstd", "-dc", path],
+        ["/usr/local/bin/zstd", "-dc", path],
+        ["node", "-e", "const fs=require('fs'),z=require('zlib');process.stdout.write(z.zstdDecompressSync(fs.readFileSync(process.argv[1])))", path],
+    ):
+        try:
+            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15)
+            if proc.returncode == 0 and proc.stdout:
+                for line in proc.stdout.decode("utf-8", errors="replace").splitlines():
+                    yield line
+                return
+        except Exception:
+            pass
+
 msgs = []
 rollout_exists = bool(rollout_path and os.path.isfile(rollout_path))
 if rollout_exists:
-    with open(rollout_path, "r", encoding="utf-8", errors="replace") as f:
-        for raw in f:
+    for raw in iter_rollout_lines(rollout_path):
             if '"response_item"' not in raw or '"message"' not in raw:
                 continue
             line = raw.strip()

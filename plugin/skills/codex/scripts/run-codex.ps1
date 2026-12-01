@@ -1087,13 +1087,46 @@ if not row:
     sys.stderr.write(f"ERROR: Session ID not found in state_5.sqlite: {sid}\n")
     sys.exit(2)
 rollout_path, cwd, title, model = row
+if rollout_path and not os.path.isfile(rollout_path) and os.path.isfile(rollout_path + ".zst"):
+    rollout_path = rollout_path + ".zst"
+
+def iter_rollout_lines(path):
+    if not path.endswith(".zst"):
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                yield line
+        return
+    try:
+        from compression import zstd as _zstd
+        for line in _zstd.decompress(open(path, "rb").read()).decode("utf-8", errors="replace").splitlines():
+            yield line
+        return
+    except Exception:
+        pass
+    try:
+        import zstandard as _zstandard
+        with open(path, "rb") as fh:
+            for line in _zstandard.ZstdDecompressor().stream_reader(fh).read().decode("utf-8", errors="replace").splitlines():
+                yield line
+        return
+    except Exception:
+        pass
+    import subprocess
+    for cmd in (["zstd", "-dc", path], ["node", "-e", "const fs=require('fs'),z=require('zlib');process.stdout.write(z.zstdDecompressSync(fs.readFileSync(process.argv[1])))", path]):
+        try:
+            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15)
+            if proc.returncode == 0 and proc.stdout:
+                for line in proc.stdout.decode("utf-8", errors="replace").splitlines():
+                    yield line
+                return
+        except Exception:
+            pass
 
 SKIP = ("# AGENTS.md instructions for ", "<environment_context>", "<INSTRUCTIONS>", "<permissions instructions>", "<app-context>", "<collaboration_mode>")
 msgs = []
 rollout_exists = bool(rollout_path and os.path.isfile(rollout_path))
 if rollout_exists:
-    with open(rollout_path, "r", encoding="utf-8", errors="replace") as f:
-        for raw in f:
+    for raw in iter_rollout_lines(rollout_path):
             if '"response_item"' not in raw or '"message"' not in raw: continue
             line = raw.strip()
             if not line.startswith("{"): continue
