@@ -243,6 +243,8 @@
   .cfg-effort-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
+    grid-template-rows: repeat(3, auto);
+    grid-auto-flow: column;
     gap: 4px;
   }
   .cfg-effort-grid .cfg-chip {
