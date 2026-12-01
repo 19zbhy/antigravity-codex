@@ -797,6 +797,25 @@
     text-decoration: underline;
     text-underline-offset: 2px;
   }
+  .md-math-block {
+    margin: 7px 0;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--muted-bg) 55%, transparent);
+    overflow-x: auto;
+    text-align: center;
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  .md-math-inline {
+    display: inline-block;
+    vertical-align: baseline;
+    font-size: 12.6px;
+  }
+  .md-math-block math, .md-math-inline math {
+    font-family: "STIX Two Math", "Cambria Math", "Apple Symbols", serif;
+    color: var(--ink);
+  }
   .ops-group {
     align-self: flex-start;
     max-width: 94%;
@@ -1111,6 +1130,232 @@
     return '<button type="button" class="path-chip" data-copy-path="' + esc(fullPath) + '" title="点击复制路径：' + esc(fullPath) + '"><span>' + ico + '</span><span>' + esc(base) + '</span></button>';
   }
 
+  const LATEX_SYM = {
+    alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ϵ", varepsilon: "ε",
+    zeta: "ζ", eta: "η", theta: "θ", vartheta: "ϑ", iota: "ι", kappa: "κ",
+    lambda: "λ", mu: "μ", nu: "ν", xi: "ξ", pi: "π", varpi: "ϖ", rho: "ρ",
+    varrho: "ϱ", sigma: "σ", varsigma: "ς", tau: "τ", upsilon: "υ", phi: "ϕ",
+    varphi: "φ", chi: "χ", psi: "ψ", omega: "ω",
+    Gamma: "Γ", Delta: "Δ", Theta: "Θ", Lambda: "Λ", Xi: "Ξ", Pi: "Π",
+    Sigma: "Σ", Upsilon: "Υ", Phi: "Φ", Psi: "Ψ", Omega: "Ω",
+    ell: "ℓ", infty: "∞", nabla: "∇", partial: "∂", hbar: "ℏ",
+    cdot: "·", cdots: "⋯", ldots: "…", vdots: "⋮", ddots: "⋱",
+    times: "×", div: "÷", pm: "±", mp: "∓", circ: "∘", bullet: "•", oplus: "⊕", otimes: "⊗",
+    le: "≤", leq: "≤", ge: "≥", geq: "≥", ne: "≠", neq: "≠", approx: "≈", equiv: "≡",
+    sim: "∼", simeq: "≃", cong: "≅", propto: "∝", mid: "∣", parallel: "∥", perp: "⊥",
+    to: "→", rightarrow: "→", leftarrow: "←", leftrightarrow: "↔", mapsto: "↦",
+    Rightarrow: "⇒", Leftarrow: "⇐", Leftrightarrow: "⇔", iff: "⟺",
+    in: "∈", notin: "∉", ni: "∋", subset: "⊂", subseteq: "⊆", supset: "⊃", supseteq: "⊇",
+    cup: "∪", cap: "∩", setminus: "∖", emptyset: "∅", varnothing: "∅",
+    forall: "∀", exists: "∃", neg: "¬", land: "∧", lor: "∨",
+    sum: "∑", prod: "∏", int: "∫", iint: "∬", oint: "∮",
+    langle: "⟨", rangle: "⟩", lfloor: "⌊", rfloor: "⌋", lceil: "⌈", rceil: "⌉",
+    quad: "\u2001", qquad: "\u2001\u2001", ",": "\u2009", ";": "\u2005", ":": "\u2005", "!": "", " ": "\u00A0",
+    "{": "{", "}": "}", "%": "%", "_": "_", "#": "#", "&": "&"
+  };
+  const LATEX_OPS = new Set([
+    "log", "ln", "exp", "sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan",
+    "sinh", "cosh", "tanh", "min", "max", "sup", "inf", "lim", "limsup", "liminf",
+    "arg", "det", "dim", "gcd", "hom", "ker", "Pr", "deg", "mod", "mean", "clip", "softmax", "KL"
+  ]);
+
+  function latexToMathMLInner(tex) {
+    let s = String(tex || "").trim();
+    s = s.replace(/\\begin\{(?:aligned|align\*?|gather\*?|split)\}/g, "").replace(/\\end\{(?:aligned|align\*?|gather\*?|split)\}/g, "");
+    let pos = 0;
+    const len = s.length;
+
+    function skipWs() {
+      while (pos < len && /\s/.test(s[pos])) pos++;
+    }
+    function readBraced() {
+      skipWs();
+      if (pos >= len) return "";
+      if (s[pos] === "{") {
+        pos++;
+        let depth = 1, start = pos;
+        while (pos < len && depth > 0) {
+          if (s[pos] === "\\" && pos + 1 < len) { pos += 2; continue; }
+          if (s[pos] === "{") depth++;
+          else if (s[pos] === "}") depth--;
+          if (depth > 0) pos++;
+        }
+        const out = s.slice(start, pos);
+        if (pos < len && s[pos] === "}") pos++;
+        return out;
+      }
+      if (s[pos] === "\\") {
+        const start = pos++;
+        if (pos < len && /[a-zA-Z]/.test(s[pos])) {
+          while (pos < len && /[a-zA-Z]/.test(s[pos])) pos++;
+        } else if (pos < len) {
+          pos++;
+        }
+        return s.slice(start, pos);
+      }
+      return s[pos++];
+    }
+
+    function parseAtom() {
+      skipWs();
+      if (pos >= len) return null;
+      const ch = s[pos];
+      if (ch === "{") {
+        const inner = readBraced();
+        return "<mrow>" + latexToMathMLInner(inner) + "</mrow>";
+      }
+      if (ch === "\\") {
+        pos++;
+        if (pos >= len) return null;
+        let cmd = "";
+        if (/[a-zA-Z]/.test(s[pos])) {
+          while (pos < len && /[a-zA-Z]/.test(s[pos])) cmd += s[pos++];
+        } else {
+          cmd = s[pos++];
+        }
+        if (cmd === "\\") return '<mspace linebreak="newline"/>';
+        if (cmd === "left" || cmd === "right" || cmd === "big" || cmd === "Big" || cmd === "bigg" || cmd === "Bigg") {
+          skipWs();
+          let delim = "";
+          if (pos < len && s[pos] === "\\") {
+            pos++;
+            if (pos < len && /[a-zA-Z]/.test(s[pos])) {
+              while (pos < len && /[a-zA-Z]/.test(s[pos])) delim += s[pos++];
+              delim = LATEX_SYM[delim] || delim;
+            } else if (pos < len) {
+              delim = s[pos++];
+            }
+          } else if (pos < len) {
+            delim = s[pos++];
+          }
+          if (delim === ".") return "";
+          return "<mo stretchy=\"true\">" + esc(delim) + "</mo>";
+        }
+        if (cmd === "frac" || cmd === "dfrac" || cmd === "tfrac") {
+          const num = readBraced();
+          const den = readBraced();
+          return "<mfrac><mrow>" + latexToMathMLInner(num) + "</mrow><mrow>" + latexToMathMLInner(den) + "</mrow></mfrac>";
+        }
+        if (cmd === "sqrt") {
+          skipWs();
+          let rootIdx = "";
+          if (pos < len && s[pos] === "[") {
+            pos++;
+            const st = pos;
+            while (pos < len && s[pos] !== "]") pos++;
+            rootIdx = s.slice(st, pos);
+            if (pos < len && s[pos] === "]") pos++;
+          }
+          const body = readBraced();
+          if (rootIdx) return "<mroot><mrow>" + latexToMathMLInner(body) + "</mrow><mrow>" + latexToMathMLInner(rootIdx) + "</mrow></mroot>";
+          return "<msqrt><mrow>" + latexToMathMLInner(body) + "</mrow></msqrt>";
+        }
+        if (cmd === "text" || cmd === "textrm" || cmd === "mbox") {
+          return "<mtext>" + esc(readBraced()) + "</mtext>";
+        }
+        if (cmd === "mathrm" || cmd === "operatorname" || cmd === "mathsf" || cmd === "mathtt") {
+          return '<mi mathvariant="normal">' + esc(readBraced()) + "</mi>";
+        }
+        if (cmd === "mathbf" || cmd === "boldsymbol" || cmd === "bm") {
+          return '<mi mathvariant="bold">' + esc(readBraced()) + "</mi>";
+        }
+        if (cmd === "mathbb" || cmd === "mathcal") {
+          return '<mi mathvariant="double-struck">' + esc(readBraced()) + "</mi>";
+        }
+        if (cmd === "overline" || cmd === "bar") {
+          return "<mover accent=\"true\"><mrow>" + latexToMathMLInner(readBraced()) + "</mrow><mo>‾</mo></mover>";
+        }
+        if (cmd === "hat" || cmd === "widehat") {
+          return "<mover accent=\"true\"><mrow>" + latexToMathMLInner(readBraced()) + "</mrow><mo>^</mo></mover>";
+        }
+        if (cmd === "tilde" || cmd === "widetilde") {
+          return "<mover accent=\"true\"><mrow>" + latexToMathMLInner(readBraced()) + "</mrow><mo>~</mo></mover>";
+        }
+        if (cmd === "vec") {
+          return "<mover accent=\"true\"><mrow>" + latexToMathMLInner(readBraced()) + "</mrow><mo>→</mo></mover>";
+        }
+        if (cmd === "underline") {
+          return "<munder><mrow>" + latexToMathMLInner(readBraced()) + "</mrow><mo>_</mo></munder>";
+        }
+        if (LATEX_OPS.has(cmd)) {
+          return '<mi mathvariant="normal">' + esc(cmd) + "</mi>";
+        }
+        if (Object.prototype.hasOwnProperty.call(LATEX_SYM, cmd)) {
+          const sym = LATEX_SYM[cmd];
+          if (!sym) return "";
+          if (cmd === "quad" || cmd === "qquad" || cmd === "," || cmd === ";" || cmd === ":" || cmd === " ") {
+            return "<mtext>" + sym + "</mtext>";
+          }
+          if (/^[α-ωΑ-Ωℓ∞]$/.test(sym)) return "<mi>" + sym + "</mi>";
+          return "<mo>" + esc(sym) + "</mo>";
+        }
+        return '<mi mathvariant="normal">' + esc(cmd) + "</mi>";
+      }
+      if (/[0-9]/.test(ch)) {
+        const st = pos;
+        while (pos < len && /[0-9.]/.test(s[pos])) pos++;
+        return "<mn>" + esc(s.slice(st, pos)) + "</mn>";
+      }
+      if (/[a-zA-Z]/.test(ch)) {
+        pos++;
+        return "<mi>" + esc(ch) + "</mi>";
+      }
+      if (ch === "&") {
+        pos++;
+        return "<mtext>\u2005</mtext>";
+      }
+      pos++;
+      return "<mo>" + esc(ch) + "</mo>";
+    }
+
+    const nodes = [];
+    while (pos < len) {
+      skipWs();
+      if (pos >= len) break;
+      const base = parseAtom();
+      if (base === null) break;
+      let sub = null, sup = null;
+      while (pos < len) {
+        skipWs();
+        if (pos < len && s[pos] === "_" && sub === null) {
+          pos++;
+          sub = "<mrow>" + latexToMathMLInner(readBraced()) + "</mrow>";
+        } else if (pos < len && s[pos] === "^" && sup === null) {
+          pos++;
+          sup = "<mrow>" + latexToMathMLInner(readBraced()) + "</mrow>";
+        } else {
+          break;
+        }
+      }
+      if (sub !== null && sup !== null) {
+        nodes.push("<msubsup>" + base + sub + sup + "</msubsup>");
+      } else if (sub !== null) {
+        nodes.push("<msub>" + base + sub + "</msub>");
+      } else if (sup !== null) {
+        nodes.push("<msup>" + base + sup + "</msup>");
+      } else if (base) {
+        nodes.push(base);
+      }
+    }
+    return nodes.join("");
+  }
+
+  function renderLatexToMathML(tex, displayMode) {
+    try {
+      const inner = latexToMathMLInner(tex);
+      if (displayMode) {
+        return '<div class="md-math-block"><math display="block">' + inner + '</math></div>';
+      }
+      return '<span class="md-math-inline"><math>' + inner + '</math></span>';
+    } catch (_) {
+      return '<code class="md-code">' + esc(tex) + '</code>';
+    }
+  }
+
+  function unescHtml(s) {
+    return String(s || "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"');
+  }
+
   function renderInlineMd(escapedLine) {
     const tokens = [];
     function hold(html) {
@@ -1119,9 +1364,18 @@
       return id;
     }
     let s = escapedLine;
-    // Inline code spans
+    // Inline code spans (must run before math & formatting)
     s = s.replace(/`([^`\n]+)`/g, function(_, code) {
       return hold('<code class="md-code">' + code + '</code>');
+    });
+    // Inline LaTeX math: \( ... \) and $ ... $ (avoid matching plain currency like $100)
+    s = s.replace(/\\\((.+?)\\\)/g, function(_, tex) {
+      return hold(renderLatexToMathML(unescHtml(tex), false));
+    });
+    s = s.replace(/(^|[^\\$])\$(?!\s)([^\n$]+?)(?<!\s)\$(?!\$)/g, function(_, pre, tex) {
+      const rawTex = unescHtml(tex);
+      if (/^\d+(?:[.,]\d+)?$/.test(rawTex)) return pre + "$" + tex + "$";
+      return pre + hold(renderLatexToMathML(rawTex, false));
     });
     // Markdown links [text](url) — allow http/https/mailto only
     s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)/g, function(_, label, href) {
@@ -1136,8 +1390,7 @@
       const cleanPath = rawPath.replace(/[.,;:!?]+$/, "");
       const tail = rawPath.slice(cleanPath.length);
       if (cleanPath.length < 4) return pre + rawPath;
-      // Unescape &amp; etc. for clipboard copy value
-      const decoded = cleanPath.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"');
+      const decoded = unescHtml(cleanPath);
       return pre + hold(renderPathChip(decoded)) + tail;
     });
     // Bold, italic, strikethrough
@@ -1153,11 +1406,21 @@
 
   function renderMarkdown(rawText) {
     const src = String(rawText || "").replace(/\r\n/g, "\n");
-    // Protect fenced code blocks first
+    // Protect fenced code blocks first, then display math blocks (\[ ... \] and $$ ... $$)
     const codeBlocks = [];
-    const withHolders = src.replace(/```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g, function(_, lang, code) {
+    let withHolders = src.replace(/```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g, function(_, lang, code) {
       const id = "\x00CB" + codeBlocks.length + "\x00";
       codeBlocks.push('<pre class="md-pre"><code>' + esc(code.replace(/\n$/, "")) + '</code></pre>');
+      return "\n" + id + "\n";
+    });
+    withHolders = withHolders.replace(/\\\[([\s\S]*?)\\\]/g, function(_, tex) {
+      const id = "\x00CB" + codeBlocks.length + "\x00";
+      codeBlocks.push(renderLatexToMathML(tex, true));
+      return "\n" + id + "\n";
+    });
+    withHolders = withHolders.replace(/\$\$([\s\S]*?)\$\$/g, function(_, tex) {
+      const id = "\x00CB" + codeBlocks.length + "\x00";
+      codeBlocks.push(renderLatexToMathML(tex, true));
       return "\n" + id + "\n";
     });
 

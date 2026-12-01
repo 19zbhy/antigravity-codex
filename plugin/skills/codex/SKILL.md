@@ -27,9 +27,10 @@ description: >-
    - 当用户选中某条老会话时：
        1. **极速一步读取历史并同步控制台（减少耗时与弹窗次数）**：直接运行 `run-codex.sh show-session <session_id> --turns 8 --sync-run-id "conv-<Conversation ID>"`（仅当选了 `仅继承上下文 · 纯 Antigravity` 时用 `--turns 15` 以便 Antigravity 完整接手；标准 Codex 协同模式下 Codex 原位续聊本身自带完整历史，只需 `--turns 8` 极速同步摘要；按需附 `--model` / `--effort` / `--tier`，纯 Antigravity 模式传 `--model "antigravity-only"`；`toolSummary` 使用简短中文如 `读取历史并同步控制台`）。该命令会一次完成读取纯净历史正文与同步右侧面板，**无需再额外调用 `set-status`**！读完后**禁止额外读工作区大文件拖慢响应**，立刻用 3–5 行简明确认并附上明显提示 `👉 点击打开右侧控制台：[Codex 控制台](sidecar://codex-collaborator/codex-console/)`（Antigravity 平台限制插件无法强制弹窗，点击一次即可常驻右侧）。**若 `show-session` 输出“文件不存在”或“0 条消息”，必须如实告知用户「未导入历史正文（仅接手了项目目录）」并请用户决定重选会话或直接基于项目目录继续，严禁谎称“已继承上下文”**；
        2. **标准 Codex 协同模式**：**Phase 3 默认使用 `resume --session <id>` 原位续聊**（切回 Codex App 可直接在该对话中看到新增回合；仅当用户明确要求“分叉 / 不要改原对话”时才使用 `fork --session <id>`）。
-          - **若 `resume` 报 `already has an active writer`（`HINT_THREAD_LOCKED`）**：严禁未经告知直接关闭 Codex 桌面端！立刻调用 `ask_question` 告知用户并给出 2 个选项：
-            1. `(Recommended) 关闭 Codex 桌面端并原位续聊` → 用户同意后，带上 `--quit-app-on-lock`（Windows 为 `-QuitAppOnLock`）重新运行 `resume`，自动优雅关闭 Codex 桌面端释放写锁后原位继续；
-            2. `不关闭，分叉出新对话继续` → 用户不同意关闭时，改用 `fork --session <id>` 无损继承上下文继续执行（不关闭 Codex 桌面端）。
+          - **若 `resume` 报 `already has an active writer`（`HINT_THREAD_LOCKED`）**：严禁未经告知直接关闭 Codex 桌面端！立刻调用 `ask_question` 告知用户并给出 **3 个选项**：
+            1. `(Recommended) 我去 Codex 桌面端切到别的对话后，原位重试` → 用户切走 Codex 桌面端当前对话释放写锁并确认后，直接不带 `--quit-app-on-lock` 重新运行 `resume` 原位续聊（不关闭 Codex 桌面端；若仍提示占用可再次询问）；
+            2. `关闭 Codex 桌面端并原位续聊` → 用户同意后，带上 `--quit-app-on-lock`（Windows 为 `-QuitAppOnLock`）重新运行 `resume`，自动优雅关闭 Codex 桌面端释放写锁后原位继续；
+            3. `不关闭，分叉出新对话继续` → 用户既不想切走也不想关闭时，改用 `fork --session <id>` 无损继承上下文继续执行（不关闭 Codex 桌面端）。
 3. **Phase 0 结束动作：单次同步状态 + 界面清爽规范（严禁重复写入）**：
    - **界面清爽规范**：所有 `run_command` 调用的 `toolSummary` **必须使用简短中文**（如 `读取历史并同步控制台`、`同步 Codex 控制台`、`交由 Codex 执行`、`只读代码审查`），避免界面出现杂乱英文日志；若上一步已通过 `show-session --sync-run-id ...` 完成同步，**严禁再跑一次 `set-status`**。
    - 仅当未通过 `show-session --sync-run-id` 同步时（如新建对话或使用当前工作区），调用**唯一一次** `run-codex.sh set-status --status ready --run-id "conv-<Conversation ID>" ...` 将状态同步到右侧面板（**`<Conversation ID>` 必须原样填入系统 `<user_information>` 中的精确 `Conversation ID` UUID，例如 `conv-6f49dadd-aeeb-4823-8d96-495f547d9808`，严禁省略或自编名字**，以确保无本地工作区的对话也能自动展开右侧控制台），并在本轮确认回复中附上一枚原生侧边栏快捷胶囊 `[Codex 控制台](sidecar://codex-collaborator/codex-console/)`（日常连续普通消息中勿重复刷屏）：
