@@ -236,9 +236,24 @@
   }
   .cfg-codex-grid {
     display: grid;
-    grid-template-columns: 1.25fr 1fr;
+    grid-template-columns: 2fr 1fr;
     gap: 8px;
     align-items: start;
+  }
+  .cfg-effort-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+  }
+  .cfg-effort-grid .cfg-chip {
+    width: 100%;
+    text-align: center;
+    padding: 4px 5px;
+    font-size: 0.85em;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
   }
   .cfg-tree {
     display: flex;
@@ -1034,7 +1049,7 @@
     <div class="cfg-codex-grid" id="cfgCodexRow">
       <div class="cfg-field">
         <label>思考深度</label>
-        <div class="cfg-vlist" id="cfgEffortChips"></div>
+        <div class="cfg-effort-grid" id="cfgEffortChips"></div>
       </div>
       <div class="cfg-field">
         <label>响应速度</label>
