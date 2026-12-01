@@ -788,6 +788,23 @@
     </div>
   </div>
 
+  <div class="exited-wrap" id="applyingView">
+    <div class="card" style="width:100%;display:flex;flex-direction:column;gap:10px;">
+      <div class="card-head" style="margin-bottom:0;">
+        <span class="pill amber"><span class="dot pulse"></span>正在接入 /codex</span>
+        <span class="pill gray" id="applyingElapsed">同步中…</span>
+      </div>
+      <div class="kv" id="applyingKv" style="margin-bottom:0;"></div>
+      <div class="meta-row" id="applyingChips" style="margin-bottom:0;"></div>
+      <div style="font-size:12px;color:var(--ink-soft);line-height:1.55;">
+        Antigravity 正在绑定所选项目并读取历史上下文，完成后会自动切换至实时对话监控。
+      </div>
+      <div class="actions">
+        <button class="action-btn" id="applyingBackBtn" type="button">返回修改配置</button>
+      </div>
+    </div>
+  </div>
+
   <div class="exited-wrap" id="exitedView">
     <div class="card exited-card">
       <div class="exited-title" id="exitedTitle">已退出 /codex 协同模式</div>
@@ -840,6 +857,8 @@
   let pinnedTaskKey = "";
   let loadFullTranscript = false;
   let cfgInitializedForEmpty = false;
+  let applyingStartedAt = 0;
+  let applyingPrevUpdatedAt = 0;
   let pollSeq = 0;
   let workspaceEpoch = 0;
   let hostWorkspaceReady = !(window.sidecar && typeof window.sidecar.getWorkspaceUris === "function");
@@ -1052,6 +1071,7 @@
 
     const exitedView = document.getElementById("exitedView");
     const activeView = document.getElementById("activeView");
+    const applyingView = document.getElementById("applyingView");
     if (!st || st.status === "exited") {
       exitedView.style.display = "none";
       activeView.style.display = "none";
@@ -1065,6 +1085,11 @@
         descEl.innerHTML = "当前对话由 Antigravity 直接处理。<br/>可在上方重新配置进入，或随时关闭右侧栏。";
       }
       lastFeedKey = "";
+      if (applyingStartedAt > 0) {
+        if (applyingView) applyingView.style.display = "flex";
+        return;
+      }
+      if (applyingView) applyingView.style.display = "none";
       if (!cfgInitializedForEmpty) {
         cfgInitializedForEmpty = true;
         openConfigDrawer(null, true);
@@ -1072,6 +1097,16 @@
       return;
     }
 
+    if (applyingStartedAt > 0 && applyingPrevUpdatedAt > 0 && (st.updated_at || 0) === applyingPrevUpdatedAt && (Math.floor(Date.now() / 1000) - applyingStartedAt) < 20) {
+      if (applyingView) applyingView.style.display = "flex";
+      activeView.style.display = "none";
+      exitedView.style.display = "none";
+      return;
+    }
+
+    applyingStartedAt = 0;
+    applyingPrevUpdatedAt = 0;
+    if (applyingView) applyingView.style.display = "none";
     cfgInitializedForEmpty = false;
     exitedView.style.display = "none";
     activeView.style.display = "flex";
@@ -1201,12 +1236,15 @@
     lastFeedKey = "";
     loadFullTranscript = false;
     cfgInitializedForEmpty = false;
+    applyingStartedAt = 0;
     const feed = document.getElementById("feed");
     if (feed) feed.innerHTML = "";
     const activeView = document.getElementById("activeView");
     if (activeView) activeView.style.display = "none";
     const exitedView = document.getElementById("exitedView");
     if (exitedView) exitedView.style.display = "none";
+    const applyingView = document.getElementById("applyingView");
+    if (applyingView) applyingView.style.display = "none";
   }
 
   async function poll() {
@@ -1729,7 +1767,40 @@
       parts.push('响应速度="' + (cfgState.tier || "默认") + '"');
     }
     document.getElementById("cfgDrawer").style.display = "none";
+    const applyingView = document.getElementById("applyingView");
+    const activeView = document.getElementById("activeView");
+    const exitedView = document.getElementById("exitedView");
+    const applyingKv = document.getElementById("applyingKv");
+    const applyingChips = document.getElementById("applyingChips");
+    const applyingElapsed = document.getElementById("applyingElapsed");
+    applyingStartedAt = Math.floor(Date.now() / 1000);
+    applyingPrevUpdatedAt = (lastData && lastData.state && lastData.state.status !== "exited") ? (lastData.state.updated_at || 0) : 0;
+    if (applyingKv) {
+      const projLabel = (pVal === "__current__") ? "使用当前工作区" : (pVal === "__unassigned__" ? "项目外独立对话" : (cfgState.projectName || pVal));
+      const sessLabel = sid ? (cfgState.sessionTitle || sid.slice(0, 8)) : "新建对话";
+      applyingKv.innerHTML =
+        '<span class="k">项目</span><span class="v">' + esc(projLabel) + '</span>' +
+        '<span class="k">会话</span><span class="v">' + esc(sessLabel) + '</span>';
+    }
+    if (applyingChips) {
+      const chipLabels = (mVal === "antigravity-only")
+        ? ["仅继承上下文 · 纯 Antigravity"]
+        : [mVal || "默认", EFFORT_MAP[cfgState.effort] || cfgState.effort || "默认", TIER_MAP[cfgState.tier] || cfgState.tier || "默认"];
+      applyingChips.innerHTML = chipLabels.map(function(lb) { return '<span class="chip">' + esc(lb) + '</span>'; }).join("");
+    }
+    if (applyingElapsed) applyingElapsed.textContent = "同步中…";
+    if (activeView) activeView.style.display = "none";
+    if (exitedView) exitedView.style.display = "none";
+    if (applyingView) applyingView.style.display = "flex";
     sendToChat(e.currentTarget, parts.join(" "));
+  });
+
+  const applyingBackEl = document.getElementById("applyingBackBtn");
+  if (applyingBackEl) applyingBackEl.addEventListener("click", function() {
+    applyingStartedAt = 0;
+    const applyingView = document.getElementById("applyingView");
+    if (applyingView) applyingView.style.display = "none";
+    openConfigDrawer(null, true);
   });
 
   document.getElementById("reenterBtn").addEventListener("click", function(e) {
@@ -1799,6 +1870,13 @@
     poll();
   }
   setInterval(function() {
+    if (applyingStartedAt > 0) {
+      const el = document.getElementById("applyingElapsed");
+      if (el) {
+        const sec = Math.max(1, Math.floor(Date.now() / 1000) - applyingStartedAt);
+        el.textContent = "已等待 " + sec + "s";
+      }
+    }
     if (lastData && lastData.state && lastData.state.status === "running") {
       render(lastData);
     }
