@@ -383,7 +383,7 @@ function parseRolloutFile(filePath, fullMode = false) {
 
   let raw = "";
   try {
-    raw = readRolloutText(filePath);
+    raw = (typeof readRolloutText === "function") ? readRolloutText(filePath) : fs.readFileSync(filePath, "utf8");
   } catch {
     return null;
   }
