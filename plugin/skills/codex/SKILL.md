@@ -17,7 +17,7 @@ description: >-
    - **选项文案简洁无括号**：思考深度采用中英对照，响应速度使用自然中文，Phase 3 传参时再映射回路径与 CLI 参数（`--model <slug>`、`--effort <low|medium|high|xhigh|max|ultra>`、`--tier <priority|default>`）：
      - 思考深度映射（中英对照）：`low`→`低 · Low`、`medium`→`中 · Medium`、`high`→`高 · High`、`xhigh`→`超高 · XHigh`、`max`→`极高 · Max`、`ultra`→`极限 · Ultra`
      - 响应速度映射：`priority`→`极速模式`、`default`→`标准速度`
-   - 若用户尚未选择且未在 `/codex` 消息中显式指定全部参数，第 1 轮立即调用 `ask_question` **只弹出以下 2 题单选**（**不要在第 1 轮询问思考深度和响应速度**）：
+   - 若用户尚未选择且未在 `/codex` 消息中显式指定全部参数，第 1 轮立即调用 `ask_question` 一次性弹出以下 4 题单选：
      - **问题 1（进入哪个 Codex 项目或历史对话）**（**始终展示**，直接列出全部项目方便上下滚动选择）：
        - `(Recommended) 使用当前工作区`
        - `直接选历史对话 · 含项目外`（不选项目，直接从全部 Codex 历史对话中挑一条续聊，包含不属于任何已注册项目的独立对话）
@@ -26,17 +26,17 @@ description: >-
        - `(Recommended) 默认 · <default_model 的展示名>`
        - `仅继承上下文 · 纯 Antigravity`（只继承 Codex 项目与历史对话上下文，后续完全由 Antigravity 独立开发，不调用 Codex CLI，零 Codex 额度消耗）
        - 快照中 `- models:` 的前 6 个最新模型友好名称（如 `GPT-6.2-Sol`）。
-2. **第 2 轮条件分支：按是否选了「纯 Antigravity」决定弹窗内容（严禁让纯 Antigravity 用户选 Codex 推理强度！）**：
-   - **关键条件规则**：
-     - **若第 1 轮选了 `仅继承上下文 · 纯 Antigravity`**：**绝对禁止**弹出「选择思考深度」和「选择响应速度」两题！若第 1 轮选的是项目或「直接选历史对话 · 含项目外」，本轮**只弹 1 题**（可滚动历史对话列表）；若选的是「使用当前工作区」，本轮**无需再弹任何卡片**，直接执行步骤 3 完成绑定！
-     - **若第 1 轮选了任意 Codex 模型**：在本轮的**同一次 `ask_question` 调用中合并弹出**（不增加交互轮次）：
-       - 对话选择卡片（仅当第 1 轮选了具体项目或「直接选历史对话 · 含项目外」时包含；若选了「使用当前工作区」且未提及老对话，则只弹下面 2 题）；
-       - **选择思考深度**：`(Recommended) 默认 · <default_effort 对应的中英对照名>`，按 `低 · Low → 中 · Medium → 高 · High → 超高 · XHigh → 极高 · Max → 极限 · Ultra` 顺序列出快照 `- efforts:` 中包含的档位；
-       - **选择响应速度**：`(Recommended) 默认 · <default_tier 对应的中文名>`、`极速模式`、`标准速度`。
-   - **严禁做 7 条一页的繁琐翻页！** Antigravity 选单卡片本身支持鼠标上下滚动，直接把全部缓存对话一次性列出来让用户滑动选择：
+     - **问题 3（选择思考深度）**：
+       - `(Recommended) 默认 · <default_effort 对应的中英对照名> · 纯 Antigravity 自动忽略`
+       - 按 `低 · Low → 中 · Medium → 高 · High → 超高 · XHigh → 极高 · Max → 极限 · Ultra` 顺序列出快照 `- efforts:` 中包含的档位。
+     - **问题 4（选择响应速度）**：
+       - `(Recommended) 默认 · <default_tier 对应的中文名> · 纯 Antigravity 自动忽略`
+       - `极速模式`、`标准速度`。
+2. **若用户选择了「直接选历史对话 · 含项目外」或某个 Codex 项目（零额外工具调用，秒弹可滚动对话列表）**：
+   - **极速零阻塞规范**：严禁在弹出对话列表卡片前先去 `read_file` 检查 `.agents/state.md` 或跑 `list-sessions`！直接基于下方快照**在本轮立刻调用 `ask_question` 秒弹可滚动列表**；严禁做 7 条一页的繁琐翻页：
    - **若选了「直接选历史对话 · 含项目外」**：
      - 优先直接读取下方快照 `- project_sessions:` 下的 `- __all__:` 预同步列表（每条格式为 `<sid> | <时间> | <cwd> | <对话名>`，零额外命令轮次），一次性弹出可滚动单选卡片（标题：`选择 Codex 历史对话`）：
-       - 逐条列出缓存的全部 `<对话名> · <时间>`（最多 30 条，直接全部展示，不要截断成 6 条）
+       - 逐条列出缓存的全部 `<对话名> · <时间>`（最多 15 条，直接全部展示，不要截断成 6 条）
        - 若 `- __all__:` 下存在 `- __more__: N`：在末尾放 `加载全部历史对话（还有 N 条）`
        - `刷新对话列表`（点此项或无缓存时调用 `run-codex.sh list-sessions --all --limit 500` 实时查库）
      - **一次展开全部**：当用户选中 `加载全部历史对话（还有 N 条）` 时，运行 `run-codex.sh list-sessions --all --limit 500`（Windows 为 `-All -Limit 500`，`toolSummary` 填 `加载全部历史对话`），直接把最多 500 条历史对话一次性放入同一张可滚动卡片让用户鼠标滑动点选；若输出尾行仍有 `more: M, next_offset: K`，则在末尾附 `继续加载剩余 M 条`（按 `--offset K` 继续拉取，确保任意数量历史对话都可达）。
@@ -44,13 +44,13 @@ description: >-
    - **若选了某个 Codex 项目**：
      - 将该项目路径作为本次任务的 `<workspace_dir>`。
    - **优先直接使用下方快照里的 `- project_sessions:` 预同步列表（零额外命令轮次，省去一次 `list-sessions` 往返！）**：
-     - 若下方 `- project_sessions:` 中已有该项目的历史对话，**不要先跑 `list-sessions`**，直接在本轮并行读取 `<project_path>/.agents/state.md`（若存在）并调用 `ask_question` 一次性弹出可滚动单选卡片（标题：`选择「<项目名>」中的对话`；选项简洁无重复前缀、无冗余括号）：
+     - 若下方 `- project_sessions:` 中已有该项目的历史对话，**不要先跑 `list-sessions`，也不要先读 `.agents/state.md`**，直接调用 `ask_question` 一次性秒弹可滚动单选卡片（标题：`选择「<项目名>」中的对话`；选项简洁无重复前缀、无冗余括号）：
        - `(Recommended) 新建对话`
-       - 逐条列出缓存的全部 `<对话名> · <时间>`（最多 30 条，全部一次性展示，例如 `重构登录模块 · 11-27 21:38`，**不要**截断成 6 条，也不要每条重复写“继续老会话：”）
+       - 逐条列出缓存的全部 `<对话名> · <时间>`（最多 15 条，全部一次性展示，例如 `重构登录模块 · 11-27 21:38`，**不要**截断成 6 条，也不要每条重复写“继续老会话：”）
        - 若快照中该项目下存在 `- __more__: N`（表示还有更早的历史对话）：在末尾放 `加载全部历史对话（还有 N 条）`
        - `刷新对话列表`（仅当用户点此项，或快照中无该项目缓存时，才运行 `run-codex.sh list-sessions "<project_path>" --limit 500` 实时查库并一次性弹窗）
      - **一次展开全部**：当用户选中 `加载全部历史对话（还有 N 条）` 时，运行 `run-codex.sh list-sessions "<project_path>" --limit 500`（Windows 为 `-Limit 500`，`toolSummary` 填 `加载全部历史对话`），直接把该项目的历史对话一次性放进同一张可滚动卡片让用户滑动点选；若输出尾行仍有 `more: M, next_offset: K`，则在末尾附 `继续加载剩余 M 条`（按 `--offset K` 继续拉取）。
-     - **不默认自动 `init-shared`**：仅当项目已存在 `.agents/state.md` 时顺手读取；不要在普通任务里擅自运行 `init-shared` 创建 `.agents/` 目录（仅在用户明确要求「开启双端共享」时再执行）。
+     - **不默认自动 `init-shared`**：不要在选对话阶段读 `.agents/state.md`；不要在普通任务里擅自运行 `init-shared` 创建 `.agents/` 目录（仅在用户明确要求「开启双端共享」时再执行）。
      - **选「使用当前工作区」且用户未提及接力老对话时**：直接进入 Phase 1，**不要**额外调用 `list-sessions` 浪费轮次。
    - 当用户选中某条老会话时：
        1. **极速一步读取历史并同步控制台（减少耗时与弹窗次数）**：直接运行 `run-codex.sh show-session <session_id> --turns 8 --sync-run-id "conv-<Conversation ID>"`（仅当选了 `仅继承上下文 · 纯 Antigravity` 时用 `--turns 15` 以便 Antigravity 完整接手；标准 Codex 协同模式下 Codex 原位续聊本身自带完整历史，只需 `--turns 8` 极速同步摘要；按需附 `--model` / `--effort` / `--tier`，纯 Antigravity 模式传 `--model "antigravity-only"`；`toolSummary` 使用简短中文如 `读取历史并同步控制台`）。该命令会一次完成读取纯净历史正文与同步右侧面板，**无需再额外调用 `set-status`**！读完后**禁止额外读工作区大文件拖慢响应**，立刻用 3–5 行简明确认并附上明显提示 `👉 点击打开右侧控制台：[Codex 控制台](sidecar://codex-collaborator/codex-console/)`（Antigravity 平台限制插件无法强制弹窗，点击一次即可常驻右侧）。**若 `show-session` 输出“文件不存在”或“0 条消息”，必须如实告知用户「未导入历史正文（仅接手了项目目录）」并请用户决定重选会话或直接基于项目目录继续，严禁谎称“已继承上下文”**；

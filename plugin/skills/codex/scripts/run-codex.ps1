@@ -230,7 +230,7 @@ try:
     model_filter = "AND COALESCE(model, '') != 'codex-auto-review'" if "model" in cols else ""
     all_total = cur.execute(f"SELECT COUNT(*) FROM threads WHERE archived = 0 {model_filter}").fetchone()[0]
     all_rows = cur.execute(
-        f"SELECT id, {ts_expr}, COALESCE(cwd, ''), {title_expr} FROM threads WHERE archived = 0 {model_filter} ORDER BY {ts_expr} DESC LIMIT 30"
+        f"SELECT id, {ts_expr}, COALESCE(cwd, ''), {title_expr} FROM threads WHERE archived = 0 {model_filter} ORDER BY {ts_expr} DESC LIMIT 15"
     ).fetchall()
     if all_rows:
         print("  - __all__:")
@@ -256,7 +256,7 @@ try:
             (ppath.rstrip("\\/"), norm),
         ).fetchone()[0]
         rows = cur.execute(
-            f"SELECT id, {ts_expr}, {title_expr} FROM threads WHERE archived = 0 {model_filter} AND (rtrim(rtrim(cwd, '/'), '\\') = ? OR rtrim(rtrim(cwd, '/'), '\\') = ?) ORDER BY {ts_expr} DESC LIMIT 30",
+            f"SELECT id, {ts_expr}, {title_expr} FROM threads WHERE archived = 0 {model_filter} AND (rtrim(rtrim(cwd, '/'), '\\') = ? OR rtrim(rtrim(cwd, '/'), '\\') = ?) ORDER BY {ts_expr} DESC LIMIT 15",
             (ppath.rstrip("\\/"), norm),
         ).fetchall()
         if rows:
