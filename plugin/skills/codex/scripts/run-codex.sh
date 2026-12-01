@@ -955,6 +955,21 @@ try:
                     v["updated_at"] = now
                     v["finished_at"] = now
                     mutated = True
+            else:
+                orphans = [cv for cv in runs.values() if isinstance(cv, dict) and cv.get("conv_id") == st_run_id]
+                if orphans:
+                    if any(cv.get("status") == "running" for cv in orphans):
+                        found_running = True
+                    else:
+                        runs[st_run_id] = {
+                            "run_id": st_run_id,
+                            "status": "exited",
+                            "workspace": orphans[0].get("workspace", ""),
+                            "ws_key": orphans[0].get("ws_key", ""),
+                            "updated_at": now,
+                            "finished_at": now,
+                        }
+                        mutated = True
         elif st_sid:
             for k, v in list(runs.items()):
                 if not isinstance(v, dict):

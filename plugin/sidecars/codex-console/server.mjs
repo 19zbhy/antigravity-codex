@@ -1043,8 +1043,24 @@ function markWorkspaceExited(targetKey, requestedWs) {
         runs[normKey].finished_at = now;
         mutated = true;
       } else {
-        // Stale or unknown task key: never touch other projects' runs
-        return { ok: false, notFound: true, error: "Task key no longer exists" };
+        const orphanChildren = Object.values(runs).filter((v) => v && typeof v === "object" && v.conv_id === normKey);
+        if (orphanChildren.length > 0) {
+          if (orphanChildren.some((v) => v.status === "running")) {
+            return { ok: false, running: true, error: "Task is still running" };
+          }
+          runs[normKey] = {
+            run_id: normKey,
+            status: "exited",
+            workspace: orphanChildren[0].workspace || "",
+            ws_key: orphanChildren[0].ws_key || "",
+            updated_at: now,
+            finished_at: now,
+          };
+          mutated = true;
+        } else {
+          // Stale or unknown task key: never touch other projects' runs
+          return { ok: false, notFound: true, error: "Task key no longer exists" };
+        }
       }
     } else if (normWs) {
       let foundRunning = false;
