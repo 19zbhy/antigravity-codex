@@ -984,6 +984,18 @@ async function buildPayload(req) {
   const store = readStatusStore();
   const selected = selectStateFromStore(store, workspace, key, conv);
   syncPendingCustomTitle(store, selected.selectedKey, selected.state);
+  if (selected.state && selected.state.workspace) {
+    const stWsNorm = normalizeWsKey(selected.state.workspace);
+    const curName = String(selected.state.project_name || "").trim();
+    const baseName = path.basename(stWsNorm || selected.state.workspace);
+    if (!curName || curName === baseName) {
+      const opts = readPickerOptions();
+      const matchedProj = (opts.projects || []).find((p) => p && p.path && normalizeWsKey(p.path) === stWsNorm);
+      if (matchedProj && matchedProj.name) {
+        selected.state = { ...selected.state, project_name: matchedProj.name };
+      }
+    }
+  }
   const transcript = buildTranscript(selected.state, full === "1" || full === "true");
   return {
     now: Math.floor(Date.now() / 1000),
