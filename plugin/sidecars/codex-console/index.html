@@ -104,34 +104,115 @@
     display: none;
     flex-shrink: 0;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
+    max-height: calc(100vh - 64px);
+    overflow-y: auto;
   }
   .cfg-field {
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 5px;
   }
   .cfg-field label {
     font-size: 11px;
-    font-weight: 600;
+    font-weight: 700;
     color: var(--ink-soft);
   }
-  .cfg-select {
+  .cfg-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .cfg-chip {
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--ink);
+    border-radius: 8px;
+    padding: 4px 9px;
+    font-size: 11.5px;
+    font-weight: 500;
+    font-family: inherit;
+    cursor: pointer;
+    transition: all 0.12s ease;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cfg-chip:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .cfg-chip.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+  .cfg-search {
     width: 100%;
     border: 1px solid var(--border);
     background: var(--bg);
     color: var(--ink);
     border-radius: 8px;
-    padding: 5px 8px;
+    padding: 5px 9px;
     font-size: 12px;
     font-family: inherit;
     outline: none;
   }
-  .cfg-select:focus { border-color: var(--accent); }
-  .cfg-row-2 {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 7px;
+  .cfg-search:focus { border-color: var(--accent); }
+  .cfg-session-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    max-height: 220px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    border-radius: 9px;
+    padding: 4px;
+  }
+  .cfg-session-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ink);
+    border-radius: 7px;
+    padding: 5px 8px;
+    font-size: 11.8px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: all 0.1s ease;
+  }
+  .cfg-session-item:hover {
+    background: var(--muted);
+  }
+  .cfg-session-item.active {
+    background: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+  .cfg-session-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+  }
+  .cfg-session-time {
+    font-size: 10.5px;
+    opacity: 0.72;
+    flex-shrink: 0;
+  }
+  .cfg-codex-block {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
   }
 
   .card {
@@ -551,36 +632,36 @@
   <div class="alert-bar" id="authAlert"></div>
 
   <div class="card cfg-drawer" id="cfgDrawer">
-    <div class="card-head" style="margin-bottom:2px;">
+    <div class="card-head" style="margin-bottom:0;">
       <span class="card-title">快速配置 /codex</span>
       <button class="icon-btn" id="cfgCloseBtn" type="button">收起</button>
     </div>
     <div class="cfg-field">
-      <label for="cfgProject">项目 / 历史来源</label>
-      <select class="cfg-select" id="cfgProject"></select>
+      <label>项目 / 历史来源</label>
+      <div class="cfg-chips" id="cfgProjectChips"></div>
     </div>
     <div class="cfg-field" id="cfgSessionWrap" style="display:none;">
-      <label for="cfgSession">历史对话 <span id="cfgSessionCount" style="font-weight:400;opacity:0.75;"></span></label>
-      <input class="cfg-select" id="cfgSessionSearch" type="text" placeholder="搜索历史对话…" style="margin-bottom:4px;" />
-      <select class="cfg-select" id="cfgSession" size="8" style="height:auto;padding:4px;"></select>
+      <label>历史对话 <span id="cfgSessionCount" style="font-weight:400;opacity:0.75;"></span></label>
+      <input class="cfg-search" id="cfgSessionSearch" type="text" placeholder="搜索历史对话…" />
+      <div class="cfg-session-list" id="cfgSessionList"></div>
     </div>
     <div class="cfg-field">
-      <label for="cfgModel">执行方式 / 模型</label>
-      <select class="cfg-select" id="cfgModel"></select>
+      <label>执行方式 / 模型</label>
+      <div class="cfg-chips" id="cfgModelChips"></div>
     </div>
-    <div class="cfg-row-2" id="cfgCodexRow">
+    <div class="cfg-codex-block" id="cfgCodexRow">
       <div class="cfg-field">
-        <label for="cfgEffort">思考深度</label>
-        <select class="cfg-select" id="cfgEffort"></select>
+        <label>思考深度</label>
+        <div class="cfg-chips" id="cfgEffortChips"></div>
       </div>
       <div class="cfg-field">
-        <label for="cfgTier">响应速度</label>
-        <select class="cfg-select" id="cfgTier"></select>
+        <label>响应速度</label>
+        <div class="cfg-chips" id="cfgTierChips"></div>
       </div>
     </div>
     <div class="actions" style="margin-top:2px;">
       <button class="action-btn" id="cfgCancelBtn" type="button">取消</button>
-      <button class="primary-btn" id="cfgApplyBtn" type="button" style="flex:1;padding:6px 10px;font-size:12px;">应用配置</button>
+      <button class="primary-btn" id="cfgApplyBtn" type="button" style="flex:1;padding:7px 10px;font-size:12px;">应用配置</button>
     </div>
   </div>
 
@@ -1113,24 +1194,48 @@
     poll();
   });
 
-  // Dynamic inline config form (zero-MCP, instant project -> session & pure-Antigravity toggle)
+  // Dynamic inline config form (direct clickable chips, live search, pure-Antigravity toggle)
   let cfgLoadedSessions = [];
   let cfgOptionsCache = null;
+  const cfgState = {
+    projectValue: "__current__",
+    projectName: "使用当前工作区",
+    sessionId: "",
+    model: "",
+    effort: "",
+    tier: ""
+  };
 
   function syncCodexFieldsVisibility() {
-    const modelSel = document.getElementById("cfgModel");
     const codexRow = document.getElementById("cfgCodexRow");
-    if (!modelSel || !codexRow) return;
-    codexRow.style.display = (modelSel.value === "antigravity-only") ? "none" : "grid";
+    if (!codexRow) return;
+    codexRow.style.display = (cfgState.model === "antigravity-only") ? "none" : "flex";
+  }
+
+  function renderChipGroup(containerId, items, currentValue, onSelect) {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    el.innerHTML = items.map(function(it) {
+      const active = (it.value === currentValue) ? " active" : "";
+      return '<button type="button" class="cfg-chip' + active + '" data-val="' + esc(it.value) + '" data-name="' + esc(it.name || it.label) + '" title="' + esc(it.label) + '">' + esc(it.label) + '</button>';
+    }).join("");
+    const btns = el.querySelectorAll(".cfg-chip");
+    for (let i = 0; i < btns.length; i++) {
+      btns[i].addEventListener("click", function(ev) {
+        const b = ev.currentTarget;
+        const val = b.getAttribute("data-val") || "";
+        const name = b.getAttribute("data-name") || "";
+        onSelect(val, name);
+      });
+    }
   }
 
   function renderCfgSessionOptions() {
-    const projSel = document.getElementById("cfgProject");
-    const sessSel = document.getElementById("cfgSession");
+    const listEl = document.getElementById("cfgSessionList");
     const searchEl = document.getElementById("cfgSessionSearch");
     const countEl = document.getElementById("cfgSessionCount");
-    if (!projSel || !sessSel) return;
-    const val = projSel.value;
+    if (!listEl) return;
+    const val = cfgState.projectValue;
     const kw = (searchEl && searchEl.value) ? searchEl.value.trim().toLowerCase() : "";
     const filtered = kw
       ? cfgLoadedSessions.filter(function(s) {
@@ -1140,39 +1245,55 @@
     if (countEl) {
       countEl.textContent = filtered.length ? ("（共 " + filtered.length + " 条）") : "";
     }
-    const opts = [];
+    const rows = [];
     if (val !== "__unassigned__" && !kw) {
-      opts.push('<option value="">新建对话</option>');
+      rows.push({ id: "", title: "新建对话", time: "" });
     }
     for (let i = 0; i < filtered.length; i++) {
       const s = filtered[i];
-      const label = (s.title || s.id) + (s.time ? (" · " + s.time) : "");
-      opts.push('<option value="' + esc(s.id) + '">' + esc(label) + '</option>');
+      rows.push({ id: s.id, title: s.title || s.id, time: s.time || "" });
     }
-    if (opts.length === 0) {
-      opts.push('<option value="">' + (kw ? '无匹配历史对话' : '暂无历史对话（新建对话）') + '</option>');
+    if (rows.length === 0) {
+      listEl.innerHTML = '<div style="padding:8px;text-align:center;font-size:11.5px;color:var(--ink-soft);">' + (kw ? '无匹配历史对话' : '暂无历史对话') + '</div>';
+      cfgState.sessionId = "";
+      return;
     }
-    sessSel.innerHTML = opts.join("");
-    if (sessSel.options.length > 0 && sessSel.selectedIndex < 0) {
-      sessSel.selectedIndex = 0;
+    const hasCur = rows.some(function(r) { return r.id === cfgState.sessionId; });
+    if (!hasCur) cfgState.sessionId = rows[0].id;
+    listEl.innerHTML = rows.map(function(r) {
+      const active = (r.id === cfgState.sessionId) ? " active" : "";
+      return '<button type="button" class="cfg-session-item' + active + '" data-sid="' + esc(r.id) + '" title="' + esc(r.title) + '">' +
+        '<span class="cfg-session-title">' + esc(r.title) + '</span>' +
+        (r.time ? ('<span class="cfg-session-time">' + esc(r.time) + '</span>') : '') +
+      '</button>';
+    }).join("");
+    const btns = listEl.querySelectorAll(".cfg-session-item");
+    for (let i = 0; i < btns.length; i++) {
+      btns[i].addEventListener("click", function(ev) {
+        cfgState.sessionId = ev.currentTarget.getAttribute("data-sid") || "";
+        const all = listEl.querySelectorAll(".cfg-session-item");
+        for (let j = 0; j < all.length; j++) {
+          all[j].classList.toggle("active", (all[j].getAttribute("data-sid") || "") === cfgState.sessionId);
+        }
+      });
     }
   }
 
   async function loadCfgSessions() {
-    const projSel = document.getElementById("cfgProject");
     const sessWrap = document.getElementById("cfgSessionWrap");
-    const sessSel = document.getElementById("cfgSession");
+    const listEl = document.getElementById("cfgSessionList");
     const searchEl = document.getElementById("cfgSessionSearch");
-    if (!projSel || !sessWrap || !sessSel) return;
-    const val = projSel.value;
+    if (!sessWrap || !listEl) return;
+    const val = cfgState.projectValue;
     if (searchEl) searchEl.value = "";
     if (val === "__current__") {
       sessWrap.style.display = "none";
       cfgLoadedSessions = [];
+      cfgState.sessionId = "";
       return;
     }
     sessWrap.style.display = "flex";
-    sessSel.innerHTML = '<option value="">加载对话列表…</option>';
+    listEl.innerHTML = '<div style="padding:8px;text-align:center;font-size:11.5px;color:var(--ink-soft);">加载对话列表…</div>';
     try {
       const fetcher = (window.sidecar && window.sidecar.fetch) ? window.sidecar.fetch : fetch;
       const q = (val === "__unassigned__") ? "?all=unassigned" : ("?workspace=" + encodeURIComponent(val));
@@ -1184,6 +1305,64 @@
       cfgLoadedSessions = [];
       renderCfgSessionOptions();
     }
+  }
+
+  function renderAllCfgChips() {
+    if (!cfgOptionsCache) return;
+    const opts = cfgOptionsCache;
+    const def = opts.defaults || {};
+
+    const pItems = [
+      { value: "__current__", label: "使用当前工作区", name: "使用当前工作区" },
+      { value: "__unassigned__", label: "项目外历史对话", name: "项目外历史对话" }
+    ];
+    for (let i = 0; i < (opts.projects || []).length; i++) {
+      const p = opts.projects[i];
+      pItems.push({ value: p.path, label: p.name, name: p.name });
+    }
+    renderChipGroup("cfgProjectChips", pItems, cfgState.projectValue, function(val, name) {
+      if (cfgState.projectValue === val) return;
+      cfgState.projectValue = val;
+      cfgState.projectName = name;
+      cfgState.sessionId = "";
+      renderAllCfgChips();
+      loadCfgSessions();
+    });
+
+    const defModelName = def.model || "默认";
+    const mItems = [
+      { value: "", label: "默认 · " + defModelName },
+      { value: "antigravity-only", label: "仅继承上下文 · 纯 Antigravity" }
+    ];
+    for (let i = 0; i < (opts.models || []).length; i++) {
+      const m = opts.models[i];
+      mItems.push({ value: m.slug, label: m.name || m.slug });
+    }
+    renderChipGroup("cfgModelChips", mItems, cfgState.model, function(val) {
+      cfgState.model = val;
+      renderAllCfgChips();
+      syncCodexFieldsVisibility();
+    });
+
+    const eItems = [{ value: "", label: "默认 · " + (EFFORT_MAP[def.effort] || def.effort || "中 · Medium") }];
+    for (let i = 0; i < (opts.efforts || []).length; i++) {
+      const ef = opts.efforts[i];
+      eItems.push({ value: ef, label: EFFORT_MAP[ef] || ef });
+    }
+    renderChipGroup("cfgEffortChips", eItems, cfgState.effort, function(val) {
+      cfgState.effort = val;
+      renderAllCfgChips();
+    });
+
+    const tItems = [
+      { value: "", label: "默认 · " + (TIER_MAP[def.tier] || "极速模式") },
+      { value: "priority", label: "极速模式" },
+      { value: "default", label: "标准速度" }
+    ];
+    renderChipGroup("cfgTierChips", tItems, cfgState.tier, function(val) {
+      cfgState.tier = val;
+      renderAllCfgChips();
+    });
   }
 
   async function openConfigDrawer(fallbackBtn, forceOpen) {
@@ -1205,90 +1384,49 @@
       const res = await fetcher("/api/options");
       const opts = await res.json();
       cfgOptionsCache = opts;
-      const def = opts.defaults || {};
 
-      const projSel = document.getElementById("cfgProject");
-      const pOpts = [
-        '<option value="__current__">使用当前工作区</option>',
-        '<option value="__unassigned__">项目外历史对话</option>'
-      ];
-      for (let i = 0; i < (opts.projects || []).length; i++) {
-        const p = opts.projects[i];
-        pOpts.push('<option value="' + esc(p.path) + '" data-name="' + esc(p.name) + '">' + esc(p.name) + '</option>');
-      }
-      projSel.innerHTML = pOpts.join("");
-
-      const modelSel = document.getElementById("cfgModel");
-      const defModelName = def.model || "默认";
-      const mOpts = [
-        '<option value="">默认 · ' + esc(defModelName) + '</option>',
-        '<option value="antigravity-only">仅继承上下文 · 纯 Antigravity</option>'
-      ];
-      for (let i = 0; i < (opts.models || []).length; i++) {
-        const m = opts.models[i];
-        mOpts.push('<option value="' + esc(m.slug) + '">' + esc(m.name || m.slug) + '</option>');
-      }
-      modelSel.innerHTML = mOpts.join("");
-
-      const effortSel = document.getElementById("cfgEffort");
-      const eOpts = ['<option value="">默认 · ' + esc(EFFORT_MAP[def.effort] || def.effort || "中 · Medium") + '</option>'];
-      for (let i = 0; i < (opts.efforts || []).length; i++) {
-        const ef = opts.efforts[i];
-        eOpts.push('<option value="' + esc(ef) + '">' + esc(EFFORT_MAP[ef] || ef) + '</option>');
-      }
-      effortSel.innerHTML = eOpts.join("");
-
-      const tierSel = document.getElementById("cfgTier");
-      tierSel.innerHTML = [
-        '<option value="">默认 · ' + esc(TIER_MAP[def.tier] || "极速模式") + '</option>',
-        '<option value="priority">极速模式</option>',
-        '<option value="default">标准速度</option>'
-      ].join("");
+      cfgState.projectValue = "__current__";
+      cfgState.projectName = "使用当前工作区";
+      cfgState.sessionId = "";
+      cfgState.model = "";
+      cfgState.effort = "";
+      cfgState.tier = "";
 
       const curSt = lastData && lastData.state;
       if (curSt && curSt.status !== "exited") {
         if (curSt.workspace) {
-          for (let i = 0; i < projSel.options.length; i++) {
-            if (projSel.options[i].value === curSt.workspace) { projSel.selectedIndex = i; break; }
+          const hitProj = (opts.projects || []).find(function(p) { return p.path === curSt.workspace; });
+          if (hitProj) {
+            cfgState.projectValue = hitProj.path;
+            cfgState.projectName = hitProj.name;
           }
         }
-        if (curSt.model) modelSel.value = curSt.model;
-        if (curSt.effort) effortSel.value = curSt.effort;
-        if (curSt.tier) tierSel.value = curSt.tier;
+        if (curSt.session_id) cfgState.sessionId = curSt.session_id;
+        if (curSt.model) cfgState.model = curSt.model;
+        if (curSt.effort) cfgState.effort = curSt.effort;
+        if (curSt.tier) cfgState.tier = curSt.tier;
       }
 
       drawer.style.display = "flex";
+      renderAllCfgChips();
       syncCodexFieldsVisibility();
       await loadCfgSessions();
-      if (curSt && curSt.session_id) {
-        const sessSel = document.getElementById("cfgSession");
-        if (sessSel) sessSel.value = curSt.session_id;
-      }
     } catch (_) {
       if (fallbackBtn) sendToChat(fallbackBtn, "/codex");
     }
   }
 
-  const cfgProjEl = document.getElementById("cfgProject");
-  if (cfgProjEl) cfgProjEl.addEventListener("change", loadCfgSessions);
   const cfgSearchEl = document.getElementById("cfgSessionSearch");
   if (cfgSearchEl) cfgSearchEl.addEventListener("input", renderCfgSessionOptions);
-  const cfgModelEl = document.getElementById("cfgModel");
-  if (cfgModelEl) cfgModelEl.addEventListener("change", syncCodexFieldsVisibility);
   const cfgCloseEl = document.getElementById("cfgCloseBtn");
   if (cfgCloseEl) cfgCloseEl.addEventListener("click", function() { document.getElementById("cfgDrawer").style.display = "none"; });
   const cfgCancelEl = document.getElementById("cfgCancelBtn");
   if (cfgCancelEl) cfgCancelEl.addEventListener("click", function() { document.getElementById("cfgDrawer").style.display = "none"; });
   const cfgApplyEl = document.getElementById("cfgApplyBtn");
   if (cfgApplyEl) cfgApplyEl.addEventListener("click", function(e) {
-    const projSel = document.getElementById("cfgProject");
-    const sessSel = document.getElementById("cfgSession");
-    const modelSel = document.getElementById("cfgModel");
-    const effortSel = document.getElementById("cfgEffort");
-    const tierSel = document.getElementById("cfgTier");
     const parts = ["/codex [表单已选]"];
-    const pVal = projSel.value;
-    const sid = (pVal !== "__current__" && sessSel) ? sessSel.value : "";
+    const pVal = cfgState.projectValue;
+    const sid = (pVal !== "__current__") ? cfgState.sessionId : "";
     if (pVal === "__current__") {
       parts.push('项目="使用当前工作区"');
     } else if (pVal === "__unassigned__") {
@@ -1297,9 +1435,7 @@
       if (sid) parts.push('会话ID="' + sid + '"');
       if (hit && hit.title) parts.push('会话名="' + hit.title + '"');
     } else {
-      const opt = projSel.options[projSel.selectedIndex];
-      const pName = (opt && opt.getAttribute("data-name")) || (opt && opt.textContent) || "";
-      parts.push('项目="' + pName + '"');
+      parts.push('项目="' + (cfgState.projectName || "") + '"');
       parts.push('路径="' + pVal + '"');
       if (sid) {
         const hit = cfgLoadedSessions.find(function(s) { return s.id === sid; });
@@ -1309,13 +1445,13 @@
         parts.push('会话="新建对话"');
       }
     }
-    const mVal = modelSel.value;
+    const mVal = cfgState.model;
     if (mVal === "antigravity-only") {
       parts.push('模式="antigravity-only"');
     } else {
       parts.push('模型="' + (mVal || "默认") + '"');
-      parts.push('思考深度="' + (effortSel.value || "默认") + '"');
-      parts.push('响应速度="' + (tierSel.value || "默认") + '"');
+      parts.push('思考深度="' + (cfgState.effort || "默认") + '"');
+      parts.push('响应速度="' + (cfgState.tier || "默认") + '"');
     }
     document.getElementById("cfgDrawer").style.display = "none";
     sendToChat(e.currentTarget, parts.join(" "));

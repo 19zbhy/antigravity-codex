@@ -2,10 +2,11 @@ import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 
 const CODEX_DIR = process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
 const SESSIONS_DIR = path.join(CODEX_DIR, "sessions");
+const STATE_DB = path.join(CODEX_DIR, "state_5.sqlite");
 const STATUS_FILE = path.join(CODEX_DIR, "antigravity-codex-status.json");
 const CONFIG_FILE = path.join(CODEX_DIR, "config.toml");
 const HTML_PATH = new URL("./index.html", import.meta.url);
