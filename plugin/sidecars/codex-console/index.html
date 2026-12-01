@@ -2520,7 +2520,7 @@
     const el = document.getElementById("cfgSelectionSummary");
     if (!el) return;
     if (cfgState.projectValue === "__current__") {
-      el.textContent = "· 新建对话（不归属项目）";
+      el.textContent = "· 新建独立对话（不归属项目）";
     } else if (cfgState.projectValue === "__unassigned__") {
       el.textContent = cfgState.sessionTitle ? ("· 独立对话：" + cfgState.sessionTitle) : "· 项目外独立对话";
     } else if (cfgState.sessionId) {
@@ -2553,7 +2553,7 @@
     html.push(
       '<div class="cfg-group">' +
         '<button type="button" class="cfg-group-head' + curActive + '" data-kind="current">' +
-          '<span class="cfg-session-title">+ 新建对话</span>' +
+          '<span class="cfg-session-title">+ 新建独立对话</span>' +
         '</button>' +
       '</div>'
     );
