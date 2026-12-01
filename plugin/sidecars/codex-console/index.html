@@ -110,17 +110,31 @@
   }
   .cfg-drawer {
     display: none;
-    flex-shrink: 0;
+    flex: 1;
+    min-height: 0;
     flex-direction: column;
-    gap: 10px;
-    max-height: calc(100vh - 58px);
+    gap: 8px;
     overflow-y: auto;
-    padding-bottom: 14px;
+    padding-bottom: 10px;
   }
   .cfg-field {
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .cfg-tree-field {
+    flex: 1 1 0;
+    min-height: 110px;
+    overflow: hidden;
+  }
+  .cfg-footer {
+    flex-shrink: 0;
+    position: sticky;
+    bottom: -10px;
+    background: var(--surface);
+    padding: 6px 0 2px;
+    margin-top: 0;
   }
   .cfg-field label {
     font-size: 11px;
@@ -224,7 +238,8 @@
     display: flex;
     flex-direction: column;
     gap: 5px;
-    max-height: 290px;
+    flex: 1 1 auto;
+    min-height: 84px;
     overflow-y: auto;
     border: 1px solid var(--line);
     background: var(--bg);
@@ -971,8 +986,8 @@
       <button class="icon-btn" id="cfgCloseBtn" type="button">收起</button>
     </div>
     <div class="cfg-stale-hint" id="cfgStaleHint">检测到后台控制台服务仍是旧版本，未加载出项目与对话列表。请在左侧「自定义」中将 <b>codex-collaborator</b> 关闭再重新打开一次即可生效。</div>
-    <div class="cfg-field">
-      <label>选择项目 / 历史对话 <span id="cfgSelectionSummary" style="font-weight:500;color:var(--accent);"></span></label>
+    <div class="cfg-field cfg-tree-field">
+      <label>选择项目 / 历史对话 <span id="cfgSelectionSummary" style="font-weight:500;color:var(--sel-ink);"></span></label>
       <div class="cfg-tree" id="cfgTree"></div>
     </div>
     <div class="cfg-field">
@@ -989,7 +1004,7 @@
         <div class="cfg-vlist" id="cfgTierChips"></div>
       </div>
     </div>
-    <div class="actions" style="margin-top:2px;">
+    <div class="actions cfg-footer">
       <button class="action-btn" id="cfgCancelBtn" type="button">取消</button>
       <button class="primary-btn" id="cfgApplyBtn" type="button" style="flex:1;padding:7px 10px;font-size:12px;">应用配置</button>
     </div>
@@ -2198,6 +2213,32 @@
       '</div>'
     );
 
+    if (unassigned.length > 0) {
+      const unOpen = !!cfgExpandedGroups["__unassigned__"];
+      const unHasSel = (cfgState.projectValue === "__unassigned__");
+      let unBlock = "";
+      if (unOpen) {
+        const unHtml = unassigned.map(function(s) {
+          const sActive = (cfgState.projectValue === "__unassigned__" && cfgState.sessionId === s.id) ? " active" : "";
+          return '<button type="button" class="cfg-session-item' + sActive + '" data-kind="unassigned-session" data-sid="' + esc(s.id) + '" data-title="' + esc(s.title || s.id) + '" data-cwd="' + esc(s.cwd || "") + '" title="' + esc(s.title || s.id) + '">' +
+            '<span class="cfg-session-title">' + esc(s.title || s.id) + '</span>' +
+            (s.time ? ('<span class="cfg-session-time">' + esc(s.time) + '</span>') : '') +
+          '</button>';
+        }).join("");
+        unBlock = '<div class="cfg-group-children">' + unHtml + '</div>';
+      }
+      html.push(
+        '<div class="cfg-group">' +
+          '<button type="button" class="cfg-group-head' + (unHasSel ? " has-sel" : "") + '" data-kind="toggle-unassigned">' +
+            '<span class="cfg-arrow">' + (unOpen ? '▾' : '▸') + '</span>' +
+            '<span class="cfg-session-title">项目外独立对话</span>' +
+            '<span class="cfg-group-badge">' + unassigned.length + ' 条</span>' +
+          '</button>' +
+          unBlock +
+        '</div>'
+      );
+    }
+
     for (let i = 0; i < projects.length; i++) {
       const p = projects[i];
       const pSessions = Array.isArray(p.sessions) ? p.sessions : [];
@@ -2231,32 +2272,6 @@
             '<span class="cfg-group-badge">' + pSessions.length + ' 条</span>' +
           '</button>' +
           childrenBlock +
-        '</div>'
-      );
-    }
-
-    if (unassigned.length > 0) {
-      const unOpen = !!cfgExpandedGroups["__unassigned__"];
-      const unHasSel = (cfgState.projectValue === "__unassigned__");
-      let unBlock = "";
-      if (unOpen) {
-        const unHtml = unassigned.map(function(s) {
-          const sActive = (cfgState.projectValue === "__unassigned__" && cfgState.sessionId === s.id) ? " active" : "";
-          return '<button type="button" class="cfg-session-item' + sActive + '" data-kind="unassigned-session" data-sid="' + esc(s.id) + '" data-title="' + esc(s.title || s.id) + '" data-cwd="' + esc(s.cwd || "") + '" title="' + esc(s.title || s.id) + '">' +
-            '<span class="cfg-session-title">' + esc(s.title || s.id) + '</span>' +
-            (s.time ? ('<span class="cfg-session-time">' + esc(s.time) + '</span>') : '') +
-          '</button>';
-        }).join("");
-        unBlock = '<div class="cfg-group-children">' + unHtml + '</div>';
-      }
-      html.push(
-        '<div class="cfg-group">' +
-          '<button type="button" class="cfg-group-head' + (unHasSel ? " has-sel" : "") + '" data-kind="toggle-unassigned">' +
-            '<span class="cfg-arrow">' + (unOpen ? '▾' : '▸') + '</span>' +
-            '<span class="cfg-session-title">项目外独立对话</span>' +
-            '<span class="cfg-group-badge">' + unassigned.length + ' 条</span>' +
-          '</button>' +
-          unBlock +
         '</div>'
       );
     }
