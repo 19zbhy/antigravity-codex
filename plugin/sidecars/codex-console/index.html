@@ -295,6 +295,37 @@
     border-color: var(--sel-border);
     color: var(--sel-ink);
   }
+  .cfg-group-head.unassigned-head {
+    background: var(--surface);
+    border: 1px dashed var(--line);
+  }
+  .cfg-group-head.unassigned-head:hover,
+  .cfg-group-head.unassigned-head.has-sel {
+    border-style: solid;
+    border-color: var(--sel-border);
+  }
+  .cfg-tree-divider {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 4px 2px 1px;
+    font-size: 0.78em;
+    font-weight: 700;
+    color: var(--ink-soft);
+    opacity: 0.85;
+  }
+  .cfg-tree-divider::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--line);
+  }
+  .cfg-row-ico {
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
+    opacity: 0.68;
+  }
   .cfg-group-badge {
     font-size: 0.77em;
     font-weight: 600;
@@ -2221,6 +2252,9 @@
       '</div>'
     );
 
+    const chatIco = '<svg class="cfg-row-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h11a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H6l-3.5 2.5V4.5a1 1 0 0 1 1-1z"/></svg>';
+    const folderIco = '<svg class="cfg-row-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7z"/></svg>';
+
     if (unassigned.length > 0) {
       const unOpen = !!cfgExpandedGroups["__unassigned__"];
       const unHasSel = (cfgState.projectValue === "__unassigned__");
@@ -2237,14 +2271,19 @@
       }
       html.push(
         '<div class="cfg-group">' +
-          '<button type="button" class="cfg-group-head' + (unHasSel ? " has-sel" : "") + '" data-kind="toggle-unassigned">' +
+          '<button type="button" class="cfg-group-head unassigned-head' + (unHasSel ? " has-sel" : "") + '" data-kind="toggle-unassigned">' +
             '<span class="cfg-arrow">' + (unOpen ? '▾' : '▸') + '</span>' +
+            chatIco +
             '<span class="cfg-session-title">项目外独立对话</span>' +
             '<span class="cfg-group-badge">' + unassigned.length + ' 条</span>' +
           '</button>' +
           unBlock +
         '</div>'
       );
+    }
+
+    if (projects.length > 0) {
+      html.push('<div class="cfg-tree-divider"><span>Codex 项目（' + projects.length + '）</span></div>');
     }
 
     for (let i = 0; i < projects.length; i++) {
@@ -2276,6 +2315,7 @@
         '<div class="cfg-group">' +
           '<button type="button" class="cfg-group-head' + (hasSel ? " has-sel" : "") + '" data-kind="toggle-project" data-path="' + esc(p.path) + '" data-name="' + esc(p.name) + '">' +
             '<span class="cfg-arrow">' + (isOpen ? '▾' : '▸') + '</span>' +
+            folderIco +
             '<span class="cfg-session-title">' + esc(p.name) + '</span>' +
             '<span class="cfg-group-badge">' + pSessions.length + ' 条</span>' +
           '</button>' +
