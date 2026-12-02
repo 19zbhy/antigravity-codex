@@ -1026,17 +1026,17 @@ function syncPendingCustomTitle(store, selectedKey, state) {
     if (state.custom_title_synced_sid === state.session_id) return;
     const dbRes = renameSessionInDb(state.session_id, state.custom_title);
     if (dbRes.ok && dbRes.updated > 0) {
-      const runs = store.runs || {};
-      if (runs[selectedKey] && typeof runs[selectedKey] === "object") {
-        runs[selectedKey].custom_title_synced_sid = state.session_id;
-        runs[selectedKey].session_title = state.custom_title;
-        state.custom_title_synced_sid = state.session_id;
-        state.session_title = state.custom_title;
-        const out = { schema_version: 2, active_key: store.active_key || selectedKey, updated_at: Math.floor(Date.now() / 1000), runs };
-        const tmp = STATUS_FILE + ".tmp." + process.pid;
-        fs.writeFileSync(tmp, JSON.stringify(out, null, 2), "utf8");
-        fs.renameSync(tmp, STATUS_FILE);
-      }
+      mutateStatusStore((fresh) => {
+        const runs = fresh.runs || {};
+        if (runs[selectedKey] && typeof runs[selectedKey] === "object") {
+          runs[selectedKey].custom_title_synced_sid = state.session_id;
+          runs[selectedKey].session_title = state.custom_title;
+          state.custom_title_synced_sid = state.session_id;
+          state.session_title = state.custom_title;
+          return { save: true, activeKey: fresh.active_key || selectedKey };
+        }
+        return { save: false };
+      });
     }
   } catch {}
 }
@@ -1472,13 +1472,6 @@ function bindConversation(params) {
     if (!targetKey) {
       return { ok: false, error: "Missing conversation id or workspace" };
     }
-    const store = readStatusStore();
-    const runs = store.runs || {};
-    const existing = runs[targetKey];
-    if (existing && typeof existing === "object" && (existing.status === "running" || hasRunningChildTask(runs, targetKey, existing))) {
-      return { ok: false, running: true, error: "Task is still running" };
-    }
-    const now = Math.floor(Date.now() / 1000);
     const defaults = readTomlDefaults();
     const model = String(params.model || "").trim() || defaults.model || "";
     const isAgOnly = model === "antigravity-only";
@@ -1490,39 +1483,45 @@ function bindConversation(params) {
     const bindingId = "bind-" + Date.now() + "-" + process.pid;
     const hist = extractCompactHistoryContext(sessionId, { workspace: normWs || wsRaw, isAgyOnly: isAgOnly });
 
-    runs[targetKey] = {
-      status: "ready",
-      mode: sessionId ? "resume" : "locked",
-      workspace: normWs || wsRaw,
-      ws_key: normWs || wsRaw,
-      project,
-      project_name: project,
-      session_id: sessionId,
-      session_title: sessionTitle,
-      model,
-      effort,
-      tier,
-      imported_turns: hist.turns,
-      binding_id: bindingId,
-      started_at: now,
-      updated_at: now,
-      finished_at: now,
-    };
-
-    const runningKeys = Object.keys(runs).filter((k) => runs[k] && runs[k].status === "running");
-    const activeKey = runningKeys.length > 0 ? runningKeys[0] : targetKey;
-    const out = { schema_version: 2, active_key: activeKey, updated_at: now, runs };
-    fs.mkdirSync(path.dirname(STATUS_FILE), { recursive: true });
-    const tmp = STATUS_FILE + ".tmp." + process.pid;
-    fs.writeFileSync(tmp, JSON.stringify(out, null, 2), "utf8");
-    fs.renameSync(tmp, STATUS_FILE);
-    return {
-      ok: true,
-      key: targetKey,
-      binding_id: bindingId,
-      history_turns: hist.turns,
-      history_context: hist.context,
-    };
+    return mutateStatusStore((store) => {
+      const runs = store.runs;
+      const existing = runs[targetKey];
+      if (existing && typeof existing === "object" && (existing.status === "running" || existing.status === "stopping" || hasRunningChildTask(runs, targetKey, existing))) {
+        return { save: false, result: { ok: false, running: true, error: "Task is still running" } };
+      }
+      const now = Math.floor(Date.now() / 1000);
+      runs[targetKey] = {
+        status: "ready",
+        mode: sessionId ? "resume" : "locked",
+        workspace: normWs || wsRaw,
+        ws_key: normWs || wsRaw,
+        project,
+        project_name: project,
+        session_id: sessionId,
+        session_title: sessionTitle,
+        model,
+        effort,
+        tier,
+        imported_turns: hist.turns,
+        binding_id: bindingId,
+        started_at: now,
+        updated_at: now,
+        finished_at: now,
+      };
+      const runningKeys = Object.keys(runs).filter((k) => runs[k] && (runs[k].status === "running" || runs[k].status === "stopping"));
+      const activeKey = runningKeys.length > 0 ? runningKeys[0] : targetKey;
+      return {
+        save: true,
+        activeKey,
+        result: {
+          ok: true,
+          key: targetKey,
+          binding_id: bindingId,
+          history_turns: hist.turns,
+          history_context: hist.context,
+        },
+      };
+    });
   } catch (err) {
     return { ok: false, error: String(err?.message || err) };
   }

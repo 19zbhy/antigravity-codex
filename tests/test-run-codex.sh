@@ -1927,11 +1927,21 @@ if [[ "\${1:-}" == "queue" ]] && [[ "\${2:-}" == "--help" ]]; then
 fi
 if [[ "\${1:-}" == "queue" ]]; then
   printf '%s\n' "\$*" >> "$Q_ARGS_LOG"
-  # Simulate interleaved old-turn completion & abort BEFORE our queued turn starts and completes
-  printf '%s\n' '{"type":"event_msg","payload":{"type":"task_complete","turn_id":"turn-old-A","last_agent_message":"OLD_TURN_A"}}' >> "$Q_ROLLOUT"
-  printf '%s\n' '{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"turn-old-A2"}}' >> "$Q_ROLLOUT"
-  printf '%s\n' '{"type":"event_msg","payload":{"type":"task_started","turn_id":"turn-new-B"}}' >> "$Q_ROLLOUT"
+  # Extract the exact --message payload (with unique [agy-q:<nonce>]) passed by run-codex.sh
+  Q_MSG=""
+  _prev=""
+  for _a in "\$@"; do
+    if [[ "\$_prev" == "--message" ]]; then Q_MSG="\$_a"; fi
+    _prev="\$_a"
+  done
+  # Simulate an IDENTICAL-TEXT earlier turn ("Fix header", different turn_id, no nonce) completing BEFORE our queued turn
+  printf '%s\n' '{"type":"event_msg","payload":{"type":"task_started","turn_id":"turn-same-text-old"}}' >> "$Q_ROLLOUT"
   printf '%s\n' '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Fix header"}]}}' >> "$Q_ROLLOUT"
+  printf '%s\n' '{"type":"event_msg","payload":{"type":"task_complete","turn_id":"turn-same-text-old","last_agent_message":"OTHER_RESULT"}}' >> "$Q_ROLLOUT"
+  printf '%s\n' '{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"turn-old-A2"}}' >> "$Q_ROLLOUT"
+  # Now emit our actual queued turn carrying the unique [agy-q:<nonce>] tag
+  printf '%s\n' '{"type":"event_msg","payload":{"type":"task_started","turn_id":"turn-new-B"}}' >> "$Q_ROLLOUT"
+  python3 -c 'import json,sys; print(json.dumps({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":sys.argv[1]}]}}))' "\$Q_MSG" >> "$Q_ROLLOUT"
   printf '%s\n' '{"type":"event_msg","payload":{"type":"task_complete","turn_id":"turn-new-B","last_agent_message":"Queued reply from Desktop!"}}' >> "$Q_ROLLOUT"
   echo "Queued message"
   exit 0
@@ -1947,7 +1957,7 @@ Q_RUN_RC=$?
 assert_eq "resume auto-queues locked thread via codex queue and exits 0" "0" "$Q_RUN_RC"
 assert_contains "resume announces codex queue wait" "queued message via 'codex queue'" "$Q_RUN_OUT"
 assert_contains "queued reply written to output file" "Queued reply from Desktop!" "$(cat "$Q_OUT_FILE")"
-assert_not_contains "queued reply never delivers stale OLD_TURN_A" "OLD_TURN_A" "$(cat "$Q_OUT_FILE")"
+assert_not_contains "queued reply never delivers identical-text OTHER_RESULT" "OTHER_RESULT" "$(cat "$Q_OUT_FILE")"
 assert_contains "codex queue received --thread sess-queue-1" "--thread sess-queue-1" "$(cat "$Q_ARGS_LOG")"
 
 set +e
@@ -2147,6 +2157,41 @@ r = json.load(open(sys.argv[1]))["runs"]
 print(r["conv-race-a"]["session_title"], r["conv-race-b"]["session_title"])
 ' "${P1_HOME}/antigravity-codex-status.json")"
   assert_eq "concurrent sidecar mutations preserve both conv-race-a and conv-race-b" "TitleA TitleB" "$RACE_CHECK"
+
+  # Cross-process barrier test: Node mutateStatusStore holds .write.lock while Bash set-status writes conv-bash-B
+  BARRIER_FILE="${TMP_ROOT}/cross_proc.barrier"
+  rm -f "$BARRIER_FILE"
+  CODEX_HOME="$P1_HOME" node - "${REPO_ROOT}/plugin/sidecars/codex-console/server.mjs" "$BARRIER_FILE" <<'NODE' &
+const fs = require("fs");
+const path = require("path");
+const os = require("os");
+const src = fs.readFileSync(process.argv[2], "utf8");
+const barrier = process.argv[3];
+const CODEX_DIR = process.env.CODEX_HOME;
+const STATUS_FILE = path.join(CODEX_DIR, "antigravity-codex-status.json");
+const normFn = src.slice(src.indexOf("function normalizeWsKey"), src.indexOf("function selectStateFromStore"));
+const factory = new Function("fs", "path", "os", "STATUS_FILE", normFn + "\nreturn mutateStatusStore;");
+const mutateStatusStore = factory(fs, path, os, STATUS_FILE);
+mutateStatusStore((store) => {
+  fs.writeFileSync(barrier, "locked", "utf8");
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 220);
+  store.runs["conv-race-a"].session_title = "LockedNodeA";
+  return { save: true, activeKey: "conv-race-a" };
+});
+NODE
+  NODE_BARRIER_PID=$!
+  for _ in $(seq 1 40); do
+    if [[ -f "$BARRIER_FILE" ]]; then break; fi
+    sleep 0.02
+  done
+  CODEX_HOME="$P1_HOME" "$RUNNER" set-status --status ready --run-id "conv-bash-B" --workspace "/tmp/ws-bash-b" --project "BashProjB" >/dev/null 2>&1
+  wait "$NODE_BARRIER_PID"
+  CROSS_CHECK="$(python3 -c '
+import json, sys
+r = json.load(open(sys.argv[1]))["runs"]
+print(r.get("conv-race-a", {}).get("session_title"), r.get("conv-bash-B", {}).get("project_name"))
+' "${P1_HOME}/antigravity-codex-status.json")"
+  assert_eq "cross-process Node+Bash barrier preserves both LockedNodeA and BashProjB" "LockedNodeA BashProjB" "$CROSS_CHECK"
 
   kill "$P1_PID" >/dev/null 2>&1 || true
   wait "$P1_PID" >/dev/null 2>&1 || true

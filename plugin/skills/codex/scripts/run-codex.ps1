@@ -585,17 +585,25 @@ function Invoke-WithStatusLock {
     [string]$StatusPath,
     [scriptblock]$Action
   )
-  $lockPath = "$StatusPath.lock"
+  $lockPath = "$StatusPath.write.lock"
   $dir = Split-Path -Parent $StatusPath
   if ($dir -and -not (Test-Path -LiteralPath $dir)) {
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
   }
   $lockStream = $null
-  for ($i = 0; $i -lt 80; $i++) {
+  $acquired = $false
+  for ($i = 0; $i -lt 120; $i++) {
     try {
-      $lockStream = [System.IO.File]::Open($lockPath, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+      $lockStream = [System.IO.File]::Open($lockPath, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+      $acquired = $true
       break
     } catch {
+      try {
+        if (Test-Path -LiteralPath $lockPath) {
+          $age = ([DateTime]::UtcNow - (Get-Item -LiteralPath $lockPath).LastWriteTimeUtc).TotalSeconds
+          if ($age -gt 15) { Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue; continue }
+        }
+      } catch {}
       Start-Sleep -Milliseconds 25
     }
   }
@@ -605,6 +613,9 @@ function Invoke-WithStatusLock {
     if ($null -ne $lockStream) {
       try { $lockStream.Close() } catch {}
       try { $lockStream.Dispose() } catch {}
+    }
+    if ($acquired) {
+      try { Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue } catch {}
     }
   }
 }
@@ -1793,9 +1804,13 @@ try {
             if ($rolloutPath -and (Test-Path -LiteralPath $rolloutPath)) {
               $baseOffset = (Get-Item -LiteralPath $rolloutPath).Length
             }
+            $queueNonce = ([guid]::NewGuid().ToString("N")).Substring(0, 8)
+            $queueTag = "[agy-q:$queueNonce]"
+            $trimmedPrompt = $stdinContent.Trim()
+            $queuedMessage = if ($trimmedPrompt) { "$trimmedPrompt`n`n$queueTag" } else { $queueTag }
             $qArgs = @("queue")
             if ($qHasResume) { $qArgs += "--resume" }
-            $qArgs += @("--thread", $Session, "-C", $WorkspaceDir, "--message", $stdinContent.Trim())
+            $qArgs += @("--thread", $Session, "-C", $WorkspaceDir, "--message", $queuedMessage)
             $qRc = 1
             try {
               $prevEapQ2 = $ErrorActionPreference
@@ -1806,13 +1821,11 @@ try {
               $ErrorActionPreference = $prevEapQ2
             }
             if ($qRc -eq 0) {
-              [Console]::Error.WriteLine("==> [Codex Engineer] Thread is open in Codex Desktop; queued message via 'codex queue' and waiting for Desktop completion...")
+              [Console]::Error.WriteLine("==> [Codex Engineer] Thread is open in Codex Desktop; queued message via 'codex queue' ($queueTag) and waiting for Desktop completion...")
               $timeoutS = if ($env:CODEX_QUEUE_TIMEOUT_S -and ($env:CODEX_QUEUE_TIMEOUT_S -as [int])) { [Math]::Max(5, [int]$env:CODEX_QUEUE_TIMEOUT_S) } else { 600 }
               $pollMs = if ($env:CODEX_QUEUE_POLL_MS -and ($env:CODEX_QUEUE_POLL_MS -as [int])) { [Math]::Max(50, [int]$env:CODEX_QUEUE_POLL_MS) } else { 800 }
               $deadline = [DateTime]::UtcNow.AddSeconds($timeoutS)
               $offset = $baseOffset
-              $normPrompt = (($stdinContent.Trim()) -replace '\s+', ' ').Trim()
-              $promptFp = if ($normPrompt.Length -gt 160) { $normPrompt.Substring(0, 160) } else { $normPrompt }
               $matchedPrompt = $false
               $activeTurnId = ""
               $targetTurnId = ""
@@ -1856,8 +1869,7 @@ try {
                             if ($parts.Count -gt 0) { $txt = ($parts -join "`n").Trim() }
                           }
                           if (($pl.role -eq "user") -and (-not $matchedPrompt) -and $txt) {
-                            $nt = ($txt -replace '\s+', ' ').Trim()
-                            if (($nt -eq $normPrompt) -or (($promptFp.Length -ge 12) -and $nt.Contains($promptFp))) {
+                            if ($txt.Contains($queueTag)) {
                               $matchedPrompt = $true
                               $lastAssistant = ""
                               if ($activeTurnId) { $targetTurnId = $activeTurnId }
@@ -1874,8 +1886,7 @@ try {
                             }
                           } elseif (($pl.type -eq "user_message") -and (-not $matchedPrompt)) {
                             $umsg = if ($pl.message) { [string]$pl.message } elseif ($pl.text) { [string]$pl.text } else { "" }
-                            $nt = ($umsg -replace '\s+', ' ').Trim()
-                            if (($nt -eq $normPrompt) -or (($promptFp.Length -ge 12) -and $nt.Contains($promptFp))) {
+                            if ($umsg.Contains($queueTag)) {
                               $matchedPrompt = $true
                               $lastAssistant = ""
                               if ($activeTurnId) { $targetTurnId = $activeTurnId }

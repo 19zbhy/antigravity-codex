@@ -892,19 +892,28 @@ except Exception:
     fcntl = None
 
 p = os.environ["STATUS_PATH"]
-lock_p = p + ".lock"
+wlock_p = p + ".write.lock"
+wlock_fd = None
 try:
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    lock_f = open(lock_p, "a+", encoding="utf-8")
+    _dl = time.monotonic() + 3.0
+    while time.monotonic() < _dl:
+        try:
+            wlock_fd = os.open(wlock_p, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            os.write(wlock_fd, f"{os.getpid()}\n".encode("ascii"))
+            break
+        except FileExistsError:
+            try:
+                if time.time() - os.path.getmtime(wlock_p) > 15.0:
+                    os.unlink(wlock_p)
+                    continue
+            except OSError:
+                pass
+            time.sleep(0.02)
 except Exception as e:
     sys.stderr.write(f"ERROR: Failed to open status lock file: {e}\n")
     sys.exit(1)
 
-if fcntl:
-    try:
-        fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
-    except Exception:
-        pass
 try:
     now = int(time.time())
     store = {}
@@ -1073,12 +1082,15 @@ try:
         sys.stderr.write(f"ERROR: Failed to persist status file: {e}\n")
         sys.exit(1)
 finally:
-    if fcntl:
+    if wlock_fd is not None:
         try:
-            fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
+            os.close(wlock_fd)
         except Exception:
             pass
-    lock_f.close()
+        try:
+            os.unlink(wlock_p)
+        except Exception:
+            pass
 PY
     SET_ST_RC=$?
     set -e
@@ -1655,14 +1667,23 @@ imported_turns = len(selected)
 sync_run_id = os.environ.get("SYNC_RUN_ID", "").strip()
 if sync_run_id:
     p = os.environ["STATUS_PATH"]
-    lock_p = p + ".lock"
+    wlock_p = p + ".write.lock"
+    wlock_fd = None
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    lock_f = open(lock_p, "a+", encoding="utf-8")
-    if fcntl:
+    _dl = time.monotonic() + 3.0
+    while time.monotonic() < _dl:
         try:
-            fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
-        except Exception:
-            pass
+            wlock_fd = os.open(wlock_p, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            os.write(wlock_fd, f"{os.getpid()}\n".encode("ascii"))
+            break
+        except FileExistsError:
+            try:
+                if time.time() - os.path.getmtime(wlock_p) > 15.0:
+                    os.unlink(wlock_p)
+                    continue
+            except OSError:
+                pass
+            time.sleep(0.02)
     try:
         now = int(time.time())
         store = {}
@@ -1711,12 +1732,15 @@ if sync_run_id:
             json.dump(out, f, ensure_ascii=False, indent=2)
         os.replace(tmp, p)
     finally:
-        if fcntl:
+        if wlock_fd is not None:
             try:
-                fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
+                os.close(wlock_fd)
             except Exception:
                 pass
-        lock_f.close()
+            try:
+                os.unlink(wlock_p)
+            except Exception:
+                pass
 
 print(f"=== Codex Session Context: {sid} ===")
 print(f"Workspace: {cwd}")
@@ -2215,14 +2239,23 @@ except Exception:
     fcntl = None
 
 p = os.environ["STATUS_PATH"]
-lock_p = p + ".lock"
+wlock_p = p + ".write.lock"
+wlock_fd = None
 os.makedirs(os.path.dirname(p), exist_ok=True)
-lock_f = open(lock_p, "a+", encoding="utf-8")
-if fcntl:
+_dl = time.monotonic() + 3.0
+while time.monotonic() < _dl:
     try:
-        fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
-    except Exception:
-        pass
+        wlock_fd = os.open(wlock_p, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        os.write(wlock_fd, f"{os.getpid()}\n".encode("ascii"))
+        break
+    except FileExistsError:
+        try:
+            if time.time() - os.path.getmtime(wlock_p) > 15.0:
+                os.unlink(wlock_p)
+                continue
+        except OSError:
+            pass
+        time.sleep(0.02)
 try:
     now = int(time.time())
     summary = ""
@@ -2338,12 +2371,15 @@ try:
         json.dump(out, f, ensure_ascii=False, indent=2)
     os.replace(tmp, p)
 finally:
-    if fcntl:
+    if wlock_fd is not None:
         try:
-            fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
+            os.close(wlock_fd)
         except Exception:
             pass
-    lock_f.close()
+        try:
+            os.unlink(wlock_p)
+        except Exception:
+            pass
 PY
 }
 
@@ -2366,7 +2402,7 @@ queue_and_wait_for_thread() {
   local timeout_s="${CODEX_QUEUE_TIMEOUT_S:-600}"
   local poll_ms="${CODEX_QUEUE_POLL_MS:-800}"
   "$py_bin" - "$CODEX_DIR" "$sid" "$ws" "$in_file" "$out_file" "$ev_file" "$lg_file" "$has_resume" "$timeout_s" "$poll_ms" <<'PY'
-import glob, json, os, sqlite3, subprocess, sys, time
+import glob, json, os, secrets, sqlite3, subprocess, sys, time
 
 codex_dir, sid, ws, in_file, out_file, ev_file, lg_file, has_resume, timeout_s_raw, poll_ms_raw = sys.argv[1:11]
 timeout_s = max(5.0, float(timeout_s_raw or 600))
@@ -2424,10 +2460,14 @@ if rollout_path and os.path.isfile(rollout_path):
 with open(in_file, "r", encoding="utf-8", errors="replace") as f:
     prompt_text = f.read().strip()
 
+queue_nonce = secrets.token_hex(4)
+queue_tag = f"[agy-q:{queue_nonce}]"
+queued_message = f"{prompt_text}\n\n{queue_tag}" if prompt_text else queue_tag
+
 cmd = ["codex", "queue"]
 if has_resume == "1":
     cmd.append("--resume")
-cmd.extend(["--thread", sid, "-C", ws, "--message", prompt_text])
+cmd.extend(["--thread", sid, "-C", ws, "--message", queued_message])
 
 proc = subprocess.run(cmd, cwd=ws, capture_output=True, text=True)
 if proc.returncode != 0:
@@ -2436,23 +2476,14 @@ if proc.returncode != 0:
         sys.stderr.write(f"==> [Codex Engineer] codex queue failed ({proc.returncode}): {msg}\n")
     sys.exit(3)
 
-sys.stderr.write("==> [Codex Engineer] Thread is open in Codex Desktop; queued message via 'codex queue' and waiting for Desktop completion...\n")
+sys.stderr.write(f"==> [Codex Engineer] Thread is open in Codex Desktop; queued message via 'codex queue' ({queue_tag}) and waiting for Desktop completion...\n")
 sys.stderr.flush()
 
 deadline = time.monotonic() + timeout_s
 offset = baseline_offset
-norm_prompt = " ".join(prompt_text.split())
-prompt_fp = norm_prompt[:160]
 
 def matches_queued_prompt(txt):
-    nt = " ".join(str(txt or "").split())
-    if not nt or not norm_prompt:
-        return False
-    if nt == norm_prompt:
-        return True
-    if len(prompt_fp) >= 12 and prompt_fp in nt:
-        return True
-    return False
+    return bool(txt and queue_tag in str(txt))
 
 matched_prompt = False
 active_turn_id = ""
