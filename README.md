@@ -99,8 +99,8 @@ pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\co
   <img src="./docs/assets/codex-picker-preview.png" alt="Codex 控制台动态配置工作台预览" width="96%" />
 </p>
 
-### 2. 无缝衔接 Codex 历史项目与对话（含零额度纯 Antigravity 接手）
-- **全部历史秒开，停会员也能平滑过渡**：原生读取本机 Codex 桌面端的全部项目（按最新对话时间倒序）与项目外独立对话，并支持毫秒级解压 `.jsonl.zst` 压缩历史，点选即可原位续聊（切回 Codex 桌面端也能同步看到新增回合）；如果 **Codex 额度用完或会员过期**，只需切到 **「仅继承上下文 · 纯 Antigravity」**，自动将超长历史按 `[P0 / P1 / P2]` 分层摘要交给 Gemini 继续开发，**后续零 Codex 通信时延与零 Codex 额度消耗**。
+### 2. 无缝衔接 Codex 历史项目与对话（支持转交 Antigravity 单独继续）
+- **全部历史秒开，停会员也能平滑过渡**：原生读取本机 Codex 桌面端的全部项目（按最新对话时间倒序）与项目外独立对话，并支持毫秒级解压 `.jsonl.zst` 压缩历史，点选即可原位续聊（切回 Codex 桌面端也能同步看到新增回合）；如果 **Codex 额度用完或会员过期**，只需切到 **「仅用 Antigravity」**，自动将超长历史按 `[P0 / P1 / P2]` 分层摘要导入并转交 Antigravity 继续开发，**后续不调用 Codex、不耗 Codex 额度**。
 - **右侧「Codex 控制台」实时监控与管理**：无需来回切客户端，右侧面板实时跟随 Antigravity 主题色与字号缩放，完整渲染 **Markdown、表格、离线原生 MathML 数学公式、附件与本地文件路径胶囊**，还支持顶部 **`✎`** 原地给新旧会话同步改名。
 
 <p align="center">
@@ -115,11 +115,11 @@ pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\co
 | --- | --- |
 | **开发新功能 / 跨文件重构** | `/codex` → 右侧选项目与模型档位点「应用配置」→ 聊清方案后交给 Codex 落地自测 |
 | **接力 Codex 桌面端老对话** | `/codex` → 右侧展开项目或「历史独立对话」点选会话 → 自动承接历史并原位续聊 |
-| **零 Codex 额度，纯 Antigravity 接手老对话** | `/codex` → 选任意老对话 → 执行方式切到 **「仅继承上下文 · 纯 Antigravity」** → 点「应用配置」（0 Codex 额度，会员过期也可用） |
+| **导入 Codex 历史并转交 Antigravity 继续** | `/codex` → 选任意老对话 → 执行方式切到 **「仅用 Antigravity」** → 点「应用配置」（不调用 Codex、不耗 Codex 额度，会员过期也可用） |
 | **轻量操作快车道** | 已锁定 `/codex` 的对话里直接发「跑一下测试 / 重启本地服务」（免敲 `/codex`、免审批直达） |
 | **红队对抗式代码审查** | `/codex 对抗式审查当前分支相对 main 的改动`（强制 `read-only` + `--adversarial --base main`） |
 | **中途切换项目 / 模型 / 会话改名** | 点右侧控制台 **`切换配置 (/codex)`** 随时切换，点会话名旁 **`✎`** 同步重命名 |
-| **中止任务 / 退出 `/codex`** | 运行中点底部 **`■ 停止`** 随时中止；发 **`退出 /codex`** 或点右侧退出按钮切回纯 Antigravity |
+| **中止任务 / 退出 `/codex`** | 运行中点底部 **`■ 停止`** 随时中止；发 **`退出 /codex`** 或点右侧退出按钮切回仅用 Antigravity |
 
 > **首次放行提示（可选）**：第一次触发 `run-codex.sh`（或 `run-codex.ps1`）弹出命令确认框时，你可以保持**每次手动审批**以确保逐次知情；若已核对脚本内容并希望后续全程无感运行，也可以勾选 **Always Allow（始终允许）**（注意该选项会授予免确认调用该脚本的持久权限）。
 
@@ -136,7 +136,7 @@ pwsh -NoProfile -File "$HOME\.gemini\config\plugins\codex-collaborator\skills\co
 <details>
 <summary><strong>Q2：同一个对话里需要每句都敲 <code>/codex</code> 吗？中途想关掉怎么办？</strong></summary>
 
-不需要。同一对话首次 `/codex` 选定项目、会话与档位后会自动锁定沿用，后续直接发普通消息即可。想换配置时再敲一次 `/codex`；想在本对话里切回纯 Antigravity（比如承接完 Codex 老对话历史后只让 Gemini 自己改），发一句 **`退出 /codex`** 即可。如需全局停用，在 Antigravity **自定义（Customizations）** 中关闭 `codex-collaborator` 即可。
+不需要。同一对话首次 `/codex` 选定项目、会话与档位后会自动锁定沿用，后续直接发普通消息即可。想换配置时再敲一次 `/codex`；想在本对话里退出协同、改回只用 Antigravity（比如承接完 Codex 老对话历史后只让 Gemini 自己改），发一句 **`退出 /codex`** 即可。如需全局停用，在 Antigravity **自定义（Customizations）** 中关闭 `codex-collaborator` 即可。
 </details>
 
 <details>
@@ -204,20 +204,20 @@ Codex 桌面端运行期间会对最近打开的线程持有独占写锁（`alre
 <summary><strong>Q12：额度怎么消耗？底层是常驻子智能体吗？</strong></summary>
 
 底层不是常驻子智能体，而是按需触发的 Skill + 本地脚本。额度消耗分两种情况：
-- **平时不敲 `/codex`**，或选 **「仅继承上下文 · 纯 Antigravity」**：**0 Codex 额度消耗**，仅消耗正常的 Antigravity（Gemini）额度；
+- **平时不敲 `/codex`**，或选 **「仅用 Antigravity」**：**不调用 Codex、不耗 Codex 额度**，仅消耗正常的 Antigravity（Gemini）额度；
 - **选「Codex 协同」**：会同时用到 Gemini（聊方案、把关）与 Codex（改代码、跑测试）两边额度，与手动双开两个客户端基本持平，核心价值是省去来回切窗口与复制粘贴。
 </details>
 
 <details>
 <summary><strong>Q13：Codex 额度用完了，甚至会员过期不续费了，还能用吗？</strong></summary>
 
-**历史继承功能依然完全可用。** 只要本机 `~/.codex/` 目录下的历史文件仍在，插件直接本地读取 `state_5.sqlite` 及 `.jsonl` / `.jsonl.zst` 归档（无需联网或有效会员），在右侧选择 **「仅继承上下文 · 纯 Antigravity」** 即可零 Codex 额度把全部旧项目与历史对话无缝交给 Gemini 继续。仅在使用「Codex 协同」派活写代码时，才需要有效的 Codex 额度。
+**历史导入功能依然完全可用。** 只要本机 `~/.codex/` 目录下的历史文件仍在，插件直接本地读取 `state_5.sqlite` 及 `.jsonl` / `.jsonl.zst` 归档（无需联网或有效会员），在右侧选择 **「仅用 Antigravity」** 即可导入 Codex 历史并转交 Antigravity 继续，不耗 Codex 额度。仅在使用「Codex 协同」派活写代码时，才需要有效的 Codex 额度。
 </details>
 
 <details>
 <summary><strong>Q14：直接让 Antigravity 裸调 <code>codex</code> 命令，或者换用多 Agent 聚合客户端不就行了吗？</strong></summary>
 
-- **对比裸喊 `codex exec`**：裸调只能跑单次黑盒命令，插件补齐了 4 项关键体验——**完整读取 Codex 桌面版项目树与 `.jsonl.zst` 压缩历史**（支持原位续聊与停会员后零额度转给 Gemini）、**右侧可视化 `Codex 控制台`**（点选档位、实时看步骤与 Markdown/公式、一键 `■ 停止` 与行内改名）、**写锁冲突三选一与只读审查等工程兜底**，以及同对话自动锁定配置。
+- **对比裸喊 `codex exec`**：裸调只能跑单次黑盒命令，插件补齐了 4 项关键体验——**完整读取 Codex 桌面版项目树与 `.jsonl.zst` 压缩历史**（支持原位续聊，停会员后也能导入历史转交 Antigravity 继续，不耗 Codex 额度）、**右侧可视化 `Codex 控制台`**（点选档位、实时看步骤与 Markdown/公式、一键 `■ 停止` 与行内改名）、**写锁冲突三选一与只读审查等工程兜底**，以及同对话自动锁定配置。
 - **对比独立多 Agent 聚合客户端（如 Orca / OpenBot）**：它们适合重型多 Agent 并行总控但需要换用新客户端；本插件主打**留在 Antigravity 内轻量化运行**，专精双引擎按需协同与 Codex 老用户无痛过渡。
 </details>
 
@@ -296,7 +296,7 @@ antigravity-codex/
 - [crazyzhang277/codex-antigravity-bridge](https://github.com/crazyzhang277/codex-antigravity-bridge) — 安装脚本预演模式（`--dry-run` / `-DryRun`）与一键干净卸载思路。
 - [IlleJiViN/codex-antigravity-subagent](https://github.com/IlleJiViN/codex-antigravity-subagent) — 独立社区项目合规声明与 `SECURITY.md` / `CHANGELOG.md` 规范。
 - [basicmachines-co/basic-memory](https://github.com/basicmachines-co/basic-memory) — [docs/SHARED_WORKSPACE.md](./docs/SHARED_WORKSPACE.md) 中推荐的可选跨端长期记忆 MCP 方案。
-- [xzha0637-design/token-tracker](https://github.com/xzha0637-design/token-tracker) — 右侧控制台运行中 `■ 停止` 实时中止控制，以及超长 Codex 历史会话交接给纯 Antigravity 时的 `[P0 / P1 / P2]` 分层上下文摘要设计思路。
+- [xzha0637-design/token-tracker](https://github.com/xzha0637-design/token-tracker) — 右侧控制台运行中 `■ 停止` 实时中止控制，以及超长 Codex 历史会话转交 Antigravity 时的 `[P0 / P1 / P2]` 分层上下文摘要设计思路。
 - [DoubleQuartzer/antigravity-codex-bridge](https://github.com/DoubleQuartzer/antigravity-codex-bridge) — 利用 `codex queue --thread` 向已打开的 Codex 桌面端线程投递消息、避免写锁冲突的思路。
 - [CraneBW/codex-relay](https://github.com/CraneBW/codex-relay) — 右侧控制台内嵌可折叠着色 `git diff` 改动预览的设计思路。
 

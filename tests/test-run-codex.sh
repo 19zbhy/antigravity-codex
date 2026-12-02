@@ -1428,8 +1428,8 @@ assert_eq "CLI set-status exited succeeds after live resume finishes" "0" "$LIVE
 
 echo "=== Test 19: Context-Only Antigravity handoff mode (hard CLI block, zero calls, re-enable & UI count) ==="
 RULES_TPL_CONTENT="$(cat "${REPO_ROOT}/plugin/rules/AGENTS.md")"
-assert_contains "rules/AGENTS.md includes Context-Only Antigravity option" "仅继承上下文 · 纯 Antigravity" "$RULES_TPL_CONTENT"
-assert_contains "SKILL.md includes Context-Only Antigravity option" "仅继承上下文 · 纯 Antigravity" "$SKILL_TPL_CONTENT"
+assert_contains "rules/AGENTS.md includes Context-Only Antigravity option" "仅用 Antigravity" "$RULES_TPL_CONTENT"
+assert_contains "SKILL.md includes Context-Only Antigravity option" "仅用 Antigravity" "$SKILL_TPL_CONTENT"
 assert_contains "SKILL.md records antigravity-only model marker" '--model "antigravity-only"' "$SKILL_TPL_CONTENT"
 assert_contains "SKILL.md enforces single set-status write in Phase 0" "严禁再执行第二次通用" "$SKILL_TPL_CONTENT"
 assert_contains "Sidecar UI recognizes antigravity-only mode" 'antigravity-only' "$SIDECAR_HTML"
@@ -1717,9 +1717,9 @@ async function check(file) {
 }
 (async () => {
   console.log(
-    (await check("tool_only.jsonl")).includes("未导入历史 · 纯 Antigravity"),
-    (await check("two_msgs.jsonl")).includes("已导入 2 条历史 · 纯 Antigravity"),
-    (await check("thirty_msgs.jsonl")).includes("已导入 15 条历史 · 纯 Antigravity")
+    (await check("tool_only.jsonl")).includes("未导入历史 · 已转交 Antigravity"),
+    (await check("two_msgs.jsonl")).includes("已导入 2 条历史 · 已转交 Antigravity"),
+    (await check("thirty_msgs.jsonl")).includes("已导入 15 条历史 · 已转交 Antigravity")
   );
 })();
 NODE
@@ -1859,7 +1859,7 @@ vm.runInContext(scriptCode, sandbox);
 (async () => {
   await new Promise((r) => setImmediate(r));
   await new Promise((r) => setImmediate(r));
-  console.log(st.imported_turns, parsed.dialogueCount, getEl("modePill").innerHTML.includes("已导入 2 条历史 · 纯 Antigravity"));
+  console.log(st.imported_turns, parsed.dialogueCount, getEl("modePill").innerHTML.includes("已导入 2 条历史 · 已转交 Antigravity"));
 })();
 NODE
   )"

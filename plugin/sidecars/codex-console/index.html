@@ -2153,13 +2153,13 @@
       if (isAgyOnly) {
         if (agyMissingHistory) {
           modePill.className = "pill amber";
-          modePill.innerHTML = '<span class="dot"></span>未导入历史 · 纯 Antigravity';
+          modePill.innerHTML = '<span class="dot"></span>未导入历史 · 已转交 Antigravity';
         } else if (st.session_id && importedMsgCount > 0) {
           modePill.className = "pill green";
-          modePill.innerHTML = '<span class="dot"></span>已导入 ' + importedMsgCount + ' 条历史 · 纯 Antigravity';
+          modePill.innerHTML = '<span class="dot"></span>已导入 ' + importedMsgCount + ' 条历史 · 已转交 Antigravity';
         } else {
           modePill.className = "pill green";
-          modePill.innerHTML = '<span class="dot"></span>已接手项目 · 纯 Antigravity';
+          modePill.innerHTML = '<span class="dot"></span>已接手项目 · 已转交 Antigravity';
         }
       } else {
         modePill.className = "pill green";
@@ -2174,7 +2174,7 @@
     const projectKv = document.getElementById("projectKv");
     if (st.workspace || st.project_name || st.project) {
       opPill.className = agyMissingHistory ? "pill amber" : "pill green";
-      const label = isAgyOnly ? (agyMissingHistory ? "未导入历史" : "纯 Antigravity") : (MODE_LABEL_MAP[st.mode] || (st.session_id ? "原位续聊" : "新对话"));
+      const label = isAgyOnly ? (agyMissingHistory ? "未导入历史" : "已转交 Antigravity") : (MODE_LABEL_MAP[st.mode] || (st.session_id ? "原位续聊" : "新对话"));
       opPill.textContent = label;
       if (!renamingSession) {
         const sidShort = st.session_id ? st.session_id.slice(0, 12) + "…" : "";
@@ -2205,7 +2205,7 @@
     if (isAgyOnly) {
       document.getElementById("configChips").innerHTML = [
         '<span class="chip">Antigravity 独立执行</span>',
-        '<span class="chip">零 Codex 额度</span>',
+        '<span class="chip">不调用 Codex</span>',
         agyMissingHistory ? '<span class="chip">未读到历史正文</span>' : ''
       ].filter(Boolean).join("");
     } else {
@@ -2878,7 +2878,7 @@
       modelArea.innerHTML =
         '<div class="cfg-mode-seg">' +
           '<button type="button" class="cfg-chip' + (!isAgy ? " active" : "") + '" data-mode-toggle="codex">Codex 协同</button>' +
-          '<button type="button" class="cfg-chip' + (isAgy ? " active" : "") + '" data-mode-toggle="antigravity-only">仅继承上下文 · 纯 Antigravity</button>' +
+          '<button type="button" class="cfg-chip' + (isAgy ? " active" : "") + '" data-mode-toggle="antigravity-only">仅用 Antigravity</button>' +
         '</div>' +
         (colsHtml ? ('<div class="cfg-model-cols" id="cfgModelColsWrap" style="display:' + (isAgy ? 'none' : 'grid') + ';">' + colsHtml + '</div>') : '');
 
@@ -3065,7 +3065,7 @@
     }
     if (applyingChips) {
       const chipLabels = (mVal === "antigravity-only")
-        ? ["仅继承上下文 · 纯 Antigravity"]
+        ? ["仅用 Antigravity", "不调用 Codex"]
         : [mVal || "默认", EFFORT_MAP[cfgState.effort] || cfgState.effort || "默认", TIER_MAP[cfgState.tier] || cfgState.tier || "默认"];
       applyingChips.innerHTML = chipLabels.map(function(lb) { return '<span class="chip">' + esc(lb) + '</span>'; }).join("");
     }

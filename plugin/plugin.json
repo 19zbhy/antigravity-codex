@@ -1,12 +1,12 @@
 {
   "name": "codex-collaborator",
   "displayName": "Antigravity × Codex 协同 (/codex)",
-  "description": "让 Gemini (Antigravity) 聊需求、定方案、把关，GPT (Codex) 改代码、跑测试。平时不打扰，敲 /codex 即可直接接续 Codex 老项目与历史对话（也支持「仅继承上下文 · 纯 Antigravity」零额度继续），一个窗口搞定。",
+  "description": "让 Gemini (Antigravity) 聊需求、定方案、把关，GPT (Codex) 改代码、跑测试。平时不打扰，敲 /codex 即可直接接续 Codex 老项目与历史对话（也可选择「仅用 Antigravity」，导入 Codex 历史并转交 Antigravity 继续，不耗 Codex 额度），一个窗口搞定。",
   "version": "1.4.0",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "/codex",
     "/codex 帮我先聊清需求定方案，拍板后交给 Codex 改代码跑测试",
-    "/codex 接续一条 Codex 历史对话，用纯 Antigravity 零额度继续"
+    "/codex 导入 Codex 历史并转交 Antigravity 继续，不耗 Codex 额度"
   ]
 }

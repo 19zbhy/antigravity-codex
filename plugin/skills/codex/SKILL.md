@@ -13,19 +13,19 @@ description: >-
 ## Phase 0：右侧 Codex 控制台动态选单与一步同步
 
 1. **右侧动态选单优先（不再在左侧弹繁琐的 `ask_question` 卡片）**：
-   - **若用户输入裸 `/codex`（未带 `[表单已选]` 且未显式指定完整参数）**：**不要调用 `ask_question`**，直接回复一句引导并附上原生胶囊 `[Codex 控制台](sidecar://codex-collaborator/codex-console/)`（右侧控制台空态已默认展开动态表单，支持选项目 / 项目外历史对话、实时搜索全部历史会话、选 `仅继承上下文 · 纯 Antigravity` 时自动隐藏思考深度与响应速度）。
+   - **若用户输入裸 `/codex`（未带 `[表单已选]` 且未显式指定完整参数）**：**不要调用 `ask_question`**，直接回复一句引导并附上原生胶囊 `[Codex 控制台](sidecar://codex-collaborator/codex-console/)`（右侧控制台空态已默认展开动态表单，支持选项目 / 项目外历史对话、实时搜索全部历史会话、选 `仅用 Antigravity` 时自动隐藏思考深度与响应速度）。
    - **若消息以 `/codex [表单已选]` 开头（由右侧控制台点击「应用配置」自动发出）**：**严禁再弹任何 `ask_question`**，直接提取消息中的 `项目`、`路径`、`会话ID`、`会话名`、`模式`、`模型`、`思考深度`、`响应速度`，按下方规则一步绑定并同步控制台：
      - 思考深度映射：`low`→`低 · Low`、`medium`→`中 · Medium`、`high`→`高 · High`、`xhigh`→`超高 · XHigh`、`max`→`极高 · Max`、`ultra`→`极限 · Ultra`
      - 响应速度映射：`priority`→`极速模式`、`default`→`标准速度`
-     - 若选了 `模式="antigravity-only"`（即 `仅继承上下文 · 纯 Antigravity`）：后续完全由 Antigravity 独立开发，不调用 Codex CLI，零 Codex 额度消耗。
+     - 若选了 `模式="antigravity-only"`（即 `仅用 Antigravity`）：后续完全由 Antigravity 独立开发，不调用 Codex CLI，不耗 Codex 额度。
 2. **执行绑定与同步（选完立即落盘，零多余命令）**：
    - **若表单带有具体 `会话ID`（选中了某条老会话）**：
-     - 直接按下方「选中某条老会话」执行一步 `show-session <session_id> --turns 8 --sync-run-id "conv-<Conversation ID>"`（纯 Antigravity 模式用 `--turns 15 --model "antigravity-only"`）。
+     - 直接按下方「选中某条老会话」执行一步 `show-session <session_id> --turns 8 --sync-run-id "conv-<Conversation ID>"`（「仅用 Antigravity」模式用 `--turns 15 --model "antigravity-only"`）。
    - **若表单为「新建对话」或「使用当前工作区」（无 `会话ID`）**：
      - 直接跳过 `show-session`，执行步骤 3 的唯一一次 `set-status` 完成绑定并简短确认。
    - **不默认自动 `init-shared`**：不要在选对话阶段读 `.agents/state.md`；不要在普通任务里擅自运行 `init-shared` 创建 `.agents/` 目录（仅在用户明确要求「开启双端共享」时再执行）。
    - 当用户选中某条老会话时：
-       1. **极速一步读取历史并同步控制台（减少耗时与弹窗次数）**：直接运行 `run-codex.sh show-session <session_id> --turns 8 --sync-run-id "conv-<Conversation ID>"`（仅当选了 `仅继承上下文 · 纯 Antigravity` 时用 `--turns 15` 以便 Antigravity 完整接手；标准 Codex 协同模式下 Codex 原位续聊本身自带完整历史，只需 `--turns 8` 极速同步摘要；按需附 `--model` / `--effort` / `--tier`，纯 Antigravity 模式传 `--model "antigravity-only"`；`toolSummary` 使用简短中文如 `读取历史并同步控制台`）。该命令会一次完成读取纯净历史正文与同步右侧面板，**无需再额外调用 `set-status`**！读完后**禁止额外读工作区大文件拖慢响应**，立刻用 3–5 行简明确认并附上明显提示 `👉 点击打开右侧控制台：[Codex 控制台](sidecar://codex-collaborator/codex-console/)`（Antigravity 平台限制插件无法强制弹窗，点击一次即可常驻右侧）。**若 `show-session` 输出“文件不存在”或“0 条消息”，必须如实告知用户「未导入历史正文（仅接手了项目目录）」并请用户决定重选会话或直接基于项目目录继续，严禁谎称“已继承上下文”**；
+       1. **极速一步读取历史并同步控制台（减少耗时与弹窗次数）**：直接运行 `run-codex.sh show-session <session_id> --turns 8 --sync-run-id "conv-<Conversation ID>"`（仅当选了 `仅用 Antigravity` 时用 `--turns 15` 以便 Antigravity 完整接手；标准 Codex 协同模式下 Codex 原位续聊本身自带完整历史，只需 `--turns 8` 极速同步摘要；按需附 `--model` / `--effort` / `--tier`，「仅用 Antigravity」模式传 `--model "antigravity-only"`；`toolSummary` 使用简短中文如 `读取历史并同步控制台`）。该命令会一次完成读取纯净历史正文与同步右侧面板，**无需再额外调用 `set-status`**！读完后**禁止额外读工作区大文件拖慢响应**，立刻用 3–5 行简明确认并附上明显提示 `👉 点击打开右侧控制台：[Codex 控制台](sidecar://codex-collaborator/codex-console/)`（Antigravity 平台限制插件无法强制弹窗，点击一次即可常驻右侧）。**若 `show-session` 输出“文件不存在”或“0 条消息”，必须如实告知用户「未导入历史正文（仅接手了项目目录）」并请用户决定重选会话或直接基于项目目录继续，严禁谎称“已继承上下文”**；
        2. **标准 Codex 协同模式**：**Phase 3 默认使用 `resume --session <id>` 原位续聊**（切回 Codex App 可直接在该对话中看到新增回合；仅当用户明确要求“分叉 / 不要改原对话”时才使用 `fork --session <id>`）。
           - **遇到写锁占用时的自动队列投递与三选一兜底**：当目标线程正在 Codex 桌面端打开（`already has an active writer`）时，脚本会**自动优先尝试 `codex queue --thread`** 将任务直接投递到 Codex 桌面端当前会话并等待完成（无需关软件、无需切对话）。仅当本机 CLI 不支持 `codex queue` 或投递失败而输出 `HINT_THREAD_LOCKED` 时，严禁未经告知直接关闭 Codex 桌面端，立刻调用 `ask_question` 告知用户并给出 **3 个选项**：
             1. `(Recommended) 我去 Codex 桌面端切到别的对话后，原位重试` → 用户切走 Codex 桌面端当前对话释放写锁并确认后，直接不带 `--quit-app-on-lock` 重新运行 `resume` 原位续聊（不关闭 Codex 桌面端；若仍提示占用可再次询问）；
@@ -34,7 +34,7 @@ description: >-
 3. **Phase 0 结束动作：单次同步状态 + 界面清爽规范（严禁重复写入）**：
    - **界面清爽规范**：所有 `run_command` 调用的 `toolSummary` **必须使用简短中文**（如 `读取历史并同步控制台`、`同步 Codex 控制台`、`交由 Codex 执行`、`只读代码审查`），避免界面出现杂乱英文日志；若上一步已通过 `show-session --sync-run-id ...` 完成同步，**严禁再跑一次 `set-status`**。
    - 仅当未通过 `show-session --sync-run-id` 同步时（如新建对话或使用当前工作区），调用**唯一一次** `run-codex.sh set-status --status ready --run-id "conv-<Conversation ID>" ...` 将状态同步到右侧面板（**`<Conversation ID>` 必须原样填入系统 `<user_information>` 中的精确 `Conversation ID` UUID，例如 `conv-6f49dadd-aeeb-4823-8d96-495f547d9808`，严禁省略或自编名字**，以确保无本地工作区的对话也能自动展开右侧控制台），并在本轮确认回复中附上一枚原生侧边栏快捷胶囊 `[Codex 控制台](sidecar://codex-collaborator/codex-console/)`（日常连续普通消息中勿重复刷屏）：
-     - **若选了 `仅继承上下文 · 纯 Antigravity`（或口头要求由 Antigravity 直接干活）**（无论选择了「使用当前工作区」「新建对话」还是「已有老会话」）：传 `--model "antigravity-only"`（不传 effort/tier）完成这**唯一一次** `set-status` 后**立即结束 Phase 0**（严禁再执行第二次通用 `set-status` 覆盖 `antigravity-only`）；同时解除“不改业务源码”限制，**后续所有需求均由 Antigravity 独立完成，严禁调用 `run-codex.sh execute / review / resume / fork`**（运行器本身也会以 `exit 5` 硬拦截，保障零 Codex 额度消耗），直至用户再次显式输入 `/codex` 切换回 Codex 模型。
+     - **若选了 `仅用 Antigravity`（或口头要求由 Antigravity 直接干活）**（无论选择了「使用当前工作区」「新建对话」还是「已有老会话」）：传 `--model "antigravity-only"`（不传 effort/tier）完成这**唯一一次** `set-status` 后**立即结束 Phase 0**（严禁再执行第二次通用 `set-status` 覆盖 `antigravity-only`）；同时解除“不改业务源码”限制，**后续所有需求均由 Antigravity 独立完成，严禁调用 `run-codex.sh execute / review / resume / fork`**（运行器本身也会以 `exit 5` 硬拦截，确保不调用 Codex、不耗 Codex 额度），直至用户再次显式输入 `/codex` 切换回 Codex 模型。
      - **若选了 Codex 模型（标准协同模式）**：传 `--workspace "<ws>" --project "<项目名>" --session "<session_id或空>" --session-title "<对话名或空>" --model "<model或空>" --effort "<effort或空>" --tier "<tier或空>"`（选“沿用默认”的项传空或省略，Phase 3 沿用 `~/.codex/config.toml`）。
    - **退出命令**：当用户说「退出 `/codex`」时，调用 `run-codex.sh set-status --status exited --workspace "<ws>" --run-id "conv-<当前对话ID>"` 仅清空当前对话绑定（不影响同仓库其他会话或其他并行任务；仅在退出码为 `0` 时确认退出成功，否则如实提示失败原因）。每次 `run-codex.sh` 执行后会自动静默刷新下方快照。
 
