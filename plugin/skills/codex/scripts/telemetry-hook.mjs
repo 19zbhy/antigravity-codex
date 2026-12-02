@@ -84,63 +84,61 @@ function main() {
     return;
   }
   const convId = typeof payload.conversationId === "string" ? payload.conversationId.trim() : "";
-  if (!convId) {
+  const lastInput = typeof payload.lastUserInput === "string" ? payload.lastUserInput.trim() : "";
+  const banners = [];
+
+  // Instant <20ms sidecar capsule when the user types bare `/codex` (before cold LLM turn starts)
+  if (/^\/codex$/i.test(lastInput)) {
+    banners.push("点击打开右侧配置台：[Codex 控制台](sidecar://codex-collaborator/codex-console/)");
+  }
+
+  if (convId) {
+    const convKey = convId.startsWith("conv-") ? convId : `conv-${convId}`;
+    const store = readJsonSafe(STATUS_FILE);
+    const runs = store && store.runs && typeof store.runs === "object" ? store.runs : null;
+    if (runs) {
+      const now = Math.floor(Date.now() / 1000);
+      const finished = Object.values(runs)
+        .filter((r) => {
+          if (!r || typeof r !== "object") return false;
+          if (r.conv_id !== convKey) return false;
+          if (r.status !== "done" && r.status !== "error") return false;
+          const fin = Number(r.finished_at || r.updated_at || 0);
+          return fin > 0 && now - fin <= MAX_AGE_SECONDS;
+        })
+        .sort((a, b) => (b.finished_at || b.updated_at || 0) - (a.finished_at || a.updated_at || 0));
+
+      if (finished.length > 0) {
+        const latest = finished[0];
+        const runId = String(latest.run_id || "").trim();
+        if (runId) {
+          const markers = readJsonSafe(MARKER_FILE) || {};
+          if (markers[convKey] !== runId) {
+            markers[convKey] = runId;
+            const keys = Object.keys(markers);
+            if (keys.length > 64) {
+              for (const k of keys.slice(0, keys.length - 64)) delete markers[k];
+            }
+            writeJsonAtomic(MARKER_FILE, markers);
+            banners.push(formatBanner(latest));
+          }
+        }
+      }
+    }
+  }
+
+  if (banners.length === 0) {
     process.stdout.write("{}");
     return;
   }
-  const convKey = convId.startsWith("conv-") ? convId : `conv-${convId}`;
-  const store = readJsonSafe(STATUS_FILE);
-  const runs = store && store.runs && typeof store.runs === "object" ? store.runs : null;
-  if (!runs) {
-    process.stdout.write("{}");
-    return;
-  }
 
-  const now = Math.floor(Date.now() / 1000);
-  const finished = Object.values(runs)
-    .filter((r) => {
-      if (!r || typeof r !== "object") return false;
-      if (r.conv_id !== convKey) return false;
-      if (r.status !== "done" && r.status !== "error") return false;
-      const fin = Number(r.finished_at || r.updated_at || 0);
-      return fin > 0 && now - fin <= MAX_AGE_SECONDS;
-    })
-    .sort((a, b) => (b.finished_at || b.updated_at || 0) - (a.finished_at || a.updated_at || 0));
-
-  if (finished.length === 0) {
-    process.stdout.write("{}");
-    return;
-  }
-
-  const latest = finished[0];
-  const runId = String(latest.run_id || "").trim();
-  if (!runId) {
-    process.stdout.write("{}");
-    return;
-  }
-
-  const markers = readJsonSafe(MARKER_FILE) || {};
-  if (markers[convKey] === runId) {
-    process.stdout.write("{}");
-    return;
-  }
-
-  markers[convKey] = runId;
-  // Cap marker map to 64 recent conversations
-  const keys = Object.keys(markers);
-  if (keys.length > 64) {
-    for (const k of keys.slice(0, keys.length - 64)) delete markers[k];
-  }
-  writeJsonAtomic(MARKER_FILE, markers);
-
-  const md = formatBanner(latest);
   process.stdout.write(
     JSON.stringify({
       injectSteps: [
         {
           systemMessage: {
             systemMessage: "",
-            metadata: { user_markdown: md },
+            metadata: { user_markdown: banners.join("\n\n") },
           },
         },
       ],
