@@ -24,8 +24,11 @@ We distinguish clearly between **real-device end-to-end verification** and **aut
 
 ## 3. Upgrade & Rollback
 
-### Upgrade to the Latest Release
+### Upgrade (`main` vs. Tagged Release)
 Re-running the installer overwrites only plugin files under `~/.gemini/config/plugins/codex-collaborator/` and refreshes the synced model/project snapshot. **Your `~/.codex/config.toml`, Codex Desktop history, and workspace files are never modified.**
+
+- **Track latest `main` branch** (includes latest fixes since the last tag): run `git pull --ff-only` then re-run `./plugin/install.sh` (or `.\plugin\install.ps1`).
+- **Pin a tagged Release** (e.g. `v1.4.0`): run `git fetch --tags && git checkout v1.4.0` before running the installer.
 
 **macOS / Linux:**
 ```bash

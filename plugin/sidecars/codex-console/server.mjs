@@ -82,6 +82,69 @@ function readStatusStore() {
   }
 }
 
+const SLEEP_SAB = new Int32Array(new SharedArrayBuffer(4));
+function sleepMsSync(ms) {
+  try {
+    Atomics.wait(SLEEP_SAB, 0, 0, Math.max(1, ms));
+  } catch {}
+}
+
+/**
+ * Serialized read-modify-write for antigravity-codex-status.json.
+ * Acquires an exclusive lock file, re-reads fresh disk state inside the lock,
+ * applies the localized mutation, and atomically replaces the status file so
+ * concurrent updates from other chats/runners are never clobbered.
+ */
+function mutateStatusStore(mutator) {
+  const lockPath = STATUS_FILE + ".write.lock";
+  fs.mkdirSync(path.dirname(STATUS_FILE), { recursive: true });
+  let lockFd = null;
+  const deadline = Date.now() + 2500;
+  while (Date.now() < deadline) {
+    try {
+      lockFd = fs.openSync(lockPath, "wx");
+      fs.writeSync(lockFd, `${process.pid}\n`);
+      break;
+    } catch (err) {
+      if (err && err.code === "EEXIST") {
+        try {
+          const st = fs.statSync(lockPath);
+          if (Date.now() - st.mtimeMs > 15000) {
+            try { fs.unlinkSync(lockPath); } catch {}
+            continue;
+          }
+        } catch {}
+        sleepMsSync(20);
+        continue;
+      }
+      break;
+    }
+  }
+  try {
+    const store = readStatusStore();
+    if (!store.runs || typeof store.runs !== "object") store.runs = {};
+    const outcome = mutator(store);
+    if (outcome && outcome.save) {
+      const now = Math.floor(Date.now() / 1000);
+      const out = {
+        schema_version: 2,
+        active_key: outcome.activeKey !== undefined ? outcome.activeKey : (store.active_key || ""),
+        updated_at: now,
+        runs: store.runs,
+      };
+      const tmp = `${STATUS_FILE}.tmp.${process.pid}.${Date.now()}`;
+      fs.writeFileSync(tmp, JSON.stringify(out, null, 2), "utf8");
+      fs.renameSync(tmp, STATUS_FILE);
+    }
+    return outcome ? outcome.result : { ok: true };
+  } finally {
+    if (lockFd !== null) {
+      try { fs.closeSync(lockFd); } catch {}
+      try { fs.unlinkSync(lockPath); } catch {}
+    }
+  }
+}
+
 function selectStateFromStore(store, requestedWs, pinnedKey, requestedConv) {
   const runs = store.runs || {};
   const entries = Object.entries(runs).filter(([, v]) => v && typeof v === "object");
@@ -988,7 +1051,7 @@ function formatQuotaWindow(mins, slot) {
   return slot === "secondary" ? "7d" : "5h";
 }
 
-function normalizeRateLimits(raw, source) {
+function normalizeRateLimits(raw, source, sampledAtEpoch = null) {
   if (!raw || typeof raw !== "object") return null;
   const bucket = (raw.rateLimits && typeof raw.rateLimits === "object")
     ? raw.rateLimits
@@ -1010,11 +1073,15 @@ function normalizeRateLimits(raw, source) {
     });
   }
   if (windows.length === 0) return null;
+  const sampledAt = (typeof sampledAtEpoch === "number" && Number.isFinite(sampledAtEpoch) && sampledAtEpoch > 0)
+    ? Math.floor(sampledAtEpoch)
+    : (source === "live" ? Math.floor(Date.now() / 1000) : null);
   return {
     windows,
     plan_type: bucket.plan_type || bucket.planType || "",
     source: source || "rollout",
-    updated_at: Math.floor(Date.now() / 1000),
+    sampled_at: sampledAt,
+    updated_at: sampledAt,
   };
 }
 
@@ -1060,7 +1127,14 @@ function readQuotaFromLatestRollout() {
           try {
             const obj = JSON.parse(ln);
             const rl = obj?.payload?.rate_limits;
-            const norm = normalizeRateLimits(rl, "rollout");
+            let sampleSec = null;
+            if (typeof obj?.timestamp === "string" && obj.timestamp) {
+              const parsedMs = Date.parse(obj.timestamp);
+              if (Number.isFinite(parsedMs) && parsedMs > 0) sampleSec = Math.floor(parsedMs / 1000);
+            } else if (typeof obj?.timestamp === "number" && obj.timestamp > 0) {
+              sampleSec = obj.timestamp > 1e12 ? Math.floor(obj.timestamp / 1000) : Math.floor(obj.timestamp);
+            }
+            const norm = normalizeRateLimits(rl, "rollout", sampleSec);
             if (norm) return norm;
           } catch {}
         }
@@ -1136,27 +1210,33 @@ function queryCodexQuotaLive(timeoutMs = 6000) {
 async function getCodexQuota(forceRefresh = false) {
   const now = Date.now();
   if (!forceRefresh && cachedQuota.data && now - cachedQuota.checkedAt < 60000) {
-    return cachedQuota.data;
+    return { quota: cachedQuota.data, liveFailed: false };
   }
   if (forceRefresh) {
     const live = await queryCodexQuotaLive();
     if (live) {
       cachedQuota = { checkedAt: now, data: live };
-      return live;
+      return { quota: live, liveFailed: false };
     }
+    const fallback = readQuotaFromLatestRollout() || cachedQuota.data;
+    if (fallback) {
+      cachedQuota = { checkedAt: now, data: fallback };
+    }
+    return { quota: fallback || null, liveFailed: true };
   }
   const fromRollout = readQuotaFromLatestRollout();
   if (fromRollout) {
     cachedQuota = { checkedAt: now, data: fromRollout };
-    return fromRollout;
+    return { quota: fromRollout, liveFailed: false };
   }
-  return cachedQuota.data;
+  return { quota: cachedQuota.data, liveFailed: false };
 }
 
 async function buildPayload(req) {
   const { workspace, key, conv, full } = extractQueryParams(req);
   const auth = await checkCodexAuth();
-  const quota = await getCodexQuota(false);
+  const quotaRes = await getCodexQuota(false);
+  const quota = quotaRes.quota;
   const defaults = readTomlDefaults();
   const store = readStatusStore();
   const selected = selectStateFromStore(store, workspace, key, conv);
@@ -1204,77 +1284,72 @@ function hasRunningChildTask(runs, targetKey, targetEntry) {
 
 function markWorkspaceExited(targetKey, requestedWs) {
   try {
-    const store = readStatusStore();
-    const runs = store.runs || {};
-    const now = Math.floor(Date.now() / 1000);
     const normKey = String(targetKey || "").trim();
     const normWs = normalizeWsKey(requestedWs);
-    let mutated = false;
+    return mutateStatusStore((store) => {
+      const runs = store.runs;
+      const now = Math.floor(Date.now() / 1000);
+      let mutated = false;
 
-    if (normKey) {
-      if (runs[normKey] && typeof runs[normKey] === "object") {
-        if (runs[normKey].status === "running" || hasRunningChildTask(runs, normKey, runs[normKey])) {
-          return { ok: false, running: true, error: "Task is still running" };
-        }
-        runs[normKey].status = "exited";
-        runs[normKey].updated_at = now;
-        runs[normKey].finished_at = now;
-        mutated = true;
-      } else {
-        const orphanChildren = Object.values(runs).filter((v) => v && typeof v === "object" && v.conv_id === normKey);
-        if (orphanChildren.length > 0) {
-          if (orphanChildren.some((v) => v.status === "running")) {
-            return { ok: false, running: true, error: "Task is still running" };
+      if (normKey) {
+        if (runs[normKey] && typeof runs[normKey] === "object") {
+          if (runs[normKey].status === "running" || runs[normKey].status === "stopping" || hasRunningChildTask(runs, normKey, runs[normKey])) {
+            return { save: false, result: { ok: false, running: true, error: "Task is still running" } };
           }
-          runs[normKey] = {
-            run_id: normKey,
-            status: "exited",
-            workspace: orphanChildren[0].workspace || "",
-            ws_key: orphanChildren[0].ws_key || "",
-            updated_at: now,
-            finished_at: now,
-          };
+          runs[normKey].status = "exited";
+          runs[normKey].updated_at = now;
+          runs[normKey].finished_at = now;
           mutated = true;
         } else {
-          // Stale or unknown task key: never touch other projects' runs
-          return { ok: false, notFound: true, error: "Task key no longer exists" };
-        }
-      }
-    } else if (normWs) {
-      let foundRunning = false;
-      for (const k of Object.keys(runs)) {
-        const entry = runs[k];
-        if (!entry || typeof entry !== "object") continue;
-        const eWs = entry.ws_key ? normalizeWsKey(entry.ws_key) : normalizeWsKey(entry.workspace);
-        if (eWs === normWs) {
-          if (entry.status === "running" || hasRunningChildTask(runs, k, entry)) {
-            foundRunning = true;
-          } else {
-            entry.status = "exited";
-            entry.updated_at = now;
-            entry.finished_at = now;
+          const orphanChildren = Object.values(runs).filter((v) => v && typeof v === "object" && v.conv_id === normKey);
+          if (orphanChildren.length > 0) {
+            if (orphanChildren.some((v) => v.status === "running" || v.status === "stopping")) {
+              return { save: false, result: { ok: false, running: true, error: "Task is still running" } };
+            }
+            runs[normKey] = {
+              run_id: normKey,
+              status: "exited",
+              workspace: orphanChildren[0].workspace || "",
+              ws_key: orphanChildren[0].ws_key || "",
+              updated_at: now,
+              finished_at: now,
+            };
             mutated = true;
+          } else {
+            return { save: false, result: { ok: false, notFound: true, error: "Task key no longer exists" } };
           }
         }
-      }
-      if (!mutated) {
-        if (foundRunning) {
-          return { ok: false, running: true, error: "Task is still running" };
+      } else if (normWs) {
+        let foundRunning = false;
+        for (const k of Object.keys(runs)) {
+          const entry = runs[k];
+          if (!entry || typeof entry !== "object") continue;
+          const eWs = entry.ws_key ? normalizeWsKey(entry.ws_key) : normalizeWsKey(entry.workspace);
+          if (eWs === normWs) {
+            if (entry.status === "running" || entry.status === "stopping" || hasRunningChildTask(runs, k, entry)) {
+              foundRunning = true;
+            } else {
+              entry.status = "exited";
+              entry.updated_at = now;
+              entry.finished_at = now;
+              mutated = true;
+            }
+          }
         }
-        return { ok: false, notFound: true, error: "No matching non-running task for workspace" };
+        if (!mutated) {
+          if (foundRunning) {
+            return { save: false, result: { ok: false, running: true, error: "Task is still running" } };
+          }
+          return { save: false, result: { ok: false, notFound: true, error: "No matching non-running task for workspace" } };
+        }
+      } else {
+        return { save: false, result: { ok: false, notFound: true, error: "Missing target key or workspace" } };
       }
-    } else {
-      return { ok: false, notFound: true, error: "Missing target key or workspace" };
-    }
 
-    const runningKeys = Object.keys(runs).filter((k) => runs[k] && runs[k].status === "running");
-    const activeKey = runningKeys.length > 0 ? runningKeys[0] : (normKey || store.active_key || "");
-    const out = { schema_version: 2, active_key: activeKey, updated_at: now, runs };
-    fs.mkdirSync(path.dirname(STATUS_FILE), { recursive: true });
-    const tmp = STATUS_FILE + ".tmp." + process.pid;
-    fs.writeFileSync(tmp, JSON.stringify(out, null, 2), "utf8");
-    fs.renameSync(tmp, STATUS_FILE);
-    return { ok: true };
+      const runningKeys = Object.keys(runs).filter((k) => runs[k] && (runs[k].status === "running" || runs[k].status === "stopping"));
+      const activeKey = runningKeys.length > 0 ? runningKeys[0] : (normKey || store.active_key || "");
+      return { save: true, activeKey, result: { ok: true } };
+    });
   } catch (err) {
     return { ok: false, error: String(err?.message || err) };
   }
@@ -1460,47 +1535,90 @@ function renameConversation(params) {
     const key = String(params.key || "").trim();
     const conv = String(params.conv || "").trim();
     const ws = normalizeWsKey(params.workspace || "");
-    const store = readStatusStore();
-    const runs = store.runs || {};
-    let targetKey = key && runs[key] ? key : (conv && runs[conv] ? conv : (ws && runs[ws] ? ws : ""));
+
+    // Resolve target session_id before slow SQLite write, then re-read & mutate inside lock
+    const initialStore = readStatusStore();
+    const initRuns = initialStore.runs || {};
+    let targetKey = key && initRuns[key] ? key : (conv && initRuns[conv] ? conv : (ws && initRuns[ws] ? ws : ""));
     if (!targetKey && ws) {
-      for (const k of Object.keys(runs)) {
-        const e = runs[k];
+      for (const k of Object.keys(initRuns)) {
+        const e = initRuns[k];
         if (e && e.status !== "exited" && normalizeWsKey(e.ws_key || e.workspace) === ws) {
           targetKey = k;
           break;
         }
       }
     }
-    if (!targetKey || !runs[targetKey]) {
+    if (!targetKey || !initRuns[targetKey]) {
       return { ok: false, notFound: true, error: "Active binding not found" };
     }
-    const entry = runs[targetKey];
-    const now = Math.floor(Date.now() / 1000);
-    entry.session_title = newTitle;
-    entry.custom_title = newTitle;
-    entry.updated_at = now;
+    const targetSid = String(initRuns[targetKey].session_id || "").trim();
     let dbUpdated = false;
-    if (entry.session_id) {
-      const dbRes = renameSessionInDb(entry.session_id, newTitle);
-      if (dbRes.ok && dbRes.updated > 0) {
-        entry.custom_title_synced_sid = entry.session_id;
-        dbUpdated = true;
-      } else {
-        entry.custom_title_synced_sid = "";
-      }
-    } else {
-      entry.custom_title_synced_sid = "";
+    if (targetSid) {
+      const dbRes = renameSessionInDb(targetSid, newTitle);
+      if (dbRes.ok && dbRes.updated > 0) dbUpdated = true;
     }
-    const out = { schema_version: 2, active_key: store.active_key || targetKey, updated_at: now, runs };
-    fs.mkdirSync(path.dirname(STATUS_FILE), { recursive: true });
-    const tmp = STATUS_FILE + ".tmp." + process.pid;
-    fs.writeFileSync(tmp, JSON.stringify(out, null, 2), "utf8");
-    fs.renameSync(tmp, STATUS_FILE);
-    return { ok: true, key: targetKey, title: newTitle, dbUpdated };
+
+    return mutateStatusStore((store) => {
+      const runs = store.runs;
+      const entry = runs[targetKey];
+      if (!entry || typeof entry !== "object") {
+        return { save: false, result: { ok: false, notFound: true, error: "Active binding not found" } };
+      }
+      const now = Math.floor(Date.now() / 1000);
+      entry.session_title = newTitle;
+      entry.custom_title = newTitle;
+      entry.updated_at = now;
+      entry.custom_title_synced_sid = (entry.session_id && dbUpdated) ? entry.session_id : "";
+      return {
+        save: true,
+        activeKey: store.active_key || targetKey,
+        result: { ok: true, key: targetKey, title: newTitle, dbUpdated },
+      };
+    });
   } catch (err) {
     return { ok: false, error: String(err?.message || err) };
   }
+}
+
+function isProcessAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return !!(err && err.code === "EPERM");
+  }
+}
+
+function verifyRunnerProcessIdentity(pid) {
+  if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid) {
+    return { ok: false, reason: "缺少有效运行进程 PID，无法安全中止。" };
+  }
+  if (process.platform === "win32") {
+    let cmdline = "";
+    try {
+      const psQuery = `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" -EA SilentlyContinue).CommandLine`;
+      cmdline = execFileSync("powershell", ["-NoProfile", "-Command", psQuery], { encoding: "utf8", timeout: 2500 }).trim();
+    } catch {}
+    if (!cmdline) {
+      return { ok: false, reason: "目标进程已退出或无法读取命令行，拒绝伪造中止状态。" };
+    }
+    if (!/run-codex|codex/i.test(cmdline)) {
+      return { ok: false, reason: "目标 PID 已不属于 Codex 执行器，已拒绝终止无关进程。" };
+    }
+    return { ok: true, cmdline };
+  }
+  let cmdline = "";
+  try {
+    cmdline = execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8", timeout: 1500 }).trim();
+  } catch {}
+  if (!cmdline) {
+    return { ok: false, reason: "目标进程已退出或不存在，无法中止。" };
+  }
+  if (!/run-codex|codex/i.test(cmdline)) {
+    return { ok: false, reason: "目标 PID 已不属于 Codex 执行器，已拒绝终止无关进程。" };
+  }
+  return { ok: true, cmdline };
 }
 
 function stopRunningTask(params) {
@@ -1508,18 +1626,18 @@ function stopRunningTask(params) {
     const key = String(params.key || "").trim();
     const conv = String(params.conv || "").trim();
     const ws = normalizeWsKey(params.workspace || "");
-    const store = readStatusStore();
-    const runs = store.runs || {};
+    const initialStore = readStatusStore();
+    const initRuns = initialStore.runs || {};
 
     // Locate the active running entry (either directly keyed or a running child whose conv_id matches)
     let runKey = "";
-    if (key && runs[key] && runs[key].status === "running") {
+    if (key && initRuns[key] && initRuns[key].status === "running") {
       runKey = key;
-    } else if (conv && runs[conv] && runs[conv].status === "running") {
+    } else if (conv && initRuns[conv] && initRuns[conv].status === "running") {
       runKey = conv;
     } else {
       const parentKey = key || conv;
-      for (const [k, v] of Object.entries(runs)) {
+      for (const [k, v] of Object.entries(initRuns)) {
         if (!v || typeof v !== "object" || v.status !== "running") continue;
         if (parentKey && String(v.conv_id || "").trim() === parentKey) {
           runKey = k;
@@ -1531,51 +1649,81 @@ function stopRunningTask(params) {
         }
       }
     }
-    if (!runKey || !runs[runKey]) {
+    if (!runKey || !initRuns[runKey]) {
       return { ok: false, notFound: true, error: "No running Codex task found" };
     }
-    const entry = runs[runKey];
-    const pid = Number(entry.runner_pid || 0);
-    let killed = false;
-    if (Number.isInteger(pid) && pid > 1 && pid !== process.pid) {
-      if (process.platform === "win32") {
-        try {
-          execFileSync("taskkill", ["/T", "/F", "/PID", String(pid)], { stdio: "ignore", timeout: 3000 });
-          killed = true;
-        } catch {}
-        // Fallback recursive descendant sweep via Win32_Process in case taskkill missed detached children
-        try {
-          const psSweep = `$q=[System.Collections.Generic.Queue[int]]::new();$q.Enqueue(${pid});$seen=@{};while($q.Count -gt 0){$p=$q.Dequeue();if($seen[$p]){continue};$seen[$p]=$true;Get-CimInstance Win32_Process -Filter "ParentProcessId=$p" -EA SilentlyContinue | ForEach-Object{$q.Enqueue([int]$_.ProcessId)};Stop-Process -Id $p -Force -EA SilentlyContinue}`;
-          execFileSync("powershell", ["-NoProfile", "-Command", psSweep], { stdio: "ignore", timeout: 3500 });
-          killed = true;
-        } catch {}
-      } else {
-        let cmdline = "";
-        try {
-          cmdline = execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8", timeout: 1500 }).trim();
-        } catch {}
-        if (/run-codex|codex/i.test(cmdline)) {
-          try { execFileSync("pkill", ["-TERM", "-P", String(pid)], { stdio: "ignore", timeout: 1500 }); } catch {}
-          try { process.kill(-pid, "SIGTERM"); killed = true; } catch {}
-          try { process.kill(pid, "SIGTERM"); killed = true; } catch {}
-        }
-      }
+
+    const pid = Number(initRuns[runKey].runner_pid || 0);
+    const idCheck = verifyRunnerProcessIdentity(pid);
+    if (!idCheck.ok) {
+      return { ok: false, killed: false, error: idCheck.reason };
     }
-    const now = Math.floor(Date.now() / 1000);
-    entry.status = "error";
-    entry.exit_code = 130;
-    entry.finished_at = now;
-    entry.updated_at = now;
-    entry.runner_pid = null;
-    entry.summary_preview = "已由用户在控制台手动中止。";
-    const runningKeys = Object.keys(runs).filter((k) => runs[k] && runs[k].status === "running");
-    const activeKey = runningKeys.length > 0 ? runningKeys[0] : (entry.conv_id || runKey);
-    const out = { schema_version: 2, active_key: activeKey, updated_at: now, runs };
-    fs.mkdirSync(path.dirname(STATUS_FILE), { recursive: true });
-    const tmp = STATUS_FILE + ".tmp." + process.pid;
-    fs.writeFileSync(tmp, JSON.stringify(out, null, 2), "utf8");
-    fs.renameSync(tmp, STATUS_FILE);
-    return { ok: true, key: runKey, killed };
+
+    let signaled = false;
+    if (process.platform === "win32") {
+      try {
+        execFileSync("taskkill", ["/T", "/F", "/PID", String(pid)], { stdio: "ignore", timeout: 3000 });
+        signaled = true;
+      } catch {}
+      try {
+        const psSweep = `$q=[System.Collections.Generic.Queue[int]]::new();$q.Enqueue(${pid});$seen=@{};while($q.Count -gt 0){$p=$q.Dequeue();if($seen[$p]){continue};$seen[$p]=$true;Get-CimInstance Win32_Process -Filter "ParentProcessId=$p" -EA SilentlyContinue | ForEach-Object{$q.Enqueue([int]$_.ProcessId)};Stop-Process -Id $p -Force -EA SilentlyContinue}`;
+        execFileSync("powershell", ["-NoProfile", "-Command", psSweep], { stdio: "ignore", timeout: 3500 });
+        signaled = true;
+      } catch {}
+    } else {
+      try { execFileSync("pkill", ["-TERM", "-P", String(pid)], { stdio: "ignore", timeout: 1500 }); } catch {}
+      try { process.kill(-pid, "SIGTERM"); signaled = true; } catch {}
+      try { process.kill(pid, "SIGTERM"); signaled = true; } catch {}
+    }
+
+    if (!signaled) {
+      return { ok: false, killed: false, error: "发送停止信号失败，任务状态未变更。" };
+    }
+
+    // Mark as 'stopping' first inside lock (never clobbering concurrent updates to other runs)
+    mutateStatusStore((store) => {
+      const e = store.runs[runKey];
+      if (!e || typeof e !== "object" || e.status !== "running") return { save: false };
+      e.status = "stopping";
+      e.updated_at = Math.floor(Date.now() / 1000);
+      e.summary_preview = "正在停止 Codex 进程…";
+      return { save: true };
+    });
+
+    // Wait briefly (up to 1.2s) for confirmed OS process exit before committing terminal state
+    let exited = false;
+    for (let i = 0; i < 12; i++) {
+      if (!isProcessAlive(pid)) {
+        exited = true;
+        break;
+      }
+      sleepMsSync(100);
+    }
+
+    if (!exited) {
+      return { ok: true, key: runKey, killed: true, status: "stopping" };
+    }
+
+    return mutateStatusStore((store) => {
+      const e = store.runs[runKey];
+      if (!e || typeof e !== "object") {
+        return { save: false, result: { ok: true, key: runKey, killed: true, status: "stopped" } };
+      }
+      // Only transition to terminal aborted state if runner hasn't already written its own final status
+      if (e.status === "stopping" || e.status === "running") {
+        const now = Math.floor(Date.now() / 1000);
+        e.status = "error";
+        e.exit_code = 130;
+        e.finished_at = now;
+        e.updated_at = now;
+        e.runner_pid = null;
+        e.summary_preview = "已由用户在控制台手动中止。";
+        const runningKeys = Object.keys(store.runs).filter((k) => store.runs[k] && store.runs[k].status === "running");
+        const activeKey = runningKeys.length > 0 ? runningKeys[0] : (e.conv_id || runKey);
+        return { save: true, activeKey, result: { ok: true, key: runKey, killed: true, status: "stopped" } };
+      }
+      return { save: false, result: { ok: true, key: runKey, killed: true, status: e.status } };
+    });
   } catch (err) {
     return { ok: false, error: String(err?.message || err) };
   }
@@ -1756,8 +1904,8 @@ async function start() {
     app.api("/api/quota", async (req) => {
       const q = (req && req.query) || req || {};
       const force = q.refresh === "1" || q.refresh === "true" || q.refresh === true;
-      const quota = await getCodexQuota(force);
-      return { ok: !!quota, quota };
+      const res = await getCodexQuota(force);
+      return { ok: !!res.quota && !res.liveFailed, liveFailed: !!res.liveFailed, quota: res.quota };
     }, "GET");
     app.api("/api/bind", async (req) => bindConversation(extractQueryParams(req)), "POST");
     app.api("/api/rename", async (req) => renameConversation(extractQueryParams(req)), "POST");
@@ -1805,9 +1953,9 @@ async function start() {
     if ((urlPath === "/api/quota" || urlPath.endsWith("/api/quota")) && req.method === "GET") {
       const u = new URL(req.url || "/api/quota", "http://127.0.0.1");
       const force = u.searchParams.get("refresh") === "1" || u.searchParams.get("refresh") === "true";
-      const quota = await getCodexQuota(force);
+      const qRes = await getCodexQuota(force);
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
-      res.end(JSON.stringify({ ok: !!quota, quota }));
+      res.end(JSON.stringify({ ok: !!qRes.quota && !qRes.liveFailed, liveFailed: !!qRes.liveFailed, quota: qRes.quota }));
       return;
     }
     if (urlPath === "/api/bind" || urlPath.endsWith("/api/bind")) {

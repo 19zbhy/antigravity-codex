@@ -1950,7 +1950,15 @@
           const convKey = getHostConvKey();
           if (convKey) qs.push("conv=" + encodeURIComponent(convKey));
           if (st && st.workspace) qs.push("workspace=" + encodeURIComponent(st.workspace));
-          await fetcher("/api/stop" + (qs.length ? ("?" + qs.join("&")) : ""), { method: "POST" });
+          const resp = await fetcher("/api/stop" + (qs.length ? ("?" + qs.join("&")) : ""), { method: "POST" });
+          let j = null;
+          try { j = resp ? await resp.json() : null; } catch (_) {}
+          if (!j || !j.ok) {
+            stopRunBtn.textContent = "无法停止";
+            stopRunBtn.title = (j && j.error) ? j.error : "无法确认并停止进程";
+            setTimeout(function() { lastFeedKey = ""; poll(); }, 1500);
+            return;
+          }
         } catch (_) {}
         lastFeedKey = "";
         poll();
@@ -1981,22 +1989,34 @@
     return p2(d.getMonth() + 1) + "-" + p2(d.getDate()) + " " + p2(d.getHours()) + ":" + p2(d.getMinutes());
   }
 
-  function renderQuotaPill(quota) {
+  function renderQuotaPill(quota, liveFailed) {
     const pill = document.getElementById("quotaPill");
     if (!pill) return;
     if (!quota || !Array.isArray(quota.windows) || quota.windows.length === 0) {
-      pill.style.display = "none";
+      if (liveFailed) {
+        pill.textContent = "额度刷新失败";
+        pill.className = "quota-pill warn";
+        pill.title = "实时刷新失败，且无本地历史额度快照 · 点击重试";
+        pill.style.display = "inline-flex";
+      } else {
+        pill.style.display = "none";
+      }
       return;
     }
     const parts = quota.windows.map(function(w) { return w.label + " " + w.remaining_percent + "%"; });
     const minRem = quota.windows.reduce(function(m, w) { return Math.min(m, w.remaining_percent); }, 100);
+    const sampledStr = quota.sampled_at ? formatResetAt(quota.sampled_at) : "";
+    const ageNote = quota.source === "live"
+      ? ("实时采样 " + (sampledStr || "刚刚"))
+      : (sampledStr ? ("历史记录 " + sampledStr) : "历史记录（时间未知）");
     const tips = quota.windows.map(function(w) {
       const r = formatResetAt(w.resets_at);
       return w.label + " 剩余 " + w.remaining_percent + "%" + (r ? ("（重置 " + r + "）") : "");
     });
-    pill.textContent = "额度 " + parts.join(" · ");
-    pill.className = "quota-pill " + (minRem <= 10 ? "low" : (minRem <= 30 ? "warn" : "ok"));
-    pill.title = tips.join(" | ") + " · 点击实时刷新";
+    const stalePrefix = liveFailed ? "刷新失败 · " : "";
+    pill.textContent = (liveFailed ? "旧额度 " : "额度 ") + parts.join(" · ");
+    pill.className = "quota-pill " + (liveFailed ? "warn" : (minRem <= 10 ? "low" : (minRem <= 30 ? "warn" : "ok")));
+    pill.title = stalePrefix + ageNote + " | " + tips.join(" | ") + " · 点击实时刷新";
     pill.style.display = "inline-flex";
   }
 
@@ -2013,14 +2033,14 @@
         const r = await fetcher("/api/quota?refresh=1", { method: "GET", cache: "no-store" });
         if (r && r.ok) {
           const j = await r.json();
-          if (j && j.quota) {
-            renderQuotaPill(j.quota);
+          if (j) {
+            renderQuotaPill(j.quota, !!j.liveFailed);
             return;
           }
         }
-        pill.textContent = prev;
+        renderQuotaPill(lastData && lastData.quota, true);
       } catch (_) {
-        pill.textContent = prev;
+        renderQuotaPill(lastData && lastData.quota, true);
       } finally {
         pill.disabled = false;
       }

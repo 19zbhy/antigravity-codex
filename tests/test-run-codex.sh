@@ -1927,7 +1927,12 @@ if [[ "\${1:-}" == "queue" ]] && [[ "\${2:-}" == "--help" ]]; then
 fi
 if [[ "\${1:-}" == "queue" ]]; then
   printf '%s\n' "\$*" >> "$Q_ARGS_LOG"
-  printf '%s\n' '{"type":"event_msg","payload":{"type":"task_complete","last_agent_message":"Queued reply from Desktop!"}}' >> "$Q_ROLLOUT"
+  # Simulate interleaved old-turn completion & abort BEFORE our queued turn starts and completes
+  printf '%s\n' '{"type":"event_msg","payload":{"type":"task_complete","turn_id":"turn-old-A","last_agent_message":"OLD_TURN_A"}}' >> "$Q_ROLLOUT"
+  printf '%s\n' '{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"turn-old-A2"}}' >> "$Q_ROLLOUT"
+  printf '%s\n' '{"type":"event_msg","payload":{"type":"task_started","turn_id":"turn-new-B"}}' >> "$Q_ROLLOUT"
+  printf '%s\n' '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Fix header"}]}}' >> "$Q_ROLLOUT"
+  printf '%s\n' '{"type":"event_msg","payload":{"type":"task_complete","turn_id":"turn-new-B","last_agent_message":"Queued reply from Desktop!"}}' >> "$Q_ROLLOUT"
   echo "Queued message"
   exit 0
 fi
@@ -1942,6 +1947,7 @@ Q_RUN_RC=$?
 assert_eq "resume auto-queues locked thread via codex queue and exits 0" "0" "$Q_RUN_RC"
 assert_contains "resume announces codex queue wait" "queued message via 'codex queue'" "$Q_RUN_OUT"
 assert_contains "queued reply written to output file" "Queued reply from Desktop!" "$(cat "$Q_OUT_FILE")"
+assert_not_contains "queued reply never delivers stale OLD_TURN_A" "OLD_TURN_A" "$(cat "$Q_OUT_FILE")"
 assert_contains "codex queue received --thread sess-queue-1" "--thread sess-queue-1" "$(cat "$Q_ARGS_LOG")"
 
 set +e
@@ -2069,6 +2075,81 @@ print(d.get("ok"), [(w["label"], w["remaining_percent"]) for w in ws])
   SYM_SKILL="${SYM_HOME}/.gemini/config/plugins/codex-collaborator/skills/codex/SKILL.md"
   assert_eq "install.sh --symlink creates symlink for server.mjs" "1" "$( [[ -L "$SYM_SERVER" ]] && echo 1 || echo 0 )"
   assert_eq "install.sh --symlink keeps SKILL.md as rendered regular file (not symlink)" "0" "$( [[ -L "$SYM_SKILL" ]] && echo 1 || echo 0 )"
+
+  echo "=== Test 24: P1/P2 reliability hardening (stop safety, concurrent status lock, honest quota refresh) ==="
+  P1_HOME="${TMP_ROOT}/p1_hardening_home"
+  P1_SESS_DIR="${P1_HOME}/sessions/2026/12/01"
+  mkdir -p "$P1_SESS_DIR"
+  printf '%s\n' '{"timestamp":"2026-12-01T08:00:00Z","type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":35.0,"window_minutes":10080,"resets_at":1796388354}}}}' > "${P1_SESS_DIR}/rollout-2026-12-01T08-00-00-sid-old.jsonl"
+
+  # Spawn an unrelated non-codex sleep process to prove /api/stop refuses to kill wrong PIDs
+  sleep 30 &
+  UNRELATED_PID=$!
+  cat > "${P1_HOME}/antigravity-codex-status.json" <<EOF
+{
+  "schema_version": 2,
+  "active_key": "run-null-pid",
+  "updated_at": 1796100000,
+  "runs": {
+    "run-null-pid": { "run_id": "run-null-pid", "status": "running", "runner_pid": null, "workspace": "/tmp/ws-a", "updated_at": 1796100000 },
+    "run-wrong-pid": { "run_id": "run-wrong-pid", "status": "running", "runner_pid": ${UNRELATED_PID}, "workspace": "/tmp/ws-b", "updated_at": 1796100000 },
+    "conv-race-a": { "run_id": "conv-race-a", "status": "ready", "session_title": "orig-a", "workspace": "/tmp/ws-a", "updated_at": 1796100000 },
+    "conv-race-b": { "run_id": "conv-race-b", "status": "ready", "session_title": "orig-b", "workspace": "/tmp/ws-b", "updated_at": 1796100000 }
+  }
+}
+EOF
+
+  P1_PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
+  CODEX_HOME="$P1_HOME" CODEX_BIN="/nonexistent/codex-missing" CODEX_CONSOLE_STANDALONE=1 PORT="$P1_PORT" \
+    node "${REPO_ROOT}/plugin/sidecars/codex-console/server.mjs" >/dev/null 2>&1 &
+  P1_PID=$!
+  for _ in $(seq 1 30); do
+    if curl -fsS "http://127.0.0.1:${P1_PORT}/healthz" >/dev/null 2>&1; then break; fi
+    sleep 0.1
+  done
+
+  STOP_NULL_RES="$(curl -s -X POST "http://127.0.0.1:${P1_PORT}/api/stop?key=run-null-pid")"
+  STOP_WRONG_RES="$(curl -s -X POST "http://127.0.0.1:${P1_PORT}/api/stop?key=run-wrong-pid")"
+  UNRELATED_ALIVE="$(kill -0 "$UNRELATED_PID" 2>/dev/null && echo 1 || echo 0)"
+  kill "$UNRELATED_PID" >/dev/null 2>&1 || true
+  wait "$UNRELATED_PID" >/dev/null 2>&1 || true
+
+  STOP_CHECK="$(python3 -c '
+import json, sys
+r1 = json.loads(sys.argv[1])
+r2 = json.loads(sys.argv[2])
+st = json.load(open(sys.argv[3]))["runs"]
+print(r1.get("ok"), r1.get("killed"), st["run-null-pid"]["status"], r2.get("ok"), r2.get("killed"), st["run-wrong-pid"]["status"])
+' "$STOP_NULL_RES" "$STOP_WRONG_RES" "${P1_HOME}/antigravity-codex-status.json")"
+  assert_eq "stop refuses null PID and unrelated PID without fabricating aborted state" "False False running False False running" "$STOP_CHECK"
+  assert_eq "unrelated process remains alive after rejected /api/stop" "1" "$UNRELATED_ALIVE"
+
+  # Quota live refresh failure returns liveFailed=true and preserves real historical timestamp
+  QFAIL_RES="$(curl -fsS "http://127.0.0.1:${P1_PORT}/api/quota?refresh=1")"
+  QFAIL_CHECK="$(python3 -c '
+import json, sys
+d = json.loads(sys.argv[1])
+q = d.get("quota") or {}
+# 2026-12-01T08:00:00Z == 1796112000
+print(d.get("ok"), d.get("liveFailed"), q.get("source"), q.get("sampled_at"))
+' "$QFAIL_RES")"
+  assert_eq "failed live quota refresh reports liveFailed=true and real rollout sample timestamp" "False True rollout 1796112000" "$QFAIL_CHECK"
+
+  # Concurrent rename on conv-race-a and conv-race-b preserves both mutations via status lock
+  curl -fsS -X POST "http://127.0.0.1:${P1_PORT}/api/rename?key=conv-race-a&title=TitleA" >/dev/null &
+  R_PID1=$!
+  curl -fsS -X POST "http://127.0.0.1:${P1_PORT}/api/rename?key=conv-race-b&title=TitleB" >/dev/null &
+  R_PID2=$!
+  wait "$R_PID1" "$R_PID2"
+  RACE_CHECK="$(python3 -c '
+import json, sys
+r = json.load(open(sys.argv[1]))["runs"]
+print(r["conv-race-a"]["session_title"], r["conv-race-b"]["session_title"])
+' "${P1_HOME}/antigravity-codex-status.json")"
+  assert_eq "concurrent sidecar mutations preserve both conv-race-a and conv-race-b" "TitleA TitleB" "$RACE_CHECK"
+
+  kill "$P1_PID" >/dev/null 2>&1 || true
+  wait "$P1_PID" >/dev/null 2>&1 || true
 fi
 
 echo ""

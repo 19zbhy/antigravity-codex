@@ -1811,6 +1811,11 @@ try {
               $pollMs = if ($env:CODEX_QUEUE_POLL_MS -and ($env:CODEX_QUEUE_POLL_MS -as [int])) { [Math]::Max(50, [int]$env:CODEX_QUEUE_POLL_MS) } else { 800 }
               $deadline = [DateTime]::UtcNow.AddSeconds($timeoutS)
               $offset = $baseOffset
+              $normPrompt = (($stdinContent.Trim()) -replace '\s+', ' ').Trim()
+              $promptFp = if ($normPrompt.Length -gt 160) { $normPrompt.Substring(0, 160) } else { $normPrompt }
+              $matchedPrompt = $false
+              $activeTurnId = ""
+              $targetTurnId = ""
               $lastAssistant = ""
               $qDone = $false
               $qAborted = $false
@@ -1840,19 +1845,46 @@ try {
                         if (-not $t.StartsWith("{")) { continue }
                         try { $rec = $t | ConvertFrom-Json } catch { continue }
                         $pl = $rec.payload
-                        if (($rec.type -eq "response_item") -and $pl -and ($pl.type -eq "message") -and ($pl.role -eq "assistant")) {
-                          if ($pl.content -is [string] -and $pl.content.Trim()) { $lastAssistant = $pl.content.Trim() }
+                        if (($rec.type -eq "response_item") -and $pl -and ($pl.type -eq "message")) {
+                          $txt = ""
+                          if ($pl.content -is [string] -and $pl.content.Trim()) { $txt = $pl.content.Trim() }
                           elseif ($pl.content -is [System.Array]) {
                             $parts = @()
                             foreach ($c in $pl.content) {
-                              if ($c.text) { $parts += [string]$c.text } elseif ($c.output_text) { $parts += [string]$c.output_text }
+                              if ($c.text) { $parts += [string]$c.text } elseif ($c.output_text) { $parts += [string]$c.output_text } elseif ($c.input_text) { $parts += [string]$c.input_text }
                             }
-                            if ($parts.Count -gt 0) { $lastAssistant = ($parts -join "`n").Trim() }
+                            if ($parts.Count -gt 0) { $txt = ($parts -join "`n").Trim() }
+                          }
+                          if (($pl.role -eq "user") -and (-not $matchedPrompt) -and $txt) {
+                            $nt = ($txt -replace '\s+', ' ').Trim()
+                            if (($nt -eq $normPrompt) -or (($promptFp.Length -ge 12) -and $nt.Contains($promptFp))) {
+                              $matchedPrompt = $true
+                              $lastAssistant = ""
+                              if ($activeTurnId) { $targetTurnId = $activeTurnId }
+                            }
+                          } elseif (($pl.role -eq "assistant") -and $matchedPrompt -and $txt) {
+                            $lastAssistant = $txt
                           }
                         } elseif (($rec.type -eq "event_msg") -and $pl) {
-                          if (($pl.type -eq "agent_message") -and $pl.message) {
+                          $evTid = if ($pl.turn_id) { ([string]$pl.turn_id).Trim() } elseif ($pl.root_turn_id) { ([string]$pl.root_turn_id).Trim() } else { "" }
+                          if ($pl.type -eq "task_started") {
+                            if ($evTid) {
+                              $activeTurnId = $evTid
+                              if ($matchedPrompt -and (-not $targetTurnId)) { $targetTurnId = $evTid }
+                            }
+                          } elseif (($pl.type -eq "user_message") -and (-not $matchedPrompt)) {
+                            $umsg = if ($pl.message) { [string]$pl.message } elseif ($pl.text) { [string]$pl.text } else { "" }
+                            $nt = ($umsg -replace '\s+', ' ').Trim()
+                            if (($nt -eq $normPrompt) -or (($promptFp.Length -ge 12) -and $nt.Contains($promptFp))) {
+                              $matchedPrompt = $true
+                              $lastAssistant = ""
+                              if ($activeTurnId) { $targetTurnId = $activeTurnId }
+                            }
+                          } elseif (($pl.type -eq "agent_message") -and $matchedPrompt -and $pl.message) {
                             $lastAssistant = ([string]$pl.message).Trim()
                           } elseif ($pl.type -eq "task_complete") {
+                            if (-not $matchedPrompt) { $activeTurnId = ""; continue }
+                            if ($targetTurnId -and $evTid -and ($evTid -ne $targetTurnId)) { continue }
                             $finalMsg = if ($pl.last_agent_message) { ([string]$pl.last_agent_message).Trim() } else { $lastAssistant }
                             if ($OutputFile) {
                               $outParent = Split-Path -Parent $OutputFile
@@ -1862,7 +1894,7 @@ try {
                             if ($eventsFile) {
                               $evJson = (@(
                                 (ConvertTo-Json @{ type = "thread.started"; thread_id = $Session } -Compress),
-                                (ConvertTo-Json @{ type = "turn.completed"; via = "codex_queue" } -Compress)
+                                (ConvertTo-Json @{ type = "turn.completed"; via = "codex_queue"; turn_id = $(if ($targetTurnId) { $targetTurnId } else { $evTid }) } -Compress)
                               ) -join "`n") + "`n"
                               [System.IO.File]::WriteAllText($eventsFile, $evJson, [System.Text.UTF8Encoding]::new($false))
                             }
@@ -1871,6 +1903,8 @@ try {
                             $qDone = $true
                             break
                           } elseif ($pl.type -eq "turn_aborted") {
+                            if (-not $matchedPrompt) { $activeTurnId = ""; continue }
+                            if ($targetTurnId -and $evTid -and ($evTid -ne $targetTurnId)) { continue }
                             [Console]::Error.WriteLine("==> [Codex Engineer] Queued turn was aborted in Codex Desktop.")
                             $exitCode = 130
                             $qAborted = $true

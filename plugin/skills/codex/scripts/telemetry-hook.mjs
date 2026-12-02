@@ -69,8 +69,12 @@ function formatBanner(run) {
     return `> ⚡ **Codex 执行完成**${parts.length ? " · " + parts.join(" · ") : ""}`;
   }
   const rc = run.exit_code != null ? `（退出码 \`${run.exit_code}\`）` : "";
-  const preview = String(run.summary_preview || "").trim().split(/\r?\n/)[0].slice(0, 120);
-  const tail = preview ? ` · ${preview}` : "";
+  const preview = String(run.summary_preview || "")
+    .trim()
+    .split(/\r?\n/)[0]
+    .replace(/[`<>]/g, "")
+    .slice(0, 120);
+  const tail = preview ? ` · 任务输出：\`${preview}\`` : "";
   return `> ⚠️ **Codex 执行中断**${rc}${parts.length ? " · " + parts.join(" · ") : ""}${tail}`;
 }
 

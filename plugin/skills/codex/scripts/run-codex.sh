@@ -2407,7 +2407,7 @@ def extract_text_from_msg(payload):
         parts = []
         for c in content:
             if isinstance(c, dict):
-                t = c.get("text") or c.get("output_text") or ""
+                t = c.get("text") or c.get("output_text") or c.get("input_text") or ""
                 if t:
                     parts.append(str(t))
         return "\n".join(parts).strip()
@@ -2441,6 +2441,22 @@ sys.stderr.flush()
 
 deadline = time.monotonic() + timeout_s
 offset = baseline_offset
+norm_prompt = " ".join(prompt_text.split())
+prompt_fp = norm_prompt[:160]
+
+def matches_queued_prompt(txt):
+    nt = " ".join(str(txt or "").split())
+    if not nt or not norm_prompt:
+        return False
+    if nt == norm_prompt:
+        return True
+    if len(prompt_fp) >= 12 and prompt_fp in nt:
+        return True
+    return False
+
+matched_prompt = False
+active_turn_id = ""
+target_turn_id = ""
 last_assistant_msg = ""
 
 while time.monotonic() < deadline:
@@ -2468,15 +2484,39 @@ while time.monotonic() < deadline:
                         continue
                     rtype = rec.get("type")
                     payload = rec.get("payload") if isinstance(rec.get("payload"), dict) else {}
-                    if rtype == "response_item" and payload.get("type") == "message" and payload.get("role") == "assistant":
+                    if rtype == "response_item" and payload.get("type") == "message":
+                        role = payload.get("role")
                         txt = extract_text_from_msg(payload)
-                        if txt:
+                        if role == "user" and not matched_prompt and matches_queued_prompt(txt):
+                            matched_prompt = True
+                            last_assistant_msg = ""
+                            if active_turn_id:
+                                target_turn_id = active_turn_id
+                        elif role == "assistant" and matched_prompt and txt:
                             last_assistant_msg = txt
                     elif rtype == "event_msg":
                         pt = payload.get("type")
-                        if pt == "agent_message" and payload.get("message"):
+                        ev_tid = str(payload.get("turn_id") or payload.get("root_turn_id") or "").strip()
+                        if pt == "task_started":
+                            if ev_tid:
+                                active_turn_id = ev_tid
+                                if matched_prompt and not target_turn_id:
+                                    target_turn_id = ev_tid
+                        elif pt == "user_message" and not matched_prompt:
+                            umsg = payload.get("message") or payload.get("text") or ""
+                            if matches_queued_prompt(umsg):
+                                matched_prompt = True
+                                last_assistant_msg = ""
+                                if active_turn_id:
+                                    target_turn_id = active_turn_id
+                        elif pt == "agent_message" and matched_prompt and payload.get("message"):
                             last_assistant_msg = str(payload.get("message")).strip()
                         elif pt == "task_complete":
+                            if not matched_prompt:
+                                active_turn_id = ""
+                                continue
+                            if target_turn_id and ev_tid and ev_tid != target_turn_id:
+                                continue
                             final_msg = str(payload.get("last_agent_message") or last_assistant_msg or "").strip()
                             if out_file:
                                 os.makedirs(os.path.dirname(os.path.abspath(out_file)), exist_ok=True)
@@ -2486,11 +2526,16 @@ while time.monotonic() < deadline:
                                 try:
                                     with open(ev_file, "w", encoding="utf-8") as ef:
                                         ef.write(json.dumps({"type": "thread.started", "thread_id": sid}) + "\n")
-                                        ef.write(json.dumps({"type": "turn.completed", "via": "codex_queue"}) + "\n")
+                                        ef.write(json.dumps({"type": "turn.completed", "via": "codex_queue", "turn_id": target_turn_id or ev_tid}) + "\n")
                                 except Exception:
                                     pass
                             sys.exit(0)
                         elif pt == "turn_aborted":
+                            if not matched_prompt:
+                                active_turn_id = ""
+                                continue
+                            if target_turn_id and ev_tid and ev_tid != target_turn_id:
+                                continue
                             sys.stderr.write("==> [Codex Engineer] Queued turn was aborted in Codex Desktop.\n")
                             sys.exit(130)
         except OSError:

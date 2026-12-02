@@ -12,7 +12,7 @@
   - `cleanup-worktree` refuses to remove the main repository checkout, dirty worktrees, or unmerged branches unless `--force` is explicitly passed.
   - `resume` never silently guesses `--last` when a pinned session ID is missing.
 - **Explicit Consent for Desktop Lock Release**:
-  - If `resume` encounters `already has an active writer` from Codex Desktop App, `run-codex` fails closed by default and never terminates your desktop app unless `--quit-app-on-lock` / `-QuitAppOnLock` is explicitly supplied after user confirmation.
+  - If `resume` encounters `already has an active writer` from Codex Desktop App, `run-codex` first attempts non-destructive `codex queue --thread` (when supported and `--no-queue-on-lock` is not set) with strict turn attribution so your Desktop session stays open. If `codex queue` is unavailable, disabled, or fails, `run-codex` fails closed (`HINT_THREAD_LOCKED`) and never terminates your desktop app unless `--quit-app-on-lock` / `-QuitAppOnLock` is explicitly supplied after user confirmation.
 - **Read-Only Local State Access & Zero Telemetry**:
   - Local Codex metadata (`~/.codex/config.toml`, `~/.codex/models_cache.json`, `~/.codex/state_5.sqlite`) is accessed strictly read-only (`?mode=ro`, falling back to `&immutable=1` under WAL locks).
   - No usage data, prompts, or workspace contents are transmitted to any third-party service by this plugin.
