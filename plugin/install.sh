@@ -14,20 +14,23 @@ DEST_PLUGIN_DIR="${USER_HOME}/.gemini/config/plugins/codex-collaborator"
 
 DRY_RUN="0"
 UNINSTALL="0"
+SYMLINK="0"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run) DRY_RUN="1"; shift ;;
     --uninstall) UNINSTALL="1"; shift ;;
+    --symlink) SYMLINK="1"; shift ;;
     -h|--help)
       cat <<'EOF'
-Usage: ./install.sh [--dry-run] [--uninstall]
+Usage: ./install.sh [--dry-run] [--uninstall] [--symlink]
   --dry-run    Preview planned file changes without modifying disk.
   --uninstall  Remove ~/.gemini/config/plugins/codex-collaborator cleanly.
+  --symlink    Dev mode: symlink runtime scripts & sidecar UI to this repo (keeps SKILL.md/AGENTS.md rendered copies).
 EOF
       exit 0
       ;;
     *)
-      echo "ERROR: Unknown option '$1' (expected --dry-run or --uninstall)" >&2
+      echo "ERROR: Unknown option '$1' (expected --dry-run, --uninstall, or --symlink)" >&2
       exit 2
       ;;
   esac
@@ -82,6 +85,25 @@ mkdir -p "$STAGE_DIR"
 # Assemble and validate full plugin bundle in a clean staging directory first
 cp -R "${SRC_PLUGIN_DIR}/." "$STAGE_DIR/"
 rm -f "${STAGE_DIR}/install.sh" "${STAGE_DIR}/install.ps1"
+
+# In --symlink dev mode, link static runtime files back to the repo working tree
+# while keeping rendered SKILL.md and rules/AGENTS.md as isolated copies.
+if [[ "$SYMLINK" == "1" ]]; then
+  for REL_FILE in \
+    "plugin.json" \
+    "hooks.json" \
+    "sidecars/codex-console/server.mjs" \
+    "sidecars/codex-console/index.html" \
+    "skills/codex/scripts/run-codex.sh" \
+    "skills/codex/scripts/run-codex.ps1" \
+    "skills/codex/scripts/telemetry-hook.mjs"; do
+    if [[ -f "${SRC_PLUGIN_DIR}/${REL_FILE}" ]]; then
+      rm -f "${STAGE_DIR}/${REL_FILE}"
+      ln -s "${SRC_PLUGIN_DIR}/${REL_FILE}" "${STAGE_DIR}/${REL_FILE}"
+    fi
+  done
+  echo "    Mode: --symlink (dev live-link enabled for scripts & sidecar UI)"
+fi
 
 # Replace <USER_HOME> placeholder with literal absolute path in SKILL.md and rules/AGENTS.md
 ESCAPED_HOME="$(printf '%s\n' "$USER_HOME" | sed 's/[&/\]/\\&/g')"

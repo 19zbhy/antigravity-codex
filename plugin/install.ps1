@@ -12,7 +12,8 @@
 param(
   [string]$TargetHome = $HOME,
   [switch]$DryRun,
-  [switch]$Uninstall
+  [switch]$Uninstall,
+  [switch]$Symlink
 )
 
 $ErrorActionPreference = "Stop"
@@ -67,6 +68,28 @@ try {
   foreach ($instFile in @("install.sh", "install.ps1")) {
     $pInst = Join-Path $stageDir $instFile
     if (Test-Path -LiteralPath $pInst) { Remove-Item -LiteralPath $pInst -Force -ErrorAction SilentlyContinue }
+  }
+
+  # In -Symlink dev mode, link static runtime files back to the repo working tree
+  if ($Symlink) {
+    $linkTargets = @(
+      "plugin.json",
+      "hooks.json",
+      "sidecars\codex-console\server.mjs",
+      "sidecars\codex-console\index.html",
+      "skills\codex\scripts\run-codex.sh",
+      "skills\codex\scripts\run-codex.ps1",
+      "skills\codex\scripts\telemetry-hook.mjs"
+    )
+    foreach ($rel in $linkTargets) {
+      $srcFile = Join-Path $srcPluginDir $rel
+      $dstFile = Join-Path $stageDir $rel
+      if (Test-Path -LiteralPath $srcFile) {
+        if (Test-Path -LiteralPath $dstFile) { Remove-Item -LiteralPath $dstFile -Force }
+        New-Item -ItemType SymbolicLink -Path $dstFile -Target $srcFile | Out-Null
+      }
+    }
+    Write-Output "    Mode: -Symlink (dev live-link enabled for scripts & sidecar UI)"
   }
 
   # Determine PowerShell executable name (prefer pwsh if installed, fallback to powershell)

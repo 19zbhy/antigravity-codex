@@ -2003,6 +2003,68 @@ console.log(r1.state.status, r1.state.workspace, r1.state.session_id, r2.state.s
 NODE
   )"
   assert_eq "cross-dir child run merges under exact binding_id and recovers if conv-* evicted" "running /tmp/dir-b sid-b done sid-b" "$XDIR_OUT"
+
+  echo "=== Test 23: Codex quota parser, zero-token PreInvocation telemetry hook & --symlink install ==="
+  QUOTA_HOME="${TMP_ROOT}/quota_hook_home"
+  QUOTA_SESS_DIR="${QUOTA_HOME}/sessions/2026/12/02"
+  mkdir -p "$QUOTA_SESS_DIR"
+  printf '%s\n' '{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":22.0,"window_minutes":10080,"resets_at":1796388354},"secondary":{"used_percent":15.0,"window_minutes":300,"resets_at":1796200000},"plan_type":"prolite"}}}' > "${QUOTA_SESS_DIR}/rollout-2026-12-02T01-00-00-sid-q.jsonl"
+  NOW_TS="$(date +%s)"
+  cat > "${QUOTA_HOME}/antigravity-codex-status.json" <<EOF
+{
+  "schema_version": 2,
+  "active_key": "run-hook-1",
+  "updated_at": ${NOW_TS},
+  "runs": {
+    "run-hook-1": {
+      "run_id": "run-hook-1",
+      "conv_id": "conv-hook-abc",
+      "status": "done",
+      "model": "gpt-6.1-sol",
+      "effort": "medium",
+      "duration_s": 18,
+      "git_status": " M app.txt",
+      "usage": "tokens: input=100 output=20",
+      "finished_at": ${NOW_TS},
+      "updated_at": ${NOW_TS}
+    }
+  }
+}
+EOF
+  HOOK_OUT1="$(printf '{"hookEventName":"PreInvocation","conversationId":"hook-abc"}' | CODEX_HOME="$QUOTA_HOME" node "${REPO_ROOT}/plugin/skills/codex/scripts/telemetry-hook.mjs")"
+  HOOK_OUT2="$(printf '{"hookEventName":"PreInvocation","conversationId":"hook-abc"}' | CODEX_HOME="$QUOTA_HOME" node "${REPO_ROOT}/plugin/skills/codex/scripts/telemetry-hook.mjs")"
+  HOOK_OTHER="$(printf '{"hookEventName":"PreInvocation","conversationId":"unrelated-chat"}' | CODEX_HOME="$QUOTA_HOME" node "${REPO_ROOT}/plugin/skills/codex/scripts/telemetry-hook.mjs")"
+  assert_contains "PreInvocation hook emits user_markdown banner on first wakeup" "Codex 执行完成" "$HOOK_OUT1"
+  assert_contains "PreInvocation hook includes model and duration" "gpt-6.1-sol" "$HOOK_OUT1"
+  assert_eq "PreInvocation hook deduplicates repeated wakeup for same run_id" "{}" "$HOOK_OUT2"
+  assert_eq "PreInvocation hook stays silent for non-/codex chats" "{}" "$HOOK_OTHER"
+
+  Q_PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
+  CODEX_HOME="$QUOTA_HOME" CODEX_CONSOLE_STANDALONE=1 PORT="$Q_PORT" \
+    node "${REPO_ROOT}/plugin/sidecars/codex-console/server.mjs" >/dev/null 2>&1 &
+  Q_PID=$!
+  for _ in $(seq 1 30); do
+    if curl -fsS "http://127.0.0.1:${Q_PORT}/healthz" >/dev/null 2>&1; then break; fi
+    sleep 0.1
+  done
+  QUOTA_JSON="$(curl -fsS "http://127.0.0.1:${Q_PORT}/api/quota")"
+  QUOTA_CHECK="$(python3 -c '
+import json, sys
+d = json.loads(sys.argv[1])
+ws = (d.get("quota") or {}).get("windows") or []
+print(d.get("ok"), [(w["label"], w["remaining_percent"]) for w in ws])
+' "$QUOTA_JSON")"
+  assert_eq "/api/quota reads 7d and 5h remaining percentages from latest rollout" "True [('7d', 78), ('5h', 85)]" "$QUOTA_CHECK"
+  kill "$Q_PID" >/dev/null 2>&1 || true
+  wait "$Q_PID" >/dev/null 2>&1 || true
+
+  SYM_HOME="${TMP_ROOT}/sym_home"
+  mkdir -p "$SYM_HOME"
+  TARGET_HOME="$SYM_HOME" CODEX_HOME="$QUOTA_HOME" "${REPO_ROOT}/plugin/install.sh" --symlink >/dev/null 2>&1
+  SYM_SERVER="${SYM_HOME}/.gemini/config/plugins/codex-collaborator/sidecars/codex-console/server.mjs"
+  SYM_SKILL="${SYM_HOME}/.gemini/config/plugins/codex-collaborator/skills/codex/SKILL.md"
+  assert_eq "install.sh --symlink creates symlink for server.mjs" "1" "$( [[ -L "$SYM_SERVER" ]] && echo 1 || echo 0 )"
+  assert_eq "install.sh --symlink keeps SKILL.md as rendered regular file (not symlink)" "0" "$( [[ -L "$SYM_SKILL" ]] && echo 1 || echo 0 )"
 fi
 
 echo ""

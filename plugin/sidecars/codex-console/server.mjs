@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 
 const CODEX_DIR = process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
 const SESSIONS_DIR = path.join(CODEX_DIR, "sessions");
@@ -14,6 +14,7 @@ const HTML_PATH = new URL("./index.html", import.meta.url);
 
 const MAX_RETURN_ITEMS = 400;
 let cachedAuth = { checkedAt: 0, loggedIn: null, text: "检测中..." };
+let cachedQuota = { checkedAt: 0, data: null };
 const rolloutPathCache = new Map();
 const parsedFileCache = new Map();
 
@@ -977,9 +978,185 @@ function syncPendingCustomTitle(store, selectedKey, state) {
   } catch {}
 }
 
+function formatQuotaWindow(mins, slot) {
+  const m = Number(mins);
+  if (Number.isFinite(m) && m > 0) {
+    if (m >= 1440 && m % 1440 === 0) return `${Math.round(m / 1440)}d`;
+    if (m >= 60 && m % 60 === 0) return `${Math.round(m / 60)}h`;
+    return `${Math.round(m)}m`;
+  }
+  return slot === "secondary" ? "7d" : "5h";
+}
+
+function normalizeRateLimits(raw, source) {
+  if (!raw || typeof raw !== "object") return null;
+  const bucket = (raw.rateLimits && typeof raw.rateLimits === "object")
+    ? raw.rateLimits
+    : ((raw.rate_limits && typeof raw.rate_limits === "object") ? raw.rate_limits : raw);
+  const windows = [];
+  for (const slot of ["primary", "secondary"]) {
+    const w = bucket[slot];
+    if (!w || typeof w !== "object") continue;
+    const used = Number(w.used_percent ?? w.usedPercent);
+    if (!Number.isFinite(used)) continue;
+    const rem = Math.max(0, Math.min(100, Math.round(100 - used)));
+    const mins = w.window_minutes ?? w.windowDurationMins ?? w.window_duration_mins;
+    const resetsAt = Number(w.resets_at ?? w.resetsAt ?? 0) || 0;
+    windows.push({
+      label: formatQuotaWindow(mins, slot),
+      remaining_percent: rem,
+      used_percent: Math.round(used),
+      resets_at: resetsAt,
+    });
+  }
+  if (windows.length === 0) return null;
+  return {
+    windows,
+    plan_type: bucket.plan_type || bucket.planType || "",
+    source: source || "rollout",
+    updated_at: Math.floor(Date.now() / 1000),
+  };
+}
+
+function readQuotaFromLatestRollout() {
+  try {
+    if (!fs.existsSync(SESSIONS_DIR)) return null;
+    const candidates = [];
+    const years = fs.readdirSync(SESSIONS_DIR).sort().reverse().slice(0, 2);
+    for (const y of years) {
+      const yDir = path.join(SESSIONS_DIR, y);
+      if (!fs.statSync(yDir).isDirectory()) continue;
+      const months = fs.readdirSync(yDir).sort().reverse().slice(0, 2);
+      for (const m of months) {
+        const mDir = path.join(yDir, m);
+        if (!fs.statSync(mDir).isDirectory()) continue;
+        const days = fs.readdirSync(mDir).sort().reverse().slice(0, 3);
+        for (const d of days) {
+          const dDir = path.join(mDir, d);
+          if (!fs.statSync(dDir).isDirectory()) continue;
+          for (const fn of fs.readdirSync(dDir)) {
+            if (!fn.endsWith(".jsonl")) continue;
+            const fp = path.join(dDir, fn);
+            try {
+              const st = fs.statSync(fp);
+              candidates.push({ fp, mtime: st.mtimeMs, size: st.size });
+            } catch {}
+          }
+        }
+      }
+    }
+    candidates.sort((a, b) => b.mtime - a.mtime);
+    for (const c of candidates.slice(0, 4)) {
+      try {
+        const readBytes = Math.min(c.size, 98304);
+        const fd = fs.openSync(c.fp, "r");
+        const buf = Buffer.alloc(readBytes);
+        fs.readSync(fd, buf, 0, readBytes, Math.max(0, c.size - readBytes));
+        fs.closeSync(fd);
+        const lines = buf.toString("utf8").split(/\r?\n/);
+        for (let i = lines.length - 1; i >= 0; i--) {
+          const ln = lines[i].trim();
+          if (!ln || !ln.includes("rate_limits")) continue;
+          try {
+            const obj = JSON.parse(ln);
+            const rl = obj?.payload?.rate_limits;
+            const norm = normalizeRateLimits(rl, "rollout");
+            if (norm) return norm;
+          } catch {}
+        }
+      } catch {}
+    }
+  } catch {}
+  return null;
+}
+
+function resolveCodexBinary() {
+  const candidates = [
+    process.env.CODEX_BIN,
+    "codex",
+    "/opt/homebrew/bin/codex",
+    "/usr/local/bin/codex",
+    "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+    "/Applications/Codex.app/Contents/Resources/codex",
+  ].filter(Boolean);
+  for (const c of candidates) {
+    if (c === "codex" || fs.existsSync(c)) return c;
+  }
+  return "codex";
+}
+
+function queryCodexQuotaLive(timeoutMs = 6000) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { proc.kill("SIGTERM"); } catch {}
+      resolve(val);
+    };
+    let proc;
+    try {
+      proc = spawn(resolveCodexBinary(), ["app-server", "--listen", "stdio://"], {
+        cwd: os.homedir(),
+        stdio: ["pipe", "pipe", "ignore"],
+      });
+    } catch {
+      return resolve(null);
+    }
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    let buf = "";
+    const send = (obj) => {
+      try { proc.stdin.write(JSON.stringify(obj) + "\n"); } catch {}
+    };
+    proc.stdout.on("data", (chunk) => {
+      buf += chunk.toString("utf8");
+      let nl;
+      while ((nl = buf.indexOf("\n")) !== -1) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line || !line.startsWith("{")) continue;
+        let msg;
+        try { msg = JSON.parse(line); } catch { continue; }
+        if (msg.id === 1 && !msg.error) {
+          send({ method: "initialized" });
+          send({ id: 2, method: "account/rateLimits/read" });
+        } else if (msg.id === 2) {
+          const norm = msg.result ? normalizeRateLimits(msg.result, "live") : null;
+          finish(norm);
+        }
+      }
+    });
+    proc.on("error", () => finish(null));
+    proc.on("exit", () => finish(null));
+    send({ id: 1, method: "initialize", params: { clientInfo: { name: "antigravity-codex", version: "1.4.0" } } });
+  });
+}
+
+async function getCodexQuota(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && cachedQuota.data && now - cachedQuota.checkedAt < 60000) {
+    return cachedQuota.data;
+  }
+  if (forceRefresh) {
+    const live = await queryCodexQuotaLive();
+    if (live) {
+      cachedQuota = { checkedAt: now, data: live };
+      return live;
+    }
+  }
+  const fromRollout = readQuotaFromLatestRollout();
+  if (fromRollout) {
+    cachedQuota = { checkedAt: now, data: fromRollout };
+    return fromRollout;
+  }
+  return cachedQuota.data;
+}
+
 async function buildPayload(req) {
   const { workspace, key, conv, full } = extractQueryParams(req);
   const auth = await checkCodexAuth();
+  const quota = await getCodexQuota(false);
   const defaults = readTomlDefaults();
   const store = readStatusStore();
   const selected = selectStateFromStore(store, workspace, key, conv);
@@ -1005,6 +1182,7 @@ async function buildPayload(req) {
     matchScope: selected.matchScope,
     workspaces: selected.workspaces,
     auth,
+    quota,
     transcript,
   };
 }
@@ -1365,6 +1543,12 @@ function stopRunningTask(params) {
           execFileSync("taskkill", ["/T", "/F", "/PID", String(pid)], { stdio: "ignore", timeout: 3000 });
           killed = true;
         } catch {}
+        // Fallback recursive descendant sweep via Win32_Process in case taskkill missed detached children
+        try {
+          const psSweep = `$q=[System.Collections.Generic.Queue[int]]::new();$q.Enqueue(${pid});$seen=@{};while($q.Count -gt 0){$p=$q.Dequeue();if($seen[$p]){continue};$seen[$p]=$true;Get-CimInstance Win32_Process -Filter "ParentProcessId=$p" -EA SilentlyContinue | ForEach-Object{$q.Enqueue([int]$_.ProcessId)};Stop-Process -Id $p -Force -EA SilentlyContinue}`;
+          execFileSync("powershell", ["-NoProfile", "-Command", psSweep], { stdio: "ignore", timeout: 3500 });
+          killed = true;
+        } catch {}
       } else {
         let cmdline = "";
         try {
@@ -1372,6 +1556,7 @@ function stopRunningTask(params) {
         } catch {}
         if (/run-codex|codex/i.test(cmdline)) {
           try { execFileSync("pkill", ["-TERM", "-P", String(pid)], { stdio: "ignore", timeout: 1500 }); } catch {}
+          try { process.kill(-pid, "SIGTERM"); killed = true; } catch {}
           try { process.kill(pid, "SIGTERM"); killed = true; } catch {}
         }
       }
@@ -1568,6 +1753,12 @@ async function start() {
       const { workspace } = extractQueryParams(req);
       return getWorkspaceDiff(workspace);
     }, "GET");
+    app.api("/api/quota", async (req) => {
+      const q = (req && req.query) || req || {};
+      const force = q.refresh === "1" || q.refresh === "true" || q.refresh === true;
+      const quota = await getCodexQuota(force);
+      return { ok: !!quota, quota };
+    }, "GET");
     app.api("/api/bind", async (req) => bindConversation(extractQueryParams(req)), "POST");
     app.api("/api/rename", async (req) => renameConversation(extractQueryParams(req)), "POST");
     app.api("/api/stop", async (req) => stopRunningTask(extractQueryParams(req)), "POST");
@@ -1609,6 +1800,14 @@ async function start() {
       const { workspace } = extractQueryParams(req);
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
       res.end(JSON.stringify(getWorkspaceDiff(workspace)));
+      return;
+    }
+    if ((urlPath === "/api/quota" || urlPath.endsWith("/api/quota")) && req.method === "GET") {
+      const u = new URL(req.url || "/api/quota", "http://127.0.0.1");
+      const force = u.searchParams.get("refresh") === "1" || u.searchParams.get("refresh") === "true";
+      const quota = await getCodexQuota(force);
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({ ok: !!quota, quota }));
       return;
     }
     if (urlPath === "/api/bind" || urlPath.endsWith("/api/bind")) {

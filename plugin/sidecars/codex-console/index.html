@@ -77,8 +77,36 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 6px;
     flex-shrink: 0;
   }
+  .header-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .quota-pill {
+    display: none;
+    align-items: center;
+    gap: 4px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink-soft);
+    border-radius: 999px;
+    padding: 2px 8px;
+    font-size: 0.8em;
+    font-weight: 600;
+    font-family: var(--font-mono, ui-monospace), monospace;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.14s ease;
+  }
+  .quota-pill:hover { border-color: var(--accent); color: var(--accent); }
+  .quota-pill.ok { background: var(--green-bg); color: var(--green-ink); border-color: color-mix(in srgb, var(--green-ink) 25%, transparent); }
+  .quota-pill.warn { background: var(--amber-bg); color: var(--amber-ink); border-color: color-mix(in srgb, var(--amber-ink) 28%, transparent); }
+  .quota-pill.low { background: var(--red-bg); color: var(--red-ink); border-color: color-mix(in srgb, var(--red-ink) 32%, transparent); }
+  .quota-pill:disabled { opacity: 0.6; cursor: wait; }
   .brand {
     display: flex;
     align-items: center;
@@ -1162,7 +1190,10 @@
       </svg>
       <span>Codex 控制台</span>
     </div>
-    <button class="icon-btn" id="refreshBtn" type="button">刷新</button>
+    <div class="header-right">
+      <button class="quota-pill" id="quotaPill" type="button" title="Codex 剩余额度 · 点击实时刷新"></button>
+      <button class="icon-btn" id="refreshBtn" type="button">刷新</button>
+    </div>
   </div>
 
   <div class="alert-bar" id="authAlert"></div>
@@ -1942,8 +1973,63 @@
     }
   }
 
+  function formatResetAt(ts) {
+    if (!ts || !Number.isFinite(ts)) return "";
+    const d = new Date(ts * 1000);
+    if (isNaN(d.getTime())) return "";
+    const p2 = (n) => (n < 10 ? "0" + n : String(n));
+    return p2(d.getMonth() + 1) + "-" + p2(d.getDate()) + " " + p2(d.getHours()) + ":" + p2(d.getMinutes());
+  }
+
+  function renderQuotaPill(quota) {
+    const pill = document.getElementById("quotaPill");
+    if (!pill) return;
+    if (!quota || !Array.isArray(quota.windows) || quota.windows.length === 0) {
+      pill.style.display = "none";
+      return;
+    }
+    const parts = quota.windows.map(function(w) { return w.label + " " + w.remaining_percent + "%"; });
+    const minRem = quota.windows.reduce(function(m, w) { return Math.min(m, w.remaining_percent); }, 100);
+    const tips = quota.windows.map(function(w) {
+      const r = formatResetAt(w.resets_at);
+      return w.label + " 剩余 " + w.remaining_percent + "%" + (r ? ("（重置 " + r + "）") : "");
+    });
+    pill.textContent = "额度 " + parts.join(" · ");
+    pill.className = "quota-pill " + (minRem <= 10 ? "low" : (minRem <= 30 ? "warn" : "ok"));
+    pill.title = tips.join(" | ") + " · 点击实时刷新";
+    pill.style.display = "inline-flex";
+  }
+
+  (function bindQuotaRefresh() {
+    const pill = document.getElementById("quotaPill");
+    if (!pill) return;
+    pill.addEventListener("click", async function() {
+      if (pill.disabled) return;
+      const prev = pill.textContent;
+      pill.disabled = true;
+      pill.textContent = "刷新额度…";
+      try {
+        const fetcher = (window.sidecar && window.sidecar.fetch) ? window.sidecar.fetch : fetch;
+        const r = await fetcher("/api/quota?refresh=1", { method: "GET", cache: "no-store" });
+        if (r && r.ok) {
+          const j = await r.json();
+          if (j && j.quota) {
+            renderQuotaPill(j.quota);
+            return;
+          }
+        }
+        pill.textContent = prev;
+      } catch (_) {
+        pill.textContent = prev;
+      } finally {
+        pill.disabled = false;
+      }
+    });
+  })();
+
   function render(data) {
     lastData = data;
+    renderQuotaPill(data && data.quota);
     const st = data.state;
     const def = data.defaults || {};
 
