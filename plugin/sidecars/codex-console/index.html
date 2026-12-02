@@ -2006,7 +2006,7 @@
       }
       return;
     }
-    const parts = quota.windows.map(function(w) { return w.label + " " + w.remaining_percent + "%"; });
+    const parts = quota.windows.map(function(w) { return w.label + "额度 " + w.remaining_percent + "%"; });
     const minRem = quota.windows.reduce(function(m, w) { return Math.min(m, w.remaining_percent); }, 100);
     const sampledStr = quota.sampled_at ? formatResetAt(quota.sampled_at) : "";
     const ageNote = quota.source === "live"
@@ -2014,10 +2014,10 @@
       : (sampledStr ? ("历史记录 " + sampledStr) : "历史记录（时间未知）");
     const tips = quota.windows.map(function(w) {
       const r = formatResetAt(w.resets_at);
-      return w.label + " 剩余 " + w.remaining_percent + "%" + (r ? ("（重置 " + r + "）") : "");
+      return w.label + "额度剩余 " + w.remaining_percent + "%" + (r ? ("（重置 " + r + "）") : "");
     });
     const stalePrefix = liveFailed ? "刷新失败 · " : "";
-    pill.textContent = (liveFailed ? "旧额度 " : "额度 ") + parts.join(" · ");
+    pill.textContent = (liveFailed ? "旧 · " : "") + parts.join(" · ");
     pill.className = "quota-pill " + (liveFailed ? "warn" : (minRem <= 10 ? "low" : (minRem <= 30 ? "warn" : "ok")));
     pill.title = stalePrefix + ageNote + " | " + tips.join(" | ") + " · 点击实时刷新";
     pill.style.display = "inline-flex";
