@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Zero-token Antigravity PreInvocation hook for antigravity-codex.
- * When a background Codex task finishes for the current conversation, injects a concise
- * 1-line telemetry banner via `metadata.user_markdown` (0 LLM tokens consumed).
+ * 1. Bare `/codex` -> 0-LLM <50ms instant reply with clickable Codex Console pill (`terminationBehavior: "terminate"`).
+ * 2. Finished background Codex task -> injects a concise 1-line telemetry banner.
  * Completely silent ({}) for all normal non-/codex conversations.
  */
 
@@ -31,6 +31,20 @@ function writeJsonAtomic(filePath, data) {
     fs.writeFileSync(tmp, JSON.stringify(data, null, 2), "utf8");
     fs.renameSync(tmp, filePath);
   } catch {}
+}
+
+function extractCommandText(rawInput) {
+  let s = String(rawInput || "");
+  const m = /<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/i.exec(s);
+  if (m) {
+    s = m[1];
+  } else {
+    const idx = s.search(/<ADDITIONAL_METADATA>/i);
+    if (idx !== -1) s = s.slice(0, idx);
+  }
+  s = s.trim().replace(/\s+/g, " ");
+  s = s.replace(/^@\[\/?((?:codex-collaborator[:/])?codex)\]$/i, "/codex");
+  return s;
 }
 
 function formatBanner(run) {
@@ -83,15 +97,29 @@ function main() {
     process.stdout.write("{}");
     return;
   }
-  const convId = typeof payload.conversationId === "string" ? payload.conversationId.trim() : "";
-  const lastInput = typeof payload.lastUserInput === "string" ? payload.lastUserInput.trim() : "";
-  const banners = [];
 
-  // Instant <20ms sidecar capsule when the user types bare `/codex` (before cold LLM turn starts)
-  if (/^\/codex$/i.test(lastInput)) {
-    banners.push("点击打开右侧配置台：[Codex 控制台](sidecar://codex-collaborator/codex-console/)");
+  const convId = typeof payload.conversationId === "string" ? payload.conversationId.trim() : "";
+  const cmdText = extractCommandText(payload.lastUserInput || "");
+
+  // 0-LLM <50ms instant reply for bare `/codex` (skips cold LLM turn completely)
+  if (/^\/codex$/i.test(cmdText)) {
+    process.stdout.write(
+      JSON.stringify({
+        injectSteps: [
+          {
+            systemMessage: {
+              systemMessage:
+                "请在右侧 [Codex 控制台](sidecar://codex-collaborator/codex-console/) 中选择项目（或「项目外历史对话」）、全部历史会话与执行方式（支持「仅继承上下文 · 纯 Antigravity」），选完点击「应用配置」即可开始。",
+            },
+          },
+        ],
+        terminationBehavior: "terminate",
+      })
+    );
+    return;
   }
 
+  const banners = [];
   if (convId) {
     const convKey = convId.startsWith("conv-") ? convId : `conv-${convId}`;
     const store = readJsonSafe(STATUS_FILE);
@@ -132,13 +160,13 @@ function main() {
     return;
   }
 
+  // Omit `metadata.user_markdown` to avoid Antigravity's protobuf reflection bug that drops hook responses
   process.stdout.write(
     JSON.stringify({
       injectSteps: [
         {
           systemMessage: {
-            systemMessage: "",
-            metadata: { user_markdown: banners.join("\n\n") },
+            systemMessage: banners.join("\n\n"),
           },
         },
       ],

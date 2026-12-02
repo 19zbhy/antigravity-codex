@@ -1,10 +1,9 @@
 {
   "codex-telemetry": {
-    "enabled": true,
     "PreInvocation": [
       {
         "type": "command",
-        "command": "node ./skills/codex/scripts/telemetry-hook.mjs",
+        "command": "node skills/codex/scripts/telemetry-hook.mjs",
         "timeout": 5
       }
     ]
