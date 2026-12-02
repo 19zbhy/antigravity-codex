@@ -99,26 +99,10 @@ function main() {
   }
 
   const convId = typeof payload.conversationId === "string" ? payload.conversationId.trim() : "";
-  const cmdText = extractCommandText(payload.lastUserInput || "");
 
-  // 0-LLM <50ms instant reply for bare `/codex` (skips cold LLM turn completely)
-  if (/^\/codex$/i.test(cmdText)) {
-    process.stdout.write(
-      JSON.stringify({
-        injectSteps: [
-          {
-            systemMessage: {
-              systemMessage:
-                "请在右侧 [Codex 控制台](sidecar://codex-collaborator/codex-console/) 中选择项目（或「项目外历史对话」）、全部历史会话与执行方式（支持「仅继承上下文 · 纯 Antigravity」），选完点击「应用配置」即可开始。",
-            },
-          },
-        ],
-        terminationBehavior: "terminate",
-      })
-    );
-    return;
-  }
-
+  // Note: Do NOT intercept bare `/codex` with `terminationBehavior: "terminate"` —
+  // Antigravity only auto-opens the right sidecar pane when a `sidecar://` pill is emitted
+  // in a model PLANNER_RESPONSE (not in a PreInvocation SYSTEM_MESSAGE).
   const banners = [];
   if (convId) {
     const convKey = convId.startsWith("conv-") ? convId : `conv-${convId}`;

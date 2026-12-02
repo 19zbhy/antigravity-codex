@@ -2040,8 +2040,7 @@ EOF
   assert_contains "PreInvocation hook includes model and duration" "gpt-6.1-sol" "$HOOK_OUT1"
   assert_eq "PreInvocation hook deduplicates repeated wakeup for same run_id" "{}" "$HOOK_OUT2"
   assert_eq "PreInvocation hook stays silent for non-/codex chats" "{}" "$HOOK_OTHER"
-  assert_contains "PreInvocation hook unwraps XML envelope and emits instant sidecar pill on bare /codex" "sidecar://codex-collaborator/codex-console/" "$HOOK_BARE_CODEX"
-  assert_contains "PreInvocation hook terminates bare /codex with 0 LLM calls" '"terminationBehavior":"terminate"' "$HOOK_BARE_CODEX"
+  assert_eq "PreInvocation hook passes bare /codex through so model reply auto-opens sidecar" "{}" "$HOOK_BARE_CODEX"
   assert_eq "PreInvocation hook stays silent on /codex [表单已选]" "{}" "$HOOK_FORM_CODEX"
 
   Q_PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
