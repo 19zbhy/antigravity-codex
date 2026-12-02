@@ -592,7 +592,15 @@ function Invoke-WithStatusLock {
   }
   $lockStream = $null
   $acquired = $false
-  for ($i = 0; $i -lt 120; $i++) {
+  $timeoutMs = 3000
+  if ($env:CODEX_STATUS_LOCK_TIMEOUT_MS) {
+    $parsedTimeout = 0
+    if ([int]::TryParse($env:CODEX_STATUS_LOCK_TIMEOUT_MS, [ref]$parsedTimeout) -and $parsedTimeout -ge 50) {
+      $timeoutMs = $parsedTimeout
+    }
+  }
+  $deadline = [DateTime]::UtcNow.AddMilliseconds($timeoutMs)
+  while ([DateTime]::UtcNow -lt $deadline) {
     try {
       $lockStream = [System.IO.File]::Open($lockPath, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
       $acquired = $true
@@ -606,6 +614,9 @@ function Invoke-WithStatusLock {
       } catch {}
       Start-Sleep -Milliseconds 25
     }
+  }
+  if (-not $acquired) {
+    throw "ERROR: Timed out acquiring status lock: $lockPath"
   }
   try {
     & $Action
@@ -1167,53 +1178,96 @@ imported_turns = len(selected)
 sync_run_id = os.environ.get("SYNC_RUN_ID", "").strip()
 if sync_run_id:
     p = os.environ["STATUS_PATH"]
+    wlock_p = p + ".write.lock"
+    wlock_fd = None
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    now = int(time.time())
-    store = {}
-    if os.path.isfile(p):
+    try:
+        _lock_timeout = max(0.05, float(os.environ.get("CODEX_STATUS_LOCK_TIMEOUT_S", "3.0")))
+    except Exception:
+        _lock_timeout = 3.0
+    _dl = time.monotonic() + _lock_timeout
+    while time.monotonic() < _dl:
         try:
-            raw = json.load(open(p, "r", encoding="utf-8")) or {}
-            if isinstance(raw, dict) and raw.get("schema_version") == 2 and isinstance(raw.get("runs"), dict):
-                store = raw
-        except Exception:
-            store = {}
-    runs = store.get("runs") if isinstance(store.get("runs"), dict) else {}
-    ws_key = (os.path.realpath(cwd).rstrip("\\/") or cwd) if cwd else ""
-    runs[sync_run_id] = {
-        "run_id": sync_run_id,
-        "binding_id": f"bind-{int(time.time() * 1000)}-{os.getpid()}",
-        "ws_key": ws_key,
-        "status": "ready",
-        "mode": "locked",
-        "workspace": cwd,
-        "project_name": os.path.basename(cwd.rstrip("\\/")) if cwd else "",
-        "session_id": sid,
-        "session_title": title or "",
-        "imported_turns": imported_turns,
-        "model": os.environ.get("SYNC_MODEL", ""),
-        "effort": os.environ.get("SYNC_EFFORT", ""),
-        "tier": os.environ.get("SYNC_TIER", ""),
-        "started_at": None,
-        "finished_at": now,
-        "duration_s": None,
-        "exit_code": None,
-        "usage": "",
-        "git_status": "",
-        "git_diff_stat": "",
-        "summary_preview": "",
-        "events_file": "",
-        "updated_at": now,
-    }
-    running_keys = [k for k, v in runs.items() if isinstance(v, dict) and v.get("status") == "running"]
-    active_key = running_keys[0] if running_keys else sync_run_id
-    if len(runs) > 16:
-        keep = sorted(runs.keys(), key=lambda k: (1 if runs[k].get("status") == "running" else 0, runs[k].get("updated_at") or 0), reverse=True)[:16]
-        runs = {k: runs[k] for k in keep}
-    out = {"schema_version": 2, "active_key": active_key, "updated_at": now, "runs": runs}
-    tmp = p + ".tmp." + str(os.getpid())
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, p)
+            wlock_fd = os.open(wlock_p, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            os.write(wlock_fd, f"{os.getpid()}\n".encode("ascii"))
+            break
+        except FileExistsError:
+            try:
+                if time.time() - os.path.getmtime(wlock_p) > 15.0:
+                    os.unlink(wlock_p)
+                    continue
+            except OSError:
+                pass
+            time.sleep(0.02)
+    if wlock_fd is None:
+        sys.stderr.write(f"ERROR: Timed out acquiring status lock: {wlock_p}\n")
+        sys.exit(1)
+    try:
+        now = int(time.time())
+        store = {}
+        if os.path.isfile(p):
+            try:
+                with open(p, "r", encoding="utf-8") as f:
+                    raw = json.load(f) or {}
+                if isinstance(raw, dict) and raw.get("schema_version") == 2 and isinstance(raw.get("runs"), dict):
+                    store = raw
+            except Exception:
+                store = {}
+        runs = store.get("runs") if isinstance(store.get("runs"), dict) else {}
+        ws_key = (os.path.realpath(cwd).rstrip("\\/") or cwd) if cwd else ""
+        runs[sync_run_id] = {
+            "run_id": sync_run_id,
+            "binding_id": f"bind-{int(time.time() * 1000)}-{os.getpid()}",
+            "ws_key": ws_key,
+            "status": "ready",
+            "mode": "locked",
+            "workspace": cwd,
+            "project_name": os.path.basename(cwd.rstrip("\\/")) if cwd else "",
+            "session_id": sid,
+            "session_title": title or "",
+            "imported_turns": imported_turns,
+            "model": os.environ.get("SYNC_MODEL", ""),
+            "effort": os.environ.get("SYNC_EFFORT", ""),
+            "tier": os.environ.get("SYNC_TIER", ""),
+            "started_at": None,
+            "finished_at": now,
+            "duration_s": None,
+            "exit_code": None,
+            "usage": "",
+            "git_status": "",
+            "git_diff_stat": "",
+            "summary_preview": "",
+            "events_file": "",
+            "updated_at": now,
+        }
+        running_keys = [k for k, v in runs.items() if isinstance(v, dict) and v.get("status") == "running"]
+        active_key = running_keys[0] if running_keys else sync_run_id
+        if len(runs) > 24:
+            keep = sorted(
+                runs.keys(),
+                key=lambda k: (
+                    1 if runs[k].get("status") == "running" else 0,
+                    1 if (k.startswith("conv-") and runs[k].get("status") != "exited") else 0,
+                    runs[k].get("updated_at") or 0,
+                ),
+                reverse=True,
+            )[:24]
+            runs = {k: runs[k] for k in keep}
+        out = {"schema_version": 2, "active_key": active_key, "updated_at": now, "runs": runs}
+        tmp = p + ".tmp." + str(os.getpid())
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(out, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, p)
+    finally:
+        if wlock_fd is not None:
+            try:
+                os.close(wlock_fd)
+            except Exception:
+                pass
+            try:
+                os.unlink(wlock_p)
+            except Exception:
+                pass
 
 print(f"=== Codex Session Context: {sid} ===")
 print(f"Workspace: {cwd}")

@@ -896,7 +896,11 @@ wlock_p = p + ".write.lock"
 wlock_fd = None
 try:
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    _dl = time.monotonic() + 3.0
+    try:
+        _lock_timeout = max(0.05, float(os.environ.get("CODEX_STATUS_LOCK_TIMEOUT_S", "3.0")))
+    except Exception:
+        _lock_timeout = 3.0
+    _dl = time.monotonic() + _lock_timeout
     while time.monotonic() < _dl:
         try:
             wlock_fd = os.open(wlock_p, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
@@ -912,6 +916,10 @@ try:
             time.sleep(0.02)
 except Exception as e:
     sys.stderr.write(f"ERROR: Failed to open status lock file: {e}\n")
+    sys.exit(1)
+
+if wlock_fd is None:
+    sys.stderr.write(f"ERROR: Timed out acquiring status lock: {wlock_p}\n")
     sys.exit(1)
 
 try:
@@ -1670,7 +1678,11 @@ if sync_run_id:
     wlock_p = p + ".write.lock"
     wlock_fd = None
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    _dl = time.monotonic() + 3.0
+    try:
+        _lock_timeout = max(0.05, float(os.environ.get("CODEX_STATUS_LOCK_TIMEOUT_S", "3.0")))
+    except Exception:
+        _lock_timeout = 3.0
+    _dl = time.monotonic() + _lock_timeout
     while time.monotonic() < _dl:
         try:
             wlock_fd = os.open(wlock_p, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
@@ -1684,6 +1696,9 @@ if sync_run_id:
             except OSError:
                 pass
             time.sleep(0.02)
+    if wlock_fd is None:
+        sys.stderr.write(f"ERROR: Timed out acquiring status lock: {wlock_p}\n")
+        sys.exit(1)
     try:
         now = int(time.time())
         store = {}
@@ -2232,7 +2247,7 @@ write_console_status() {
   ST_EVENTS="${EVENTS_FILE:-}" \
   ST_BINDING_ID="${RUN_BINDING_ID:-}" \
   "$py_bin" - <<'PY' >/dev/null 2>&1 || true
-import json, os, time
+import json, os, sys, time
 try:
     import fcntl
 except Exception:
@@ -2242,7 +2257,11 @@ p = os.environ["STATUS_PATH"]
 wlock_p = p + ".write.lock"
 wlock_fd = None
 os.makedirs(os.path.dirname(p), exist_ok=True)
-_dl = time.monotonic() + 3.0
+try:
+    _lock_timeout = max(0.05, float(os.environ.get("CODEX_STATUS_LOCK_TIMEOUT_S", "3.0")))
+except Exception:
+    _lock_timeout = 3.0
+_dl = time.monotonic() + _lock_timeout
 while time.monotonic() < _dl:
     try:
         wlock_fd = os.open(wlock_p, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
@@ -2256,6 +2275,9 @@ while time.monotonic() < _dl:
         except OSError:
             pass
         time.sleep(0.02)
+if wlock_fd is None:
+    sys.stderr.write(f"ERROR: Timed out acquiring status lock: {wlock_p}\n")
+    sys.exit(1)
 try:
     now = int(time.time())
     summary = ""

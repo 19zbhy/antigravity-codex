@@ -451,6 +451,44 @@ respect_system_proxy = true
     $env:CODEX_HOME = $origCodexHome
     Assert-Eq "PS1 show-session succeeds without title column" "0" "$ntRc"
     Assert-Contains "PS1 show-session reads message without title column" "HELLO_WITHOUT_TITLE_COL" $ntOut
+
+    Write-Output "=== Test 13: fail-closed status lock timeout (set-status & show-session -RunId) ==="
+    $lockHome = Join-Path $tmpRoot "codex_home_lock"
+    New-Item -ItemType Directory -Path $lockHome -Force | Out-Null
+    $lockStatusFile = Join-Path $lockHome "antigravity-codex-status.json"
+    $lockWriteLock = "$lockStatusFile.write.lock"
+    $lockRollout = Join-Path $lockHome "rollout-lock.jsonl"
+    Set-Content -LiteralPath $lockRollout -Value '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"LOCK_TEST_MSG"}]}}' -Encoding UTF8
+    $lockDb = Join-Path $lockHome "state_5.sqlite"
+    & $pyForDb.Source -c "import sqlite3, sys; c=sqlite3.connect(sys.argv[1]); c.execute('CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT, cwd TEXT, title TEXT, model TEXT)'); c.execute('INSERT INTO threads VALUES (?, ?, ?, ?, ?)', ('sid-lock-ps', sys.argv[2], sys.argv[3], 'LockTitle', 'gpt-6.2-sol')); c.commit(); c.close()" $lockDb $lockRollout $dualWs
+
+    $env:CODEX_HOME = $lockHome
+    & pwsh -NoProfile -File $runner set-status -Status ready -RunId "conv-base" -WorkspaceDir $dualWs -Project "BaseProj" *> $null
+    $beforeHash = (Get-FileHash -LiteralPath $lockStatusFile -Algorithm SHA256).Hash
+    Set-Content -LiteralPath $lockWriteLock -Value "999999" -Encoding ASCII
+
+    $env:CODEX_STATUS_LOCK_TIMEOUT_MS = "300"
+    $env:CODEX_STATUS_LOCK_TIMEOUT_S = "0.3"
+    & pwsh -NoProfile -File $runner set-status -Status ready -RunId "conv-blocked-ps" -WorkspaceDir $dualWs -Project "BlockedProj" *> $null
+    $psLockRc = $LASTEXITCODE
+    $afterSetHash = (Get-FileHash -LiteralPath $lockStatusFile -Algorithm SHA256).Hash
+    Assert-Eq "PS1 set-status fails closed (non-zero) when .write.lock is held" "True" "$($psLockRc -ne 0)"
+    Assert-Eq "PS1 set-status lock timeout leaves status.json byte-for-byte unchanged" $beforeHash $afterSetHash
+    Assert-Eq "PS1 set-status lock timeout preserves pre-held .write.lock" "True" "$(Test-Path -LiteralPath $lockWriteLock)"
+
+    & pwsh -NoProfile -File $runner show-session "sid-lock-ps" -RunId "conv-sync-blocked-ps" *> $null
+    $psSyncLockRc = $LASTEXITCODE
+    $afterSyncHash = (Get-FileHash -LiteralPath $lockStatusFile -Algorithm SHA256).Hash
+    Assert-Eq "PS1 show-session -RunId fails closed (non-zero) when .write.lock is held" "True" "$($psSyncLockRc -ne 0)"
+    Assert-Eq "PS1 show-session -RunId lock timeout leaves status.json byte-for-byte unchanged" $beforeHash $afterSyncHash
+    Assert-Eq "PS1 show-session -RunId lock timeout preserves pre-held .write.lock" "True" "$(Test-Path -LiteralPath $lockWriteLock)"
+
+    Remove-Item -LiteralPath $lockWriteLock -Force -ErrorAction SilentlyContinue
+    & pwsh -NoProfile -File $runner show-session "sid-lock-ps" -RunId "conv-sync-ok-ps" *> $null
+    $psSyncOkRc = $LASTEXITCODE
+    Assert-Eq "PS1 show-session -RunId succeeds once .write.lock is released" "0" "$psSyncOkRc"
+    Remove-Item Env:CODEX_STATUS_LOCK_TIMEOUT_MS, Env:CODEX_STATUS_LOCK_TIMEOUT_S -ErrorAction SilentlyContinue
+    $env:CODEX_HOME = $origCodexHome
   }
 
   $env:Path = $origPath

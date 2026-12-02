@@ -2110,7 +2110,7 @@ print(d.get("ok"), [(w["label"], w["remaining_percent"]) for w in ws])
 EOF
 
   P1_PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
-  CODEX_HOME="$P1_HOME" CODEX_BIN="/nonexistent/codex-missing" CODEX_CONSOLE_STANDALONE=1 PORT="$P1_PORT" \
+  CODEX_HOME="$P1_HOME" CODEX_BIN="/nonexistent/codex-missing" CODEX_CONSOLE_STANDALONE=1 CODEX_STATUS_LOCK_TIMEOUT_MS=400 PORT="$P1_PORT" \
     node "${REPO_ROOT}/plugin/sidecars/codex-console/server.mjs" >/dev/null 2>&1 &
   P1_PID=$!
   for _ in $(seq 1 30); do
@@ -2192,6 +2192,53 @@ r = json.load(open(sys.argv[1]))["runs"]
 print(r.get("conv-race-a", {}).get("session_title"), r.get("conv-bash-B", {}).get("project_name"))
 ' "${P1_HOME}/antigravity-codex-status.json")"
   assert_eq "cross-process Node+Bash barrier preserves both LockedNodeA and BashProjB" "LockedNodeA BashProjB" "$CROSS_CHECK"
+
+  # Fail-closed lock-timeout tests: pre-held .write.lock must cause Bash set-status, Bash show-session --sync-run-id,
+  # and Node /api/rename to fail closed while leaving antigravity-codex-status.json byte-for-byte identical.
+  LOCK_FILE="${P1_HOME}/antigravity-codex-status.json.write.lock"
+  STATUS_FILE_P1="${P1_HOME}/antigravity-codex-status.json"
+  BEFORE_HASH="$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$STATUS_FILE_P1")"
+  printf '%s\n' "999999" > "$LOCK_FILE"
+
+  set +e
+  CODEX_HOME="$P1_HOME" CODEX_STATUS_LOCK_TIMEOUT_S=0.25 "$RUNNER" set-status --status ready --run-id "conv-locked-fail" --workspace "/tmp/ws-fail" --project "ShouldNotWrite" >/dev/null 2>&1
+  BASH_LOCK_RC=$?
+  set -e
+  AFTER_BASH_HASH="$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$STATUS_FILE_P1")"
+  assert_eq "Bash set-status fails closed (non-zero) when .write.lock is held past timeout" "1" "$( [[ "$BASH_LOCK_RC" -ne 0 ]] && echo 1 || echo 0 )"
+  assert_eq "Bash set-status lock timeout leaves status.json byte-for-byte unchanged" "$BEFORE_HASH" "$AFTER_BASH_HASH"
+  assert_eq "Bash set-status lock timeout preserves pre-held .write.lock" "1" "$( [[ -f "$LOCK_FILE" ]] && echo 1 || echo 0 )"
+
+  # Prepare a minimal SQLite DB in P1_HOME for show-session --sync-run-id fail-closed test
+  python3 - "${P1_HOME}/state_5.sqlite" "${P1_SESS_DIR}/rollout-2026-12-01T08-00-00-sid-old.jsonl" <<'PY'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute("CREATE TABLE IF NOT EXISTS threads (id TEXT PRIMARY KEY, rollout_path TEXT, cwd TEXT, title TEXT, model TEXT)")
+c.execute("INSERT OR REPLACE INTO threads VALUES (?, ?, ?, ?, ?)", ("sid-lock-test", sys.argv[2], "/tmp/ws-lock", "LockTitle", "gpt-6.2-sol"))
+c.commit()
+c.close()
+PY
+  set +e
+  CODEX_HOME="$P1_HOME" CODEX_STATUS_LOCK_TIMEOUT_S=0.25 "$RUNNER" show-session "sid-lock-test" --sync-run-id "conv-sync-locked" >/dev/null 2>&1
+  SYNC_LOCK_RC=$?
+  set -e
+  AFTER_SYNC_HASH="$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$STATUS_FILE_P1")"
+  assert_eq "Bash show-session --sync-run-id fails closed when .write.lock is held" "1" "$( [[ "$SYNC_LOCK_RC" -ne 0 ]] && echo 1 || echo 0 )"
+  assert_eq "Bash show-session lock timeout leaves status.json byte-for-byte unchanged" "$BEFORE_HASH" "$AFTER_SYNC_HASH"
+
+  NODE_LOCK_HTTP="$(curl -s -o "${TMP_ROOT}/node_lock_body.json" -w "%{http_code}" -X POST "http://127.0.0.1:${P1_PORT}/api/rename?key=conv-race-a&title=ShouldNotRename")"
+  NODE_LOCK_CHECK="$(python3 -c 'import json, sys; d=json.load(open(sys.argv[1])); print(d.get("ok"), d.get("locked"))' "${TMP_ROOT}/node_lock_body.json")"
+  AFTER_NODE_HASH="$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$STATUS_FILE_P1")"
+  assert_eq "Node /api/rename returns HTTP 503 when .write.lock is held past timeout" "503" "$NODE_LOCK_HTTP"
+  assert_eq "Node /api/rename reports ok=False locked=True on lock timeout" "False True" "$NODE_LOCK_CHECK"
+  assert_eq "Node /api/rename lock timeout leaves status.json byte-for-byte unchanged" "$BEFORE_HASH" "$AFTER_NODE_HASH"
+  assert_eq "Node /api/rename lock timeout preserves pre-held .write.lock" "1" "$( [[ -f "$LOCK_FILE" ]] && echo 1 || echo 0 )"
+
+  # After releasing the lock, both Bash and Node writes succeed cleanly
+  rm -f "$LOCK_FILE"
+  CODEX_HOME="$P1_HOME" "$RUNNER" set-status --status ready --run-id "conv-after-unlock" --workspace "/tmp/ws-ok" --project "AfterUnlock" >/dev/null 2>&1
+  UNLOCK_NODE_HTTP="$(curl -s -o /dev/null -w "%{http_code}" -X POST "http://127.0.0.1:${P1_PORT}/api/rename?key=conv-race-a&title=AfterUnlockTitle")"
+  assert_eq "Node /api/rename succeeds (HTTP 200) once .write.lock is released" "200" "$UNLOCK_NODE_HTTP"
 
   kill "$P1_PID" >/dev/null 2>&1 || true
   wait "$P1_PID" >/dev/null 2>&1 || true

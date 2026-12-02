@@ -99,7 +99,9 @@ function mutateStatusStore(mutator) {
   const lockPath = STATUS_FILE + ".write.lock";
   fs.mkdirSync(path.dirname(STATUS_FILE), { recursive: true });
   let lockFd = null;
-  const deadline = Date.now() + 2500;
+  const rawTimeout = Number(process.env.CODEX_STATUS_LOCK_TIMEOUT_MS || 2500);
+  const timeoutMs = Number.isFinite(rawTimeout) && rawTimeout >= 50 ? rawTimeout : 2500;
+  const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
       lockFd = fs.openSync(lockPath, "wx");
@@ -119,6 +121,9 @@ function mutateStatusStore(mutator) {
       }
       break;
     }
+  }
+  if (lockFd === null) {
+    return { ok: false, locked: true, error: "Timed out acquiring status lock" };
   }
   try {
     const store = readStatusStore();
@@ -1964,7 +1969,7 @@ async function start() {
         return;
       }
       const out = bindConversation(extractQueryParams(req));
-      const statusCode = out.running ? 409 : (out.ok ? 200 : 400);
+      const statusCode = out.locked ? 503 : (out.running ? 409 : (out.ok ? 200 : 400));
       res.writeHead(statusCode, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
       res.end(JSON.stringify(out));
       return;
@@ -1976,7 +1981,7 @@ async function start() {
         return;
       }
       const out = renameConversation(extractQueryParams(req));
-      const statusCode = out.notFound ? 404 : (out.ok ? 200 : 400);
+      const statusCode = out.locked ? 503 : (out.notFound ? 404 : (out.ok ? 200 : 400));
       res.writeHead(statusCode, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
       res.end(JSON.stringify(out));
       return;
@@ -1988,7 +1993,7 @@ async function start() {
         return;
       }
       const out = stopRunningTask(extractQueryParams(req));
-      const statusCode = out.notFound ? 404 : (out.ok ? 200 : 500);
+      const statusCode = out.locked ? 503 : (out.notFound ? 404 : (out.ok ? 200 : 500));
       res.writeHead(statusCode, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
       res.end(JSON.stringify(out));
       return;
@@ -2001,7 +2006,7 @@ async function start() {
       }
       const { key, workspace } = extractQueryParams(req);
       const out = markWorkspaceExited(key, workspace);
-      const statusCode = out.notFound ? 404 : (out.running ? 409 : (out.ok ? 200 : 500));
+      const statusCode = out.locked ? 503 : (out.notFound ? 404 : (out.running ? 409 : (out.ok ? 200 : 500)));
       res.writeHead(statusCode, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
       res.end(JSON.stringify(out));
       return;

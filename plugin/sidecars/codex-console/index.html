@@ -1989,6 +1989,9 @@
     return p2(d.getMonth() + 1) + "-" + p2(d.getDate()) + " " + p2(d.getHours()) + ":" + p2(d.getMinutes());
   }
 
+  let quotaLiveFailed = false;
+  let quotaFailedSampledAt = null;
+
   function renderQuotaPill(quota, liveFailed) {
     const pill = document.getElementById("quotaPill");
     if (!pill) return;
@@ -2034,12 +2037,18 @@
         if (r && r.ok) {
           const j = await r.json();
           if (j) {
-            renderQuotaPill(j.quota, !!j.liveFailed);
+            quotaLiveFailed = !!j.liveFailed;
+            quotaFailedSampledAt = quotaLiveFailed ? ((j.quota && j.quota.sampled_at) || null) : null;
+            renderQuotaPill(j.quota, quotaLiveFailed);
             return;
           }
         }
+        quotaLiveFailed = true;
+        quotaFailedSampledAt = (lastData && lastData.quota && lastData.quota.sampled_at) || null;
         renderQuotaPill(lastData && lastData.quota, true);
       } catch (_) {
+        quotaLiveFailed = true;
+        quotaFailedSampledAt = (lastData && lastData.quota && lastData.quota.sampled_at) || null;
         renderQuotaPill(lastData && lastData.quota, true);
       } finally {
         pill.disabled = false;
@@ -2049,7 +2058,14 @@
 
   function render(data) {
     lastData = data;
-    renderQuotaPill(data && data.quota);
+    const polledQuota = data && data.quota;
+    if (quotaLiveFailed && polledQuota) {
+      if (polledQuota.source === "live" || (polledQuota.sampled_at && (!quotaFailedSampledAt || polledQuota.sampled_at > quotaFailedSampledAt))) {
+        quotaLiveFailed = false;
+        quotaFailedSampledAt = null;
+      }
+    }
+    renderQuotaPill(polledQuota, quotaLiveFailed);
     const st = data.state;
     const def = data.defaults || {};
 
