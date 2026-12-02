@@ -1299,6 +1299,7 @@
   let stickToBottom = true;
   let hostWorkspaceUri = "";
   let pinnedTaskKey = "";
+  let lastObservedConvKey = "";
   let loadFullTranscript = false;
   let cfgInitializedForEmpty = false;
   let applyingStartedAt = 0;
@@ -2473,11 +2474,16 @@
     if (!hostWorkspaceReady && !pinnedTaskKey) {
       return;
     }
+    const convKey = getHostConvKey();
+    if (convKey && lastObservedConvKey && convKey !== lastObservedConvKey) {
+      pinnedTaskKey = "";
+      clearViewForSwitch();
+    }
+    if (convKey) lastObservedConvKey = convKey;
     const seq = ++pollSeq;
     try {
       const fetcher = (window.sidecar && window.sidecar.fetch) ? window.sidecar.fetch : fetch;
       const qs = [];
-      const convKey = getHostConvKey();
       if (hostWorkspaceUri) qs.push("workspace=" + encodeURIComponent(hostWorkspaceUri));
       if (convKey) qs.push("conv=" + encodeURIComponent(convKey));
       if (pinnedTaskKey) qs.push("key=" + encodeURIComponent(pinnedTaskKey));

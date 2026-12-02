@@ -253,11 +253,13 @@ function selectStateFromStore(store, requestedWs, pinnedKey, requestedConv) {
     if (orphanChildren.length > 0) {
       return { state: orphanChildren[0], selectedKey: normConv, matchScope: "workspace", workspaces };
     }
-    // If host conversation ID was provided but has no binding of its own, never auto-bind to another conv-* entry
+    // If host conversation ID was provided but has no binding of its own, never auto-bind to
+    // another conv-* entry OR to a child run-* entry explicitly owned by another conversation.
     if (normReq) {
       const nonConvMatched = workspaces.filter((w) => {
         if (w.key.startsWith("conv-")) return false;
         const entry = runs[w.key];
+        if (entry && entry.conv_id && String(entry.conv_id).trim() !== normConv) return false;
         const eWs = (entry && entry.ws_key) ? normalizeWsKey(entry.ws_key) : normalizeWsKey(w.workspace);
         return eWs === normReq || normalizeWsKey(w.key) === normReq;
       });

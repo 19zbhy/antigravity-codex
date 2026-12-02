@@ -2240,6 +2240,39 @@ PY
   UNLOCK_NODE_HTTP="$(curl -s -o /dev/null -w "%{http_code}" -X POST "http://127.0.0.1:${P1_PORT}/api/rename?key=conv-race-a&title=AfterUnlockTitle")"
   assert_eq "Node /api/rename succeeds (HTTP 200) once .write.lock is released" "200" "$UNLOCK_NODE_HTTP"
 
+  # Same-project cross-conversation isolation: a run-* child owned by conv-chat-1 must never leak into conv-chat-2
+  python3 - "$STATUS_FILE_P1" <<'PY'
+import json, sys
+p = sys.argv[1]
+d = json.load(open(p, "r", encoding="utf-8"))
+d["runs"]["conv-chat-1"] = {
+    "run_id": "conv-chat-1",
+    "status": "ready",
+    "workspace": "/tmp/shared-proj",
+    "ws_key": "/tmp/shared-proj",
+    "project_name": "SharedProj",
+    "session_id": "sid-chat-1",
+    "session_title": "Chat1Thread",
+    "updated_at": 1796200000,
+}
+d["runs"]["run-1796200001-9999"] = {
+    "run_id": "run-1796200001-9999",
+    "conv_id": "conv-chat-1",
+    "status": "done",
+    "workspace": "/tmp/shared-proj",
+    "ws_key": "/tmp/shared-proj",
+    "project_name": "SharedProj",
+    "session_id": "sid-chat-1",
+    "session_title": "Chat1Thread",
+    "updated_at": 1796200001,
+}
+with open(p, "w", encoding="utf-8") as f:
+    json.dump(d, f, ensure_ascii=False, indent=2)
+PY
+  ISO_RES="$(curl -fsS "http://127.0.0.1:${P1_PORT}/api/status?workspace=/tmp/shared-proj&conv=conv-chat-2")"
+  ISO_CHECK="$(python3 -c 'import json, sys; d=json.loads(sys.argv[1]); print(d.get("matchScope"), d.get("state") is None, d.get("selectedKey"))' "$ISO_RES")"
+  assert_eq "same-project conv-chat-2 never inherits conv-chat-1 child run-*" "unmatched True " "$ISO_CHECK"
+
   kill "$P1_PID" >/dev/null 2>&1 || true
   wait "$P1_PID" >/dev/null 2>&1 || true
 fi
