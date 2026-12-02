@@ -1542,46 +1542,65 @@ function renameConversation(params) {
     const conv = String(params.conv || "").trim();
     const ws = normalizeWsKey(params.workspace || "");
 
-    // Resolve target session_id before slow SQLite write, then re-read & mutate inside lock
-    const initialStore = readStatusStore();
-    const initRuns = initialStore.runs || {};
-    let targetKey = key && initRuns[key] ? key : (conv && initRuns[conv] ? conv : (ws && initRuns[ws] ? ws : ""));
-    if (!targetKey && ws) {
-      for (const k of Object.keys(initRuns)) {
-        const e = initRuns[k];
-        if (e && e.status !== "exited" && normalizeWsKey(e.ws_key || e.workspace) === ws) {
-          targetKey = k;
-          break;
+    // Mutate status.json inside the exclusive lock FIRST so a lock timeout (HTTP 503)
+    // never leaves partial mutations in state_5.sqlite, and we never hold .write.lock
+    // across a potentially slow synchronous SQLite subprocess call.
+    const lockRes = mutateStatusStore((store) => {
+      const runs = store.runs;
+      let targetKey = key && runs[key] ? key : (conv && runs[conv] ? conv : (ws && runs[ws] ? ws : ""));
+      if (!targetKey && ws) {
+        for (const k of Object.keys(runs)) {
+          const e = runs[k];
+          if (e && e.status !== "exited" && normalizeWsKey(e.ws_key || e.workspace) === ws) {
+            targetKey = k;
+            break;
+          }
         }
       }
-    }
-    if (!targetKey || !initRuns[targetKey]) {
-      return { ok: false, notFound: true, error: "Active binding not found" };
-    }
-    const targetSid = String(initRuns[targetKey].session_id || "").trim();
-    let dbUpdated = false;
-    if (targetSid) {
-      const dbRes = renameSessionInDb(targetSid, newTitle);
-      if (dbRes.ok && dbRes.updated > 0) dbUpdated = true;
-    }
-
-    return mutateStatusStore((store) => {
-      const runs = store.runs;
-      const entry = runs[targetKey];
-      if (!entry || typeof entry !== "object") {
+      const entry = targetKey ? runs[targetKey] : null;
+      if (!targetKey || !entry || typeof entry !== "object") {
         return { save: false, result: { ok: false, notFound: true, error: "Active binding not found" } };
       }
       const now = Math.floor(Date.now() / 1000);
       entry.session_title = newTitle;
       entry.custom_title = newTitle;
       entry.updated_at = now;
-      entry.custom_title_synced_sid = (entry.session_id && dbUpdated) ? entry.session_id : "";
+      entry.custom_title_synced_sid = "";
       return {
         save: true,
         activeKey: store.active_key || targetKey,
-        result: { ok: true, key: targetKey, title: newTitle, dbUpdated },
+        result: {
+          ok: true,
+          key: targetKey,
+          title: newTitle,
+          targetSid: String(entry.session_id || "").trim(),
+        },
       };
     });
+
+    if (!lockRes || !lockRes.ok) {
+      return lockRes || { ok: false, error: "Failed to persist status file" };
+    }
+
+    let dbUpdated = false;
+    const targetSid = lockRes.targetSid || "";
+    if (targetSid) {
+      const dbRes = renameSessionInDb(targetSid, newTitle);
+      if (dbRes.ok && dbRes.updated > 0) {
+        dbUpdated = true;
+        // Best-effort mark synced; if lock is briefly contended, buildPayload() will reconcile lazily.
+        mutateStatusStore((store) => {
+          const entry = store.runs && store.runs[lockRes.key];
+          if (entry && entry.custom_title === newTitle && entry.session_id === targetSid) {
+            entry.custom_title_synced_sid = targetSid;
+            return { save: true, activeKey: store.active_key || lockRes.key, result: { ok: true } };
+          }
+          return { save: false, result: { ok: false } };
+        });
+      }
+    }
+
+    return { ok: true, key: lockRes.key, title: newTitle, dbUpdated };
   } catch (err) {
     return { ok: false, error: String(err?.message || err) };
   }
