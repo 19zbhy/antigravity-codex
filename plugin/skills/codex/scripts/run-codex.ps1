@@ -81,6 +81,9 @@ param(
   [Parameter(Mandatory = $false)]
   [string]$Base = "",
 
+  [Parameter(Mandatory = $false)]
+  [string[]]$Image = @(),
+
   [switch]$ExcludeState,
   [switch]$Worktree,
   [switch]$Structured,
@@ -95,7 +98,10 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+$OutputEncoding = $utf8NoBom
+[Console]::InputEncoding = $utf8NoBom
+[Console]::OutputEncoding = $utf8NoBom
 
 $codexDir = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME ".codex" }
 $configFile = Join-Path $codexDir "config.toml"
@@ -1301,12 +1307,25 @@ if ($Tier -eq "fast") { $Tier = "priority" }
 $isolate = (-not $NoIsolate) -and ($env:CODEX_ISOLATE -ne "0")
 $verbose = $VerboseOutput -or ($env:CODEX_VERBOSE -eq "1")
 
-# Append common global npm bin path as fallback in non-interactive shells
-if ($env:APPDATA) {
-  $npmGlobal = Join-Path $env:APPDATA "npm"
-  if ((Test-Path $npmGlobal) -and ($env:Path -notlike "*$npmGlobal*")) {
-    $env:Path = "$env:Path;$npmGlobal"
+# Append common global npm and standalone Codex CLI bin paths as fallback in non-interactive shells
+$fallbackBins = @()
+if ($env:APPDATA) { $fallbackBins += (Join-Path $env:APPDATA "npm") }
+if ($env:LOCALAPPDATA) { $fallbackBins += (Join-Path $env:LOCALAPPDATA "Programs\OpenAI\Codex\bin") }
+if ($HOME) { $fallbackBins += (Join-Path $HOME ".codex\packages\standalone\current\bin") }
+foreach ($fb in $fallbackBins) {
+  if ($fb -and (Test-Path -LiteralPath $fb -PathType Container) -and ($env:Path -notlike "*$fb*")) {
+    $env:Path = "$env:Path;$fb"
   }
+}
+
+$imageFlags = @()
+foreach ($img in $Image) {
+  if ([string]::IsNullOrWhiteSpace($img)) { continue }
+  if (-not (Test-Path -LiteralPath $img -PathType Leaf)) {
+    [Console]::Error.WriteLine("ERROR: Image file does not exist: $img")
+    exit 2
+  }
+  $imageFlags += @("--image", [System.IO.Path]::GetFullPath($img))
 }
 
 $codexCmd = Get-Command codex -ErrorAction SilentlyContinue
@@ -1566,10 +1585,10 @@ try {
       if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
     }
     $cwd = (Get-Location).Path
-    $promptHeader = "You are the Principal Software Engineer in a Google Antigravity + OpenAI Codex workflow. <stdin> contains the user-approved specification defining the goal, UX/business behavior, edge cases, scope boundaries, and acceptance criteria inside $cwd. You own the 'How': inspect the relevant code, design clean and idiomatic engineering implementations matching existing codebase conventions, and strictly respect scope boundaries. Keep command outputs concise: never dump full large files or raw multi-hundred-line logs to stdout; prefer targeted line ranges or summarized checks. Do not run git commit or git push. Before finishing, run the relevant build, typecheck, lint, and test commands yourself inside the workspace and fix any failures on the spot so you deliver working, verified code in one pass. End with a concise technical summary of files changed and verification commands executed."
+    $promptHeader = "You are the Principal Software Engineer in a Google Antigravity + OpenAI Codex workflow. <stdin> contains the user-approved specification defining the goal, UX/business behavior, edge cases, scope boundaries, and acceptance criteria inside $cwd. You own the 'How': inspect the relevant code, design clean and idiomatic engineering implementations matching existing codebase conventions, and strictly respect scope boundaries. Keep command outputs concise: never dump full large files or raw multi-hundred-line logs to stdout; prefer targeted line ranges or summarized checks. Do not run git commit, git push, git reset --hard, or git checkout -- unless explicitly requested. Before finishing, run the relevant build, typecheck, lint, and test commands yourself inside the workspace and fix any failures on the spot so you deliver working, verified code in one pass. End with a concise technical summary of files changed and verification commands executed."
     Write-Output "==> [Codex Engineer] Starting implementation & self-test in: $WorkspaceDir"
     Write-Output "==> [Codex Engineer] Spec file: $InputFile"
-    $argsList = @("exec") + $approvalFlags + @("--color", "never") + $jsonFlags + $isolateFlags + $worktreeFlags + $schemaFlags + $overrideFlags + $gitFlags + $outFlags + @($promptHeader)
+    $argsList = @("exec") + $approvalFlags + @("--color", "never") + $jsonFlags + $isolateFlags + $worktreeFlags + $schemaFlags + $imageFlags + $overrideFlags + $gitFlags + $outFlags + @($promptHeader)
   } elseif ($Mode -eq "review") {
     # OutputFile existence was already checked fail-closed before Push-Location,
     # and logFile / eventsFile / sessionFile live in an isolated plugin temp directory.
@@ -1582,7 +1601,7 @@ try {
       Write-Output "==> [Codex Reviewer] Starting read-only audit in: $WorkspaceDir"
     }
     Write-Output "==> [Codex Reviewer] Audit spec: $InputFile"
-    $argsList = @("exec") + $approvalFlags + @("--color", "never") + $jsonFlags + $isolateFlags + $schemaFlags + $overrideFlags + $gitFlags + $outFlags + @($promptHeader)
+    $argsList = @("exec") + $approvalFlags + @("--color", "never") + $jsonFlags + $isolateFlags + $schemaFlags + $imageFlags + $overrideFlags + $gitFlags + $outFlags + @($promptHeader)
   } elseif ($Mode -eq "fork") {
     if ([string]::IsNullOrWhiteSpace($Session) -and (Test-Path -LiteralPath $sessionFile)) {
       $Session = ((Get-Content -LiteralPath $sessionFile -TotalCount 1 -Encoding UTF8) -join "").Trim()
@@ -1597,7 +1616,7 @@ try {
     }
     Write-Output "==> [Codex Engineer] Forking Codex session '$forkSourceSessionId' in: $WorkspaceDir"
     Write-Output "==> [Codex Engineer] Fork prompt file: $InputFile"
-    $argsList = @("exec") + $approvalFlags + @("--color", "never", "fork") + $jsonFlags + $isolateFlags + $overrideFlags + $gitFlags + $outFlags + @($forkSourceSessionId, "-")
+    $argsList = @("exec") + $approvalFlags + @("--color", "never", "fork") + $jsonFlags + $isolateFlags + $imageFlags + $overrideFlags + $gitFlags + $outFlags + @($forkSourceSessionId, "-")
   } else {
     if ((-not [string]::IsNullOrWhiteSpace($Session)) -and $Last) {
       [Console]::Error.WriteLine("ERROR: -Session and -Last are mutually exclusive.")
@@ -1628,10 +1647,10 @@ try {
     Write-Output "==> [Codex Engineer] Follow-up review feedback: $InputFile"
     if ($resumeMode -eq "pinned") {
       Write-Output "==> [Codex Engineer] Resuming pinned Codex session '$Session' in: $WorkspaceDir"
-      $argsList = @("exec") + $approvalFlags + @("--color", "never", "resume") + $jsonFlags + $isolateFlags + $overrideFlags + $gitFlags + $outFlags + @($Session, "-")
+      $argsList = @("exec") + $approvalFlags + @("--color", "never", "resume") + $jsonFlags + $isolateFlags + $imageFlags + $overrideFlags + $gitFlags + $outFlags + @($Session, "-")
     } else {
       Write-Output "==> [Codex Engineer] Explicitly resuming latest Codex session (--last) in: $WorkspaceDir"
-      $argsList = @("exec") + $approvalFlags + @("--color", "never", "resume", "--last") + $jsonFlags + $isolateFlags + $overrideFlags + $gitFlags + $outFlags + @("-")
+      $argsList = @("exec") + $approvalFlags + @("--color", "never", "resume", "--last") + $jsonFlags + $isolateFlags + $imageFlags + $overrideFlags + $gitFlags + $outFlags + @("-")
     }
   }
 

@@ -491,6 +491,16 @@ respect_system_proxy = true
     $env:CODEX_HOME = $origCodexHome
   }
 
+  Write-Output "=== Test 14: -Image forwarding & missing-image fail-closed ==="
+  $imgFile = Join-Path $tmpRoot "mockup.png"
+  Set-Content -LiteralPath $imgFile -Value "PNGDATA" -Encoding ASCII
+  if (Test-Path $argsLog) { Remove-Item $argsLog -Force }
+  & pwsh -NoProfile -File $runner execute $dualWs $planFile -Image $imgFile *> $null
+  Assert-Eq "PS1 execute with -Image exits 0" "0" "$LASTEXITCODE"
+  Assert-Contains "PS1 execute forwards --image path" "--image" (Get-Content -LiteralPath $argsLog -Raw)
+  & pwsh -NoProfile -File $runner execute $dualWs $planFile -Image (Join-Path $tmpRoot "missing.png") *> $null
+  Assert-Eq "PS1 execute with missing -Image fails closed with exit 2" "2" "$LASTEXITCODE"
+
   $env:Path = $origPath
   Write-Output ""
   Write-Output "Summary: $script:pass passed, $script:fail failed."

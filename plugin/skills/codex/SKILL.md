@@ -67,7 +67,7 @@ description: >-
      1. **目标与体验逻辑（Goal & Behavior）**：用清晰的大白话描述要解决的问题、期望的交互/业务表现与输入输出规则。
      2. **发散防坑与边缘情况（Edge Cases & Guardrails）**：列明异常输入、空状态、并发/状态同步、向后兼容等需要兜底的边界场景。
      3. **架构切入点与作用域红线（Workspace Root & Scope Boundaries）**：指明工作区绝对路径、相关联的现有目录/模块、项目既有的技术栈约定，以及**严禁触碰的文件/目录红线**（具体函数怎么拆、代码怎么组织最优雅，完全交由 Codex 自主设计）。
-     4. **现场自测与交付标准（Self-Test & Acceptance Criteria）**：明确要求 Codex 在修改完成后，必须在工作区内自行跑通哪些构建、类型检查、Lint 或测试命令才能交卷。
+     4. **现场自测与交付标准（Self-Test & Acceptance Criteria）**：明确要求 Codex 在修改完成后，必须在工作区内自行跑通哪些构建、类型检查、Lint 或测试命令才能交卷；并注明**未明确要求时严禁执行 `git commit`、`git push`、`git reset --hard` 或 `git checkout --`**，保留工作区改动供 Antigravity 终审与右侧 Diff 预览。
 
 ---
 
@@ -99,6 +99,7 @@ description: >-
 <USER_HOME>/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh review /absolute/path/to/workspace --conv-id "conv-<当前对话ID>" --base main --adversarial
 ```
 
+- **参考截图直传（`--image`）**：若用户在对话中上传了 UI 设计稿、报错截图或架构图并希望 Codex 参照实现或排障，可直接附加一个或多个 `--image /absolute/path/to/image.png`（Windows 为 `-Image`），让 Codex 直接查看原图而无需仅靠文字转述。
 - **白名单轻量隔离（默认开启）**：脚本自动使用 `--ignore-user-config` 跳过桌面端 `~/.codex/config.toml` 里的重型插件与 MCP（仅白名单透传顶层 `model`、`model_reasoning_effort`、`service_tier` 与 `[features].respect_system_proxy`），以降低 Codex 启动与上下文开销（如需加载完整桌面配置可加 `--no-isolate`）。
 - **严格隔离失败即中止与安全清理**：若传入 `--worktree` 但当前目录非 Git 仓库或 CLI 不支持，脚本会直接报错退出，绝不降级写主工作区；合并或验收完毕后可用 `run-codex.sh cleanup-worktree <worktree_path> [--delete-branch]` 安全清理临时 worktree（默认拒绝丢弃未提交改动或未合并分支）。
 - **结构化交付与自动遥测摘要**：支持按需附加 `--structured`（使用内置 `resources/report.schema.json`）或 `--schema <file>` 约束 Codex 输出结构化验收 JSON；每次执行完毕后，脚本会自动从 `*.events.jsonl` 汇总耗时与 Token 用量，并附带 `git status --short` 与 `git diff --stat` 摘要。

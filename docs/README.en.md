@@ -290,7 +290,7 @@ antigravity-codex/
 
 - [xinqinnain/antigravity-codex-commander](https://github.com/xinqinnain/antigravity-codex-commander) — quiet log-summary output, concise output discipline, and visual/UI ownership separation.
 - [Silhouette-my/codex-in-anti](https://github.com/Silhouette-my/codex-in-anti) — `--ignore-user-config` whitelist isolation and `--worktree` branch isolation.
-- [lbc9168/antigravity-codex-worker](https://github.com/lbc9168/antigravity-codex-worker) — scenario-specific task templates (`implementation` / `bugfix` / `review`) and strict `read-only` audit mode.
+- [lbc9168/antigravity-codex-worker](https://github.com/lbc9168/antigravity-codex-worker) — scenario-specific task templates (`implementation` / `bugfix` / `review`), strict `read-only` audit mode, `--image` reference-screenshot forwarding, standalone Codex CLI path fallback, and unsolicited `git commit` / `git reset --hard` guardrails.
 - [JAY201368/codex-castor](https://github.com/JAY201368/codex-castor) — `doctor` environment health check, structured `--output-schema` delivery report (`report.schema.json`), automatic post-run duration/token telemetry & Git diff summary, safe `cleanup-worktree` teardown, plus Codex quota display, zero-token `PreInvocation` telemetry hook, Windows process-tree cleanup, and `--symlink` dev install mode.
 - [vacuityv/codex-plugin-antigravity](https://github.com/vacuityv/codex-plugin-antigravity) — red-team `--adversarial` review mode and `--base <branch>` branch-diff review workflow.
 - [crazyzhang277/codex-antigravity-bridge](https://github.com/crazyzhang277/codex-antigravity-bridge) — installer dry-run preview (`--dry-run` / `-DryRun`) and clean uninstall workflow.

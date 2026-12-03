@@ -297,9 +297,11 @@ function refreshCodexAuthInBackground() {
     try {
       const extraPaths = [
         "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+        path.join(os.homedir(), ".codex", "packages", "standalone", "current", "bin", process.platform === "win32" ? "codex.exe" : "codex"),
+        process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "Programs", "OpenAI", "Codex", "bin", "codex.exe") : "",
         "/opt/homebrew/bin/codex",
         "/usr/local/bin/codex",
-      ];
+      ].filter(Boolean);
       let res = await execAsync("codex", ["login", "status"]);
       if (!res.ok && !res.stdout && !res.stderr) {
         for (const p of extraPaths) {
@@ -1157,6 +1159,8 @@ function resolveCodexBinary() {
     "codex",
     "/opt/homebrew/bin/codex",
     "/usr/local/bin/codex",
+    path.join(os.homedir(), ".codex", "packages", "standalone", "current", "bin", process.platform === "win32" ? "codex.exe" : "codex"),
+    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "Programs", "OpenAI", "Codex", "bin", "codex.exe") : "",
     "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
     "/Applications/Codex.app/Contents/Resources/codex",
   ].filter(Boolean);

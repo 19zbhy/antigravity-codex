@@ -5,7 +5,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 INSTALLER="${REPO_ROOT}/plugin/install.sh"
 
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/antigravity-codex-test.XXXXXX")"
-trap 'rm -rf "$TMP_ROOT"' EXIT
+trap 'rm -rf "$TMP_ROOT" 2>/dev/null || true' EXIT
 
 # Copy plugin into an isolated temp copy so running tests NEVER modifies tracked repo files
 cp -R "${REPO_ROOT}/plugin" "${TMP_ROOT}/plugin"
@@ -2283,6 +2283,25 @@ PY
   ISO_RES="$(curl -fsS "http://127.0.0.1:${P1_PORT}/api/status?workspace=/tmp/shared-proj&conv=conv-chat-2")"
   ISO_CHECK="$(python3 -c 'import json, sys; d=json.loads(sys.argv[1]); print(d.get("matchScope"), d.get("state") is None, d.get("selectedKey"))' "$ISO_RES")"
   assert_eq "same-project conv-chat-2 never inherits conv-chat-1 child run-*" "unmatched True " "$ISO_CHECK"
+
+  # --image forwarding & missing-image fail-closed
+  IMG_WS="${TMP_ROOT}/img_ws"
+  mkdir -p "$IMG_WS"
+  IMG_FILE="${TMP_ROOT}/mockup.png"
+  printf 'PNGDATA' > "$IMG_FILE"
+  IMG_SPEC="${TMP_ROOT}/img_spec.md"
+  printf 'Implement UI from mockup\n' > "$IMG_SPEC"
+  rm -f "$MOCK_ARGS_LOG"
+  CODEX_HOME="$P1_HOME" "$RUNNER" execute "$IMG_WS" "$IMG_SPEC" --image "$IMG_FILE" >/dev/null 2>&1
+  IMG_EXEC_RC=$?
+  IMG_FILE_ABS="$(cd "$(dirname "$IMG_FILE")" && pwd)/$(basename "$IMG_FILE")"
+  assert_eq "execute with --image exits 0" "0" "$IMG_EXEC_RC"
+  assert_contains "execute forwards --image with resolved path" "--image ${IMG_FILE_ABS}" "$(cat "$MOCK_ARGS_LOG")"
+  set +e
+  CODEX_HOME="$P1_HOME" "$RUNNER" execute "$IMG_WS" "$IMG_SPEC" --image "${TMP_ROOT}/nonexistent.png" >/dev/null 2>&1
+  IMG_MISS_RC=$?
+  set -e
+  assert_eq "execute with missing --image fails closed with exit 2" "2" "$IMG_MISS_RC"
 
   kill "$P1_PID" >/dev/null 2>&1 || true
   wait "$P1_PID" >/dev/null 2>&1 || true

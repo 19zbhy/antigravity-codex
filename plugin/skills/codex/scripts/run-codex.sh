@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Append Homebrew, npm global bin, and ChatGPT desktop codex-cli paths as fallbacks in GUI shells
-export PATH="${PATH}:/opt/homebrew/bin:/usr/local/bin:${HOME}/.npm-global/bin:/Applications/ChatGPT.app/Contents/Resources/codex-cli/codex-path:/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS"
+export PATH="${PATH}:/opt/homebrew/bin:/usr/local/bin:${HOME}/.npm-global/bin:${HOME}/.codex/packages/standalone/current/bin:/Applications/ChatGPT.app/Contents/Resources/codex-cli/codex-path:/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SKILL_MD_PATH="${SCRIPT_DIR}/../SKILL.md"
@@ -1797,6 +1797,7 @@ USE_STRUCTURED="0"
 SCHEMA_FILE=""
 ADVERSARIAL="0"
 BASE_REF=""
+IMAGES=()
 CONV_ID="${CODEX_CONV_ID:-}"
 QUIT_APP_ON_LOCK="${CODEX_QUIT_APP_ON_LOCK:-0}"
 QUEUE_ON_LOCK="${CODEX_QUEUE_ON_LOCK:-1}"
@@ -1875,6 +1876,11 @@ while [[ $# -gt 0 ]]; do
       BASE_REF="$2"
       shift 2
       ;;
+    --image|-i)
+      [[ $# -ge 2 ]] || { echo "ERROR: --image requires a file path" >&2; exit 2; }
+      IMAGES+=("$2")
+      shift 2
+      ;;
     --no-isolate)
       ISOLATE="0"
       shift
@@ -1905,6 +1911,19 @@ done
 # Normalize user-facing alias 'fast' -> 'priority'
 if [[ "$TIER" == "fast" ]]; then
   TIER="priority"
+fi
+
+# Validate and resolve --image paths upfront (before changing working directory)
+IMAGE_FLAGS=()
+if [[ ${#IMAGES[@]} -gt 0 ]]; then
+  for _img in "${IMAGES[@]}"; do
+    if [[ ! -f "$_img" ]]; then
+      echo "ERROR: Image file does not exist: $_img" >&2
+      exit 2
+    fi
+    _img_abs="$(cd "$(dirname "$_img")" && pwd)/$(basename "$_img")"
+    IMAGE_FLAGS+=(--image "$_img_abs")
+  done
 fi
 
 # Hard guard: if this host conversation is locked to 'antigravity-only' mode,
@@ -2785,7 +2804,7 @@ case "$MODE" in
   execute)
     # Reset stale artifacts so a new task can never inherit an older run's summary or session ID
     rm -f "$OUTPUT_FILE" "$SESSION_FILE" "$EVENTS_FILE"
-    PROMPT_HEADER="You are the Principal Software Engineer in a Google Antigravity + OpenAI Codex workflow. <stdin> contains the user-approved specification defining the goal, UX/business behavior, edge cases, scope boundaries, and acceptance criteria inside $(pwd). You own the 'How': inspect the relevant code, design clean and idiomatic engineering implementations matching existing codebase conventions, and strictly respect scope boundaries. Keep command outputs concise: never dump full large files or raw multi-hundred-line logs to stdout; prefer targeted line ranges or summarized checks. Do not run git commit or git push. Before finishing, run the relevant build, typecheck, lint, and test commands yourself inside the workspace and fix any failures on the spot so you deliver working, verified code in one pass. End with a concise technical summary of files changed and verification commands executed."
+    PROMPT_HEADER="You are the Principal Software Engineer in a Google Antigravity + OpenAI Codex workflow. <stdin> contains the user-approved specification defining the goal, UX/business behavior, edge cases, scope boundaries, and acceptance criteria inside $(pwd). You own the 'How': inspect the relevant code, design clean and idiomatic engineering implementations matching existing codebase conventions, and strictly respect scope boundaries. Keep command outputs concise: never dump full large files or raw multi-hundred-line logs to stdout; prefer targeted line ranges or summarized checks. Do not run git commit, git push, git reset --hard, or git checkout -- unless explicitly requested. Before finishing, run the relevant build, typecheck, lint, and test commands yourself inside the workspace and fix any failures on the spot so you deliver working, verified code in one pass. End with a concise technical summary of files changed and verification commands executed."
     echo "==> [Codex Engineer] Starting implementation & self-test in: $WORKSPACE_DIR"
     echo "==> [Codex Engineer] Spec file: $INPUT_FILE"
     run_codex_cmd codex exec \
@@ -2795,6 +2814,7 @@ case "$MODE" in
       ${ISOLATE_FLAGS[@]+"${ISOLATE_FLAGS[@]}"} \
       ${WORKTREE_FLAGS[@]+"${WORKTREE_FLAGS[@]}"} \
       ${SCHEMA_FLAGS[@]+"${SCHEMA_FLAGS[@]}"} \
+      ${IMAGE_FLAGS[@]+"${IMAGE_FLAGS[@]}"} \
       ${OVERRIDE_FLAGS[@]+"${OVERRIDE_FLAGS[@]}"} \
       ${GIT_FLAGS[@]+"${GIT_FLAGS[@]}"} \
       ${OUT_FLAGS[@]+"${OUT_FLAGS[@]}"} \
@@ -2818,6 +2838,7 @@ case "$MODE" in
       ${JSON_FLAGS[@]+"${JSON_FLAGS[@]}"} \
       ${ISOLATE_FLAGS[@]+"${ISOLATE_FLAGS[@]}"} \
       ${SCHEMA_FLAGS[@]+"${SCHEMA_FLAGS[@]}"} \
+      ${IMAGE_FLAGS[@]+"${IMAGE_FLAGS[@]}"} \
       ${OVERRIDE_FLAGS[@]+"${OVERRIDE_FLAGS[@]}"} \
       ${GIT_FLAGS[@]+"${GIT_FLAGS[@]}"} \
       ${OUT_FLAGS[@]+"${OUT_FLAGS[@]}"} \
@@ -2864,6 +2885,7 @@ case "$MODE" in
         resume \
         ${JSON_FLAGS[@]+"${JSON_FLAGS[@]}"} \
         ${ISOLATE_FLAGS[@]+"${ISOLATE_FLAGS[@]}"} \
+        ${IMAGE_FLAGS[@]+"${IMAGE_FLAGS[@]}"} \
         ${OVERRIDE_FLAGS[@]+"${OVERRIDE_FLAGS[@]}"} \
         ${GIT_FLAGS[@]+"${GIT_FLAGS[@]}"} \
         ${OUT_FLAGS[@]+"${OUT_FLAGS[@]}"} \
@@ -2878,6 +2900,7 @@ case "$MODE" in
         --last \
         ${JSON_FLAGS[@]+"${JSON_FLAGS[@]}"} \
         ${ISOLATE_FLAGS[@]+"${ISOLATE_FLAGS[@]}"} \
+        ${IMAGE_FLAGS[@]+"${IMAGE_FLAGS[@]}"} \
         ${OVERRIDE_FLAGS[@]+"${OVERRIDE_FLAGS[@]}"} \
         ${GIT_FLAGS[@]+"${GIT_FLAGS[@]}"} \
         ${OUT_FLAGS[@]+"${OUT_FLAGS[@]}"} \
@@ -2904,6 +2927,7 @@ case "$MODE" in
       fork \
       ${JSON_FLAGS[@]+"${JSON_FLAGS[@]}"} \
       ${ISOLATE_FLAGS[@]+"${ISOLATE_FLAGS[@]}"} \
+      ${IMAGE_FLAGS[@]+"${IMAGE_FLAGS[@]}"} \
       ${OVERRIDE_FLAGS[@]+"${OVERRIDE_FLAGS[@]}"} \
       ${GIT_FLAGS[@]+"${GIT_FLAGS[@]}"} \
       ${OUT_FLAGS[@]+"${OUT_FLAGS[@]}"} \
