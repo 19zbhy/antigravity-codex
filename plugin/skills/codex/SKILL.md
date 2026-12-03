@@ -89,11 +89,14 @@ description: >-
 调用 `run_command` 执行命令（设置 `WaitMsBeforeAsync: 10000`、`NotificationTimeoutSeconds: 240`；**每次 `execute` / `review` / `resume` / `fork` 均须携带 `--conv-id "conv-<当前对话ID>"`（Windows 为 `-ConvId`）以精确归属当前宿主对话**；按 Phase 0 选择按需附加 `--model` / `--effort` / `--tier`，沿用默认的项直接省略；若用户要求隔离分支可加 `--worktree`）。启动后向用户简短告知已交由 Codex 执行时，顺手附上一枚原生侧边栏快捷胶囊 `[Codex 控制台](sidecar://codex-collaborator/codex-console/)`（仅附一次，不要重复刷屏），方便用户一键点开右侧实时进度面板：
 
 ```bash
-# 写代码 / 重构 / 修 Bug（workspace-write 沙箱）
+# 极速直传（轻量改动 / 短追问 / 原位续聊优先使用 --prompt，省去 write_file 一整轮等待）
+<USER_HOME>/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh resume /absolute/path/to/workspace --session <session_id> --conv-id "conv-<当前对话ID>" --prompt "<简洁指令>" --model <model> --effort <effort> --tier <tier>
+
+# 正式方案写代码 / 重构 / 修 Bug（多段方案、复杂边界或长代码块时传 spec 文件；workspace-write 沙箱）
 <USER_HOME>/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh execute /absolute/path/to/workspace /absolute/path/to/implementation_plan.md /absolute/path/to/artifact_dir/scratch/codex_last_message.md --conv-id "conv-<当前对话ID>" --model <model> --effort <effort> --tier <tier>
 
-# 只读代码审查 / 架构审计（strict read-only 沙箱，严禁改文件；支持 --base <branch> 与 --adversarial 红队对抗式审查）
-<USER_HOME>/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh review /absolute/path/to/workspace /absolute/path/to/artifact_dir/scratch/review_spec.md /absolute/path/to/artifact_dir/scratch/codex_last_message.md --conv-id "conv-<当前对话ID>" --model <model> --effort <effort> --tier <tier>
+# 只读代码审查 / 架构审计（strict read-only 沙箱，严禁改文件；支持 --prompt、--base <branch> 与 --adversarial 红队对抗式审查）
+<USER_HOME>/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh review /absolute/path/to/workspace --conv-id "conv-<当前对话ID>" --prompt "<审查范围>" --model <model> --effort <effort> --tier <tier>
 
 # 红队对抗式分支 Diff 审查（无需手写 spec 文件，自动比对 --base main...HEAD）
 <USER_HOME>/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh review /absolute/path/to/workspace --conv-id "conv-<当前对话ID>" --base main --adversarial
@@ -120,9 +123,13 @@ description: >-
    - 仅当 Diff 超过 120 行被截断且关键逻辑存疑、启用了 `--worktree` 需进对应 worktree 核对、或非 Git 目录需要核对变动文件时，才定向补跑一次检查。
 2. **信任现场自测，不重复空跑**：
    - 若 Codex 在现场已跑通全部构建/测试且 Diff 干净，**直接进入汇报，不要重复重跑已全绿的测试**；仅当 Diff 有疑点或 Codex 遗漏关键验证时，由 Antigravity 补跑确认。
-   - 若发现需求遗漏、逻辑偏差或测试报错，**不要由 Antigravity 自己上手改业务源码**（除非用户主动要求你接手）：将简明问题清单与报错信息写入 `<Artifact Directory Path>/scratch/codex_fix_instructions.md`，通过 `resume` 唤醒同一个 Codex 会话极速返修（必须透传 `--conv-id "conv-<当前对话ID>"` 及与 Phase 3 一致的 `--model` / `--effort` / `--tier` 参数，设置 `WaitMsBeforeAsync: 10000`、`NotificationTimeoutSeconds: 240`，最多 3 轮）：
+   - 若发现需求遗漏、逻辑偏差或测试报错，**不要由 Antigravity 自己上手改业务源码**（除非用户主动要求你接手）：**简短追问或 1～3 点小返修直接用 `--prompt "<问题与要求>"` 单步调用 `resume`（省去 `write_file` 一整轮等待）**；仅当需要附带长段报错堆栈或多文件详细修改清单时，才写入 `<Artifact Directory Path>/scratch/codex_fix_instructions.md` 后传文件给 `resume`（必须透传 `--conv-id "conv-<当前对话ID>"` 及与 Phase 3 一致的 `--model` / `--effort` / `--tier` 参数，设置 `WaitMsBeforeAsync: 10000`、`NotificationTimeoutSeconds: 240`，最多 3 轮）：
 
 ```bash
+# 简短追问 / 单点小返修（推荐：零写文件，1 轮直达）
+<USER_HOME>/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh resume /absolute/path/to/workspace --session <session_id> --conv-id "conv-<当前对话ID>" --prompt "<简明返修指令>"
+
+# 长报错堆栈 / 多点复杂返修（落盘 spec 文件）
 <USER_HOME>/.gemini/config/plugins/codex-collaborator/skills/codex/scripts/run-codex.sh resume /absolute/path/to/workspace /absolute/path/to/artifact_dir/scratch/codex_fix_instructions.md /absolute/path/to/artifact_dir/scratch/codex_last_message.md --conv-id "conv-<当前对话ID>"
 ```
 
