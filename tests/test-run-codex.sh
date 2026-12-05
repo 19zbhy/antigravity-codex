@@ -2303,6 +2303,46 @@ PY
   set -e
   assert_eq "execute with missing --image fails closed with exit 2" "2" "$IMG_MISS_RC"
 
+  # Headless Linux / Remote SSH fallback: when projects/project_roots tables are empty,
+  # group threads by cwd into projects (keeping bare $HOME in unassigned).
+  HL_HOME="${TMP_ROOT}/headless_codex_home"
+  mkdir -p "$HL_HOME"
+  python3 - "${HL_HOME}/state_5.sqlite" "$HOME" <<'PY'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute("CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT, position INTEGER)")
+c.execute("CREATE TABLE project_roots (project_id TEXT, path TEXT, position INTEGER)")
+c.execute("CREATE TABLE threads (id TEXT PRIMARY KEY, updated_at INTEGER, cwd TEXT, title TEXT, archived INTEGER DEFAULT 0)")
+c.execute("INSERT INTO threads VALUES ('t-thesis-1', 1796400200, '/home/dev/Project/Thesis', 'Thesis Chat 1', 0)")
+c.execute("INSERT INTO threads VALUES ('t-thesis-2', 1796400100, '/home/dev/Project/Thesis', 'Thesis Chat 2', 0)")
+c.execute("INSERT INTO threads VALUES ('t-ocr-1',    1796400150, '/home/dev/Project/OCR',    'OCR Chat 1', 0)")
+c.execute("INSERT INTO threads VALUES ('t-home-1',   1796400050, ?,                        'Home Scratch', 0)", (sys.argv[2],))
+c.commit()
+c.close()
+PY
+  HL_PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
+  CODEX_HOME="$HL_HOME" CODEX_CONSOLE_STANDALONE=1 PORT="$HL_PORT" \
+    node "${REPO_ROOT}/plugin/sidecars/codex-console/server.mjs" >/dev/null 2>&1 &
+  HL_PID=$!
+  for _ in $(seq 1 30); do
+    if curl -fsS "http://127.0.0.1:${HL_PORT}/healthz" >/dev/null 2>&1; then break; fi
+    sleep 0.1
+  done
+  HL_OPTS="$(curl -fsS "http://127.0.0.1:${HL_PORT}/api/options")"
+  HL_CHECK="$(python3 -c '
+import json, sys
+d = json.loads(sys.argv[1])
+projs = [(p["name"], len(p.get("sessions") or [])) for p in (d.get("projects") or [])]
+unassigned = [u["id"] for u in (d.get("unassigned") or [])]
+print(projs, unassigned)
+' "$HL_OPTS")"
+  assert_eq "headless server auto-groups threads by cwd and keeps bare HOME unassigned" "[('Thesis', 2), ('OCR', 1)] ['t-home-1']" "$HL_CHECK"
+  HL_LP="$(CODEX_HOME="$HL_HOME" "$RUNNER" list-projects)"
+  assert_contains "headless list-projects falls back to cwd grouping (Thesis)" "Thesis | /home/dev/Project/Thesis" "$HL_LP"
+  assert_contains "headless list-projects falls back to cwd grouping (OCR)" "OCR | /home/dev/Project/OCR" "$HL_LP"
+  kill "$HL_PID" >/dev/null 2>&1 || true
+  wait "$HL_PID" >/dev/null 2>&1 || true
+
   kill "$P1_PID" >/dev/null 2>&1 || true
   wait "$P1_PID" >/dev/null 2>&1 || true
 fi

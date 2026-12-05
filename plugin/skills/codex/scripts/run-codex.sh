@@ -255,7 +255,7 @@ emit_projects() {
   for py_bin in "$(command -v python3 2>/dev/null || true)" "/usr/bin/python3"; do
     if [[ -n "$py_bin" ]] && [[ -x "$py_bin" ]]; then
       out="$("$py_bin" - "$state_db" <<'PY' 2>/dev/null || true
-import sqlite3, sys
+import os, sqlite3, sys
 try:
     conn = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
     conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
@@ -263,26 +263,54 @@ except sqlite3.OperationalError:
     conn = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro&immutable=1", uri=True)
 cur = conn.cursor()
 tables = {r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
-if not {"projects", "project_roots"}.issubset(tables):
-    conn.close()
-    sys.exit(0)
-p_cols = {r[1] for r in cur.execute("PRAGMA table_info(projects)").fetchall()}
-pr_cols = {r[1] for r in cur.execute("PRAGMA table_info(project_roots)").fetchall()}
-if not {"id", "name"}.issubset(p_cols) or not {"project_id", "path"}.issubset(pr_cols):
-    conn.close()
-    sys.exit(0)
-order_clause = "ORDER BY p.position ASC" if "position" in p_cols else "ORDER BY p.name ASC"
-where_clause = "WHERE pr.position = (SELECT MIN(pr2.position) FROM project_roots pr2 WHERE pr2.project_id = p.id)" if "position" in pr_cols else ""
-cur.execute(f"""
-SELECT p.name, pr.path
-FROM projects p
-JOIN project_roots pr ON p.id = pr.project_id
-{where_clause}
-{order_clause}
-""")
-for name, path in cur.fetchall():
-    if name and path:
-        print(f"  - {name} | {path}")
+printed = 0
+if {"projects", "project_roots"}.issubset(tables):
+    p_cols = {r[1] for r in cur.execute("PRAGMA table_info(projects)").fetchall()}
+    pr_cols = {r[1] for r in cur.execute("PRAGMA table_info(project_roots)").fetchall()}
+    if {"id", "name"}.issubset(p_cols) and {"project_id", "path"}.issubset(pr_cols):
+        order_clause = "ORDER BY p.position ASC" if "position" in p_cols else "ORDER BY p.name ASC"
+        where_clause = "WHERE pr.position = (SELECT MIN(pr2.position) FROM project_roots pr2 WHERE pr2.project_id = p.id)" if "position" in pr_cols else ""
+        cur.execute(f"""
+        SELECT p.name, pr.path
+        FROM projects p
+        JOIN project_roots pr ON p.id = pr.project_id
+        {where_clause}
+        {order_clause}
+        """)
+        for name, path in cur.fetchall():
+            if name and path:
+                print(f"  - {name} | {path}")
+                printed += 1
+if printed == 0 and "threads" in tables:
+    t_cols = {r[1] for r in cur.execute("PRAGMA table_info(threads)").fetchall()}
+    if "cwd" in t_cols:
+        ts_expr = "COALESCE(NULLIF(recency_at, 0), updated_at)" if "recency_at" in t_cols else ("updated_at" if "updated_at" in t_cols else "0")
+        arch_clause = "WHERE archived = 0" if "archived" in t_cols else ""
+        home_raw = os.path.expanduser("~").rstrip("\\/")
+        try:
+            home_real = os.path.realpath(home_raw).rstrip("\\/") if home_raw else ""
+        except Exception:
+            home_real = home_raw
+        seen = set()
+        for (cwd_v,) in cur.execute(f"SELECT COALESCE(cwd, '') FROM threads {arch_clause} ORDER BY {ts_expr} DESC").fetchall():
+            n1 = (cwd_v or "").rstrip("\\/")
+            if not n1 or n1 in ("/", home_raw, home_real):
+                continue
+            try:
+                n2 = os.path.realpath(n1).rstrip("\\/")
+            except Exception:
+                n2 = n1
+            if n2 in ("/", home_raw, home_real) or n1 in seen or n2 in seen:
+                continue
+            pname = os.path.basename(n1) or n1
+            if not pname or pname.endswith(":"):
+                continue
+            seen.add(n1)
+            seen.add(n2)
+            print(f"  - {pname} | {n1}")
+            printed += 1
+            if printed >= 30:
+                break
 conn.close()
 PY
 )"
